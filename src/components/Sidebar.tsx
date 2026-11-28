@@ -35,7 +35,7 @@ export const Sidebar: React.FC = () => {
   return (
     <aside
       aria-label="Navigasi Utama"
-      className="hidden lg:flex w-[248px] shrink-0 rounded-[24px] bg-white/[0.04] backdrop-blur-2xl border border-white/[0.08] flex-col overflow-hidden select-none"
+      className="ios-liquid-glass hidden lg:flex w-[248px] shrink-0 rounded-[24px] lg:mb-[94px] flex-col overflow-hidden select-none"
     >
       {/* Primary Navigation */}
       <nav className="p-3 space-y-1">

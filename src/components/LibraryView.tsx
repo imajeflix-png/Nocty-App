@@ -74,7 +74,7 @@ export const LibraryView: React.FC = () => {
       <button
         type="button"
         onClick={() => setIsStudioSheetOpen(true)}
-        className="group relative w-full overflow-hidden rounded-2xl bg-white/[0.04] hover:bg-white/[0.07] backdrop-blur-2xl border border-white/[0.08] p-5 text-left transition-all"
+        className="ios-liquid-glass group relative w-full overflow-hidden rounded-2xl p-5 text-left transition-transform active:scale-[0.99]"
       >
         <div className="relative z-10 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3.5 min-w-0">
@@ -101,7 +101,7 @@ export const LibraryView: React.FC = () => {
         <button
           type="button"
           onClick={() => setActiveView('liked')}
-          className="flex items-center justify-between gap-4 p-4 rounded-2xl bg-white/[0.04] hover:bg-white/[0.07] backdrop-blur-2xl border border-white/[0.08] transition-all text-left"
+          className="ios-liquid-glass flex items-center justify-between gap-4 p-4 rounded-2xl transition-transform active:scale-[0.98] text-left"
         >
           <div className="flex items-center gap-3.5 min-w-0">
             <span className="w-12 h-12 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
@@ -122,7 +122,7 @@ export const LibraryView: React.FC = () => {
             key={pl.id}
             type="button"
             onClick={() => openPlaylist(pl.id)}
-            className="flex items-center justify-between gap-4 p-4 rounded-2xl bg-white/[0.04] hover:bg-white/[0.07] backdrop-blur-2xl border border-white/[0.08] transition-all text-left"
+            className="ios-liquid-glass flex items-center justify-between gap-4 p-4 rounded-2xl transition-transform active:scale-[0.98] text-left"
           >
             <div className="flex items-center gap-3.5 min-w-0">
               <span className="w-12 h-12 rounded-xl bg-white/10 flex items-center justify-center shrink-0">

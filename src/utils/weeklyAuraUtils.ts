@@ -295,3 +295,79 @@ export function generateSimulatedWeeklyHistory(seedTracks: Track[]): ListeningHi
 
   return entries.sort((a, b) => a.timestamp - b.timestamp);
 }
+
+export interface ListeningStreakStats {
+  streakDays: number;
+  playedToday: boolean;
+  todayMinutes: number;
+  totalWeekPlays: number;
+  headline: string;
+  actionLabel: string;
+}
+
+function toLocalDateKey(ts: number): string {
+  const d = new Date(ts);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function computeListeningStreak(
+  history: ListeningHistoryEntry[]
+): ListeningStreakStats {
+  const now = Date.now();
+  const cutoffWeek = now - SEVEN_DAYS_MS;
+  const activeDaySet = new Set<string>();
+  let todaySeconds = 0;
+  let totalWeekPlays = 0;
+  const todayKey = toLocalDateKey(now);
+
+  for (const entry of history) {
+    if (!entry || !Number.isFinite(entry.timestamp)) continue;
+    const dateKey = toLocalDateKey(entry.timestamp);
+    activeDaySet.add(dateKey);
+    if (dateKey === todayKey) {
+      todaySeconds += Math.max(0, entry.durationListened || 0);
+    }
+    if (entry.timestamp >= cutoffWeek) {
+      totalWeekPlays += 1;
+    }
+  }
+
+  const playedToday = activeDaySet.has(todayKey);
+  let streakDays = 0;
+  const cursor = new Date(now);
+  if (!playedToday) {
+    cursor.setDate(cursor.getDate() - 1);
+  }
+
+  while (activeDaySet.has(toLocalDateKey(cursor.getTime()))) {
+    streakDays += 1;
+    cursor.setDate(cursor.getDate() - 1);
+  }
+
+  const todayMinutes = Math.max(0, Math.round(todaySeconds / 60));
+
+  let headline = 'Mulai ritme musikmu hari ini';
+  if (streakDays >= 2) {
+    headline = `${streakDays} hari berturut-turut — Ritme Terjaga`;
+  } else if (streakDays === 1) {
+    headline =
+      todayMinutes >= 5
+        ? `1 hari aktif · ${todayMinutes} menit hari ini`
+        : '1 hari aktif — Ritme Terjaga';
+  } else if (history.length > 0) {
+    headline = 'Lanjutkan ritme musikmu hari ini';
+  }
+
+  return {
+    streakDays,
+    playedToday,
+    todayMinutes,
+    totalWeekPlays,
+    headline,
+    actionLabel: 'Slip Nocty',
+  };
+}
+

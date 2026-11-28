@@ -3,9 +3,11 @@ import { DEFAULT_COVER_URL } from '../data/moods';
 import {
   detectTrackMood,
   extractPrimaryArtistName,
+  filterCleanOfficialTracks,
   getPrimaryArtistKey,
   getSimilarArtistsForTrack,
   getTypoQueryVariant,
+  isSpamMusicTrack,
   normalizeTitleKey,
   normalizeTypoSearchText,
 } from '../utils/audioUtils';
@@ -16,8 +18,8 @@ import {
 } from '../utils/networkTelemetry';
 
 const CACHE_TTL_24H_MS = 24 * 60 * 60 * 1000;
-const SEARCH_CACHE_KEY = 'nocty_search_cache_v2';
-const CURATED_CACHE_KEY = 'nocty_curated_cache_v1';
+const SEARCH_CACHE_KEY = 'nocty_search_cache_v3';
+const CURATED_CACHE_KEY = 'nocty_curated_cache_v2';
 const STREAM_CACHE_KEY = 'nocty_stream_cache_v1';
 const MAX_API_TIMEOUT_MS = 5000;
 
@@ -336,7 +338,6 @@ const CLIENT_POPULAR_ARTIST_SET = new Set([
   'efek rumah kaca',
   'barasuara',
   'perunggu',
-  'denny caknan',
   'the weeknd',
   'bruno mars',
   'taylor swift',
@@ -391,16 +392,21 @@ function scoreClientTrackRelevance(
   const aSqueezedCompact = aSqueezed.replace(/\s+/g, '');
   const combinedCompact = `${tCompact}${aCompact}`;
 
-  let score = Math.max(0, 12 - orderIdx * 0.75);
+  let score = Math.max(0, 16 - orderIdx * 0.85);
+
+  // Official iTunes catalog priority
+  if (track.id.startsWith('itunes-') || track.id.startsWith('chart-')) {
+    score += 42;
+  }
 
   if (sourceHits > 1) {
-    score += Math.min(30, (sourceHits - 1) * 11);
+    score += Math.min(26, (sourceHits - 1) * 10);
   }
 
   if (a === q || (qSqueezed && aSqueezed === qSqueezed)) score += 28;
   else if (a.startsWith(q) || a.includes(q) || (qSqueezed && aSqueezed.includes(qSqueezed))) score += 16;
 
-  if (t === q || (qSqueezed && tSqueezed === qSqueezed)) score += 34;
+  if (t === q || (qSqueezed && tSqueezed === qSqueezed)) score += 36;
   else if (t.startsWith(q) || (qSqueezed && tSqueezed.startsWith(qSqueezed))) score += 22;
   else if (t.includes(q) || (qSqueezed && tSqueezed.includes(qSqueezed))) score += 14;
 
@@ -435,34 +441,25 @@ function scoreClientTrackRelevance(
 
   const primaryArtistKey = getPrimaryArtistKey(track.artist);
   if (CLIENT_POPULAR_ARTIST_SET.has(primaryArtistKey)) {
-    score += 14;
+    score += 28;
   }
   if (track.isVerifiedChannel || /vevo|official/i.test(track.channelName || '')) {
     score += 7;
   }
 
-  if (track.videoId) score += 2.5;
-  if (track.duration >= 90) score += 1;
+  if (track.duration >= 90) score += 1.5;
+
+  // Strict Anti-Spam Music Penalty: push koplo/dangdut/remix/jedag/dj/full bass/karaoke/cover/sped up/slowed/reverb/organ tunggal/instrumental to the bottom
+  if (isSpamMusicTrack(track, query)) {
+    score -= 260;
+  }
 
   const combinedRaw = `${track.title} ${track.artist} ${track.rawTitle || ''}`.toLowerCase();
   if (
-    !/(karaoke|masala|biography|tribute|ringtone|parody|rimek|mashup|sped\s*up|slowed|reverb|cover|koplo|dangdut|remix|live|lirik)/.test(
-      qSqueezed
-    )
+    !/(masala|biography|tribute|ringtone|parody|mashup)/.test(qSqueezed) &&
+    /\b(masala|biography|song\s+for|not\s+a\s+.*song|tribute|ringtone|parody)\b/i.test(combinedRaw)
   ) {
-    if (
-      /\b(karaoke|masala|biography|song\s+for|not\s+a\s+.*song|tribute|ringtone|dj\s+viral\s+rimek)\b/i.test(
-        combinedRaw
-      )
-    ) {
-      score -= 35;
-    } else if (
-      /\b(cover|sped\s*up|slowed|reverb|koplo|remix|mashup|live\s+performance|karaoke\s+version)\b/i.test(
-        combinedRaw
-      )
-    ) {
-      score -= 18;
-    }
+    score -= 120;
   }
 
   return score;
@@ -691,13 +688,16 @@ async function searchPipedClient(
   return [];
 }
 
-async function clientDirectParallelSearch(
+async function fetchItunesStoreClient(
   query: string,
+  country: 'ID' | 'US',
+  limit = 25,
   externalSignal?: AbortSignal
 ): Promise<Track[]> {
-  const itunesPromise = fetchJsonWithTimeout<{ results?: ItunesSearchResult[] }>(
-    `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&country=ID&lang=id_id&media=music&entity=song&limit=25`,
-    5500,
+  const lang = country === 'ID' ? 'id_id' : 'en_us';
+  return fetchJsonWithTimeout<{ results?: ItunesSearchResult[] }>(
+    `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&country=${country}&lang=${lang}&media=music&entity=song&limit=${limit}`,
+    5200,
     externalSignal
   )
     .then((d) =>
@@ -726,59 +726,110 @@ async function clientDirectParallelSearch(
         )
     )
     .catch(() => [] as Track[]);
+}
 
-  const saavnPromise = (async () => {
-    for (const base of ['https://saavn.dev/api/search/songs', 'https://saavn.sumit.co/api/search/songs']) {
-      try {
-        const d = await fetchJsonWithTimeout<{ data?: { results?: SaavnSongItem[] } }>(
-          `${base}?query=${encodeURIComponent(query)}&limit=20`,
-          4500,
-          externalSignal
-        );
-        const rows = d?.data?.results || [];
-        if (rows.length > 0) {
-          return rows.map((s): Track => {
-            const imgs = s.image || [];
-            const dls = s.downloadUrl || [];
-            const dur = typeof s.duration === 'number' ? s.duration : parseInt(String(s.duration || 210), 10);
-            return {
-              id: `saavn-${s.id || Math.random().toString(36).slice(2, 9)}`,
-              title: s.name || s.title || 'Lagu',
-              artist:
-                s.artists?.primary?.map((a) => a.name).filter(Boolean).join(', ') ||
-                s.primaryArtists ||
-                'Artis',
-              album: typeof s.album === 'string' ? s.album : s.album?.name || 'Single',
-              duration: Number.isFinite(dur) && dur > 0 ? dur : 210,
-              coverUrl: imgs[imgs.length - 1]?.url || imgs[imgs.length - 1]?.link || DEFAULT_COVER_URL,
-              audioUrl: dls[dls.length - 1]?.url || dls[dls.length - 1]?.link,
-              sourceType: 'online',
-              isPreview: false,
-              lyrics: [],
-              lyricsStatus: 'idle',
-              createdAt: Date.now(),
-            };
-          });
-        }
-      } catch {
-        // Try next mirror
-      }
-    }
-    return [] as Track[];
-  })();
-
-  const tokenCount = query.trim().split(/\s+/).filter(Boolean).length;
-  const ytSongQuery =
-    /\b(audio|lyrics?|lirik|song|lagu|official|mv|video)\b/i.test(query) || tokenCount >= 2
-      ? query
-      : `${query} lagu official`;
-  const pipedPromise = searchPipedClient(ytSongQuery, externalSignal, 18).catch(() => [] as Track[]);
-
-  const [itunesTracks, pipedTracks, saavnTracks] = await Promise.all([
-    itunesPromise,
-    pipedPromise,
-    saavnPromise,
+async function searchItunesIdAndUsClient(
+  query: string,
+  limit = 30,
+  externalSignal?: AbortSignal
+): Promise<Track[]> {
+  const [idTracks, usTracks] = await Promise.all([
+    fetchItunesStoreClient(query, 'ID', limit, externalSignal),
+    fetchItunesStoreClient(query, 'US', limit, externalSignal),
   ]);
+
+  const combined: Track[] = [];
+  const seen = new Set<string>();
+  const maxLen = Math.max(idTracks.length, usTracks.length);
+
+  for (let i = 0; i < maxLen && combined.length < limit * 2; i++) {
+    for (const list of [idTracks, usTracks]) {
+      const t = list[i];
+      if (!t) continue;
+      const key = normalizeClientKey(t.title, t.artist);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      combined.push(t);
+    }
+  }
+  return combined.slice(0, limit);
+}
+
+async function clientDirectParallelSearch(
+  query: string,
+  externalSignal?: AbortSignal
+): Promise<Track[]> {
+  const wantsExplicitModifier =
+    /\b(koplo|dangdut|remix|jedag|dj|full\s*bass|karaoke|cover|sped\s*up|slowed|reverb|organ\s*tunggal|instrumental|live)\b/i.test(
+      query
+    );
+
+  // 1. Primary Source: Apple iTunes Search API (country=ID + country=US combined)
+  const itunesTracks = await searchItunesIdAndUsClient(query, 30, externalSignal);
+  const cleanItunesCount = itunesTracks.filter((t) => !isSpamMusicTrack(t, query)).length;
+
+  let pipedTracks: Track[] = [];
+  let saavnTracks: Track[] = [];
+
+  // 2. Fallback only when iTunes ID+US has < 8 clean official tracks or user explicitly asks for remix/cover/live
+  if (cleanItunesCount < 8 || wantsExplicitModifier) {
+    const tokenCount = query.trim().split(/\s+/).filter(Boolean).length;
+    const ytSongQuery =
+      wantsExplicitModifier || tokenCount >= 2 ? query : `${query} lagu official`;
+
+    const [pipedRes, saavnRes] = await Promise.all([
+      searchPipedClient(ytSongQuery, externalSignal, 16).catch(() => [] as Track[]),
+      (async () => {
+        for (const base of [
+          'https://saavn.dev/api/search/songs',
+          'https://saavn.sumit.co/api/search/songs',
+        ]) {
+          try {
+            const d = await fetchJsonWithTimeout<{ data?: { results?: SaavnSongItem[] } }>(
+              `${base}?query=${encodeURIComponent(query)}&limit=16`,
+              4500,
+              externalSignal
+            );
+            const rows = d?.data?.results || [];
+            if (rows.length > 0) {
+              return rows.map((s): Track => {
+                const imgs = s.image || [];
+                const dls = s.downloadUrl || [];
+                const dur =
+                  typeof s.duration === 'number'
+                    ? s.duration
+                    : parseInt(String(s.duration || 210), 10);
+                return {
+                  id: `saavn-${s.id || Math.random().toString(36).slice(2, 9)}`,
+                  title: s.name || s.title || 'Lagu',
+                  artist:
+                    s.artists?.primary?.map((a) => a.name).filter(Boolean).join(', ') ||
+                    s.primaryArtists ||
+                    'Artis',
+                  album: typeof s.album === 'string' ? s.album : s.album?.name || 'Single',
+                  duration: Number.isFinite(dur) && dur > 0 ? dur : 210,
+                  coverUrl:
+                    imgs[imgs.length - 1]?.url || imgs[imgs.length - 1]?.link || DEFAULT_COVER_URL,
+                  audioUrl: dls[dls.length - 1]?.url || dls[dls.length - 1]?.link,
+                  sourceType: 'online',
+                  isPreview: false,
+                  lyrics: [],
+                  lyricsStatus: 'idle',
+                  createdAt: Date.now(),
+                };
+              });
+            }
+          } catch {
+            // Try next mirror
+          }
+        }
+        return [] as Track[];
+      })(),
+    ]);
+
+    pipedTracks = pipedRes;
+    saavnTracks = saavnRes;
+  }
 
   const merged: Track[] = [];
   const byKey = new Map<string, number>();
@@ -829,16 +880,18 @@ export async function searchYouTubeTracks(
   externalSignal?: AbortSignal,
   limit = 16,
   mode: 'audio' | 'mv' = 'audio',
-  expectedDuration = 0
+  expectedDuration = 0,
+  artistHint = ''
 ): Promise<Track[]> {
   const trimmed = query.trim();
   if (!trimmed) return [];
 
   try {
     const durParam = mode === 'mv' && expectedDuration > 45 ? `&duration=${Math.round(expectedDuration)}` : '';
+    const artistParam = mode === 'mv' && artistHint.trim() ? `&artist=${encodeURIComponent(artistHint.trim())}` : '';
     const endpoint = `/api/yt-search?q=${encodeURIComponent(trimmed)}&limit=${limit}${
       mode === 'mv' ? '&mode=mv' : ''
-    }${durParam}`;
+    }${durParam}${artistParam}`;
     const data = await fetchJsonWithTimeout<{ tracks?: ApiTrackPayload[] }>(
       endpoint,
       7500,
@@ -985,7 +1038,7 @@ export async function resolveYouTubeVideoId(
 }
 
 const OFFICIAL_CHANNEL_REGEX =
-  /(vevo|official|records|music|entertainment|musica|aquarius|nagaswara|trinity|sony|warner|universal|88rising|label|studio|proaktif|blackboard|ascada|pelangi|falcon)/i;
+  /(vevo|official|records|music|entertainment|musica(?:\s*studios)?|sun\s*eater|suneater|berita\s*angkasa|aquarius|nagaswara|trinity|sony|warner|universal|88rising|label|studio|proaktif|blackboard|ascada|pelangi|falcon|columbia|atlantic|republic|interscope|def\s*jam|rca|capitol|island|parlophone|emi|bmg|smtown|yg|jyp|hybe|bighit)/i;
 
 const STRICT_MV_BLOCKED_TITLE_REGEX =
   /\b(audio|static|lyrics?|lirik|karaoke|cover|slowed|sped\s*up|reverb|nightcore|instrumental|8d\s*audio)\b/i;
@@ -995,8 +1048,8 @@ function isOfficialChannelUpload(
   artistHint?: string,
   isVerifiedChannel?: boolean
 ): boolean {
-  if (isVerifiedChannel) return true;
   if (!channelName || /-\s*topic\b/i.test(channelName)) return false;
+  if (isVerifiedChannel) return true;
   if (OFFICIAL_CHANNEL_REGEX.test(channelName)) return true;
   if (artistHint) {
     const normChannel = normalizeSearchText(channelName);
@@ -1021,11 +1074,15 @@ export function isValidOfficialMusicVideoCandidate(
   if (/provided\s+to\s+youtube/i.test(description)) return false;
   if (STRICT_MV_BLOCKED_TITLE_REGEX.test(rawTitle)) return false;
 
-  // Duration filter: within ±45s of original track duration (and 45s..720s overall)
+  // Duration filter: -30s to +150s (2.5m longer) of original track duration to allow cinematic MV intros/outros
+  const maxDurationCap = expectedDuration > 45 ? Math.max(900, expectedDuration + 150) : 900;
   if (candidate.duration > 0) {
-    if (candidate.duration < 45 || candidate.duration > 720) return false;
-    if (expectedDuration > 45 && Math.abs(candidate.duration - expectedDuration) > 45) {
-      return false;
+    if (candidate.duration < 45 || candidate.duration > maxDurationCap) return false;
+    if (expectedDuration > 45) {
+      const diff = candidate.duration - expectedDuration;
+      if (diff < -30 || diff > 150) {
+        return false;
+      }
     }
   }
 
@@ -1039,17 +1096,24 @@ function scoreMusicVideoCandidate(candidate: Track, artistHint?: string): number
     artistHint,
     candidate.isVerifiedChannel
   );
+  const hasOfficialMvTitle = t.includes('official music video') || t.includes('official mv');
+  const hasMusicVideoTitle = hasOfficialMvTitle || t.includes('music video');
 
   let score = 0;
 
-  // Priority 1 (+100 pts): Official Music Video, Official MV, or Music Video
-  if (t.includes('official music video') || t.includes('official mv') || t.includes('music video')) {
-    score += 100;
-  }
+  // Top Priority (+150 pts): Official Music Video / Official MV uploaded by official artist/label channel
+  if (hasOfficialMvTitle && isOfficialChannel) {
+    score += 150;
+  } else {
+    // Priority 1 (+100 pts): Official Music Video, Official MV, or Music Video
+    if (hasMusicVideoTitle) {
+      score += 100;
+    }
 
-  // Priority 2 (+60 pts): Official Video or verified/label/VEVO channel
-  if (t.includes('official video') || isOfficialChannel) {
-    score += 60;
+    // Priority 2 (+60 pts): Official Video or verified/label/VEVO/artist channel
+    if (t.includes('official video') || isOfficialChannel) {
+      score += 60;
+    }
   }
 
   if (/\bmv\b/.test(t)) score += 15;
@@ -1091,7 +1155,7 @@ export async function resolveYouTubeMusicVideoCandidates(
   const cleanTitle = title.replace(/\s*\([^)]*\)/g, '').trim();
   const cleanArtist = artist.split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0].trim();
   const durBucket = expectedDuration > 45 ? Math.round(expectedDuration / 10) : 0;
-  const cacheKey = `mv::${cleanArtist.toLowerCase()}::${cleanTitle.toLowerCase()}::${durBucket}`;
+  const cacheKey = `mv2::${cleanArtist.toLowerCase()}::${cleanTitle.toLowerCase()}::${durBucket}`;
 
   const cached = resolvedMusicVideoCandidatesCache.get(cacheKey);
   if (cached && cached.length > 0) return cached;
@@ -1103,20 +1167,26 @@ export async function resolveYouTubeMusicVideoCandidates(
       externalSignal,
       10,
       'mv',
-      expectedDuration
+      expectedDuration,
+      cleanArtist
     );
     let ranked = rankOfficialMusicVideoCandidates(primaryCandidates, cleanArtist, expectedDuration);
 
-    if (ranked.length === 0) {
+    if (ranked.length < 3) {
       const secondaryQuery = `${cleanArtist} - ${cleanTitle} Official Video`;
       const secondaryCandidates = await searchYouTubeTracks(
         secondaryQuery,
         externalSignal,
         10,
         'mv',
+        expectedDuration,
+        cleanArtist
+      );
+      ranked = rankOfficialMusicVideoCandidates(
+        [...primaryCandidates, ...secondaryCandidates],
+        cleanArtist,
         expectedDuration
       );
-      ranked = rankOfficialMusicVideoCandidates(secondaryCandidates, cleanArtist, expectedDuration);
     }
 
     if (ranked.length > 0) {
@@ -1401,10 +1471,10 @@ export async function fetchCuratedFeeds(externalSignal?: AbortSignal): Promise<{
   const cached = readCuratedCache();
   if (cached && getCurrentNetworkMode() === 'lite') {
     return {
-      indonesia: cached.indonesia,
-      global: cached.global,
-      viral: cached.viral,
-      indieRnb: cached.indieRnb,
+      indonesia: filterCleanOfficialTracks(cached.indonesia),
+      global: filterCleanOfficialTracks(cached.global),
+      viral: filterCleanOfficialTracks(cached.viral),
+      indieRnb: filterCleanOfficialTracks(cached.indieRnb),
     };
   }
 
@@ -1419,36 +1489,134 @@ export async function fetchCuratedFeeds(externalSignal?: AbortSignal): Promise<{
       MAX_API_TIMEOUT_MS,
       externalSignal
     );
-    indonesia = (data.indonesia || []).map(mapApiTrack);
-    global = (data.global || []).map(mapApiTrack);
-    viral = (data.viral || []).map(mapApiTrack);
-    indieRnb = (data.indieRnb || []).map(mapApiTrack);
+    indonesia = filterCleanOfficialTracks((data.indonesia || []).map(mapApiTrack));
+    global = filterCleanOfficialTracks((data.global || []).map(mapApiTrack));
+    viral = filterCleanOfficialTracks((data.viral || []).map(mapApiTrack));
+    indieRnb = filterCleanOfficialTracks((data.indieRnb || []).map(mapApiTrack));
   } catch (err) {
     if ((err as Error)?.name === 'AbortError' && externalSignal?.aborted) {
       throw err;
     }
   }
 
-  if (indonesia.length === 0 || global.length === 0) {
-    const [idDirect, usDirect, gbDirect] = await Promise.all([
-      indonesia.length === 0 ? fetchItunesTopChartClient('id', 20, externalSignal) : Promise.resolve(indonesia),
-      global.length === 0 ? fetchItunesTopChartClient('us', 20, externalSignal) : Promise.resolve(global),
-      viral.length === 0 ? fetchItunesTopChartClient('gb', 20, externalSignal) : Promise.resolve(viral),
+  if (indonesia.length === 0 || global.length === 0 || indieRnb.length === 0) {
+    const [idDirect, usDirect, gbDirect, gemHindia, gemNadin, gemDaniel, gemLany] = await Promise.all([
+      indonesia.length === 0
+        ? fetchItunesTopChartClient('id', 25, externalSignal)
+        : Promise.resolve(indonesia),
+      global.length === 0
+        ? fetchItunesTopChartClient('us', 25, externalSignal)
+        : Promise.resolve(global),
+      viral.length === 0
+        ? fetchItunesTopChartClient('gb', 20, externalSignal)
+        : Promise.resolve(viral),
+      indieRnb.length === 0
+        ? searchItunesIdAndUsClient('Hindia', 6, externalSignal)
+        : Promise.resolve([] as Track[]),
+      indieRnb.length === 0
+        ? searchItunesIdAndUsClient('Nadin Amizah', 6, externalSignal)
+        : Promise.resolve([] as Track[]),
+      indieRnb.length === 0
+        ? searchItunesIdAndUsClient('Daniel Caesar', 6, externalSignal)
+        : Promise.resolve([] as Track[]),
+      indieRnb.length === 0
+        ? searchItunesIdAndUsClient('LANY', 6, externalSignal)
+        : Promise.resolve([] as Track[]),
     ]);
-    indonesia = idDirect;
-    global = usDirect;
-    viral = gbDirect;
+    indonesia = filterCleanOfficialTracks(idDirect);
+    global = filterCleanOfficialTracks(usDirect);
+    viral = filterCleanOfficialTracks(gbDirect);
+    if (indieRnb.length === 0) {
+      const gemMerged: Track[] = [];
+      const seenGem = new Set<string>();
+      const pools = [gemHindia, gemDaniel, gemNadin, gemLany];
+      for (let i = 0; i < 6; i++) {
+        for (const p of pools) {
+          const t = p[i];
+          if (!t || isSpamMusicTrack(t)) continue;
+          const k = normalizeClientKey(t.title, t.artist);
+          if (seenGem.has(k)) continue;
+          seenGem.add(k);
+          gemMerged.push(t);
+        }
+      }
+      indieRnb = gemMerged;
+    }
   }
 
   if (indonesia.length === 0 && global.length === 0 && cached) {
     return {
-      indonesia: cached.indonesia,
-      global: cached.global,
-      viral: cached.viral,
-      indieRnb: cached.indieRnb,
+      indonesia: filterCleanOfficialTracks(cached.indonesia),
+      global: filterCleanOfficialTracks(cached.global),
+      viral: filterCleanOfficialTracks(cached.viral),
+      indieRnb: filterCleanOfficialTracks(cached.indieRnb),
     };
   }
 
   writeCuratedCache({ indonesia, global, viral, indieRnb });
   return { indonesia, global, viral, indieRnb };
 }
+
+export type HomeMoodFilterId =
+  | 'tengah-malam'
+  | 'santai-sore'
+  | 'fokus'
+  | 'patah-hati'
+  | 'indie-pilihan';
+
+const HOME_MOOD_SEED_ARTISTS: Record<HomeMoodFilterId, string[]> = {
+  'tengah-malam': ['Hindia', 'Daniel Caesar', 'Joji', 'SZA', 'Cigarettes After Sex'],
+  'santai-sore': ['Tulus', 'Nadhif Basalamah', 'LANY', 'Ardhito Pramono', 'Laufey'],
+  fokus: ['Ludovico Einaudi', 'Nujabes', 'Yiruma', 'Joe Hisaishi', 'Honne'],
+  'patah-hati': ['Nadin Amizah', 'Bernadya', 'Pamungkas', 'Mahalini', 'Olivia Rodrigo'],
+  'indie-pilihan': ['Sal Priadi', 'Reality Club', 'Kunto Aji', 'Danilla', 'Clairo'],
+};
+
+const homeMoodCache = new Map<HomeMoodFilterId, Track[]>();
+
+/**
+ * Curates clean official iTunes tracks (country=ID + country=US) for each Home Mood Filter Pill,
+ * filtering out remix/koplo/cover/karaoke/spam and interleaving artists for Spotify-grade variety.
+ */
+export async function fetchHomeMoodTracks(
+  moodId: HomeMoodFilterId,
+  externalSignal?: AbortSignal
+): Promise<Track[]> {
+  const cached = homeMoodCache.get(moodId);
+  if (cached && cached.length > 0) return cached;
+
+  const queries = HOME_MOOD_SEED_ARTISTS[moodId] || HOME_MOOD_SEED_ARTISTS['indie-pilihan'];
+  const settled = await Promise.allSettled(
+    queries.map((q) => searchOnlineTracks(q, externalSignal, 10))
+  );
+
+  if (externalSignal?.aborted) return [];
+
+  const artistBuckets: Track[][] = settled.map((res) =>
+    res.status === 'fulfilled'
+      ? filterCleanOfficialTracks(res.value.tracks, '').slice(0, 5)
+      : []
+  );
+
+  const interleaved: Track[] = [];
+  const seen = new Set<string>();
+  const maxLen = Math.max(0, ...artistBuckets.map((b) => b.length));
+
+  for (let i = 0; i < maxLen && interleaved.length < 20; i++) {
+    for (const bucket of artistBuckets) {
+      const t = bucket[i];
+      if (!t || isSpamMusicTrack(t)) continue;
+      const k = normalizeClientKey(t.title, t.artist);
+      if (seen.has(k) || seen.has(`id:${t.id}`)) continue;
+      seen.add(k);
+      seen.add(`id:${t.id}`);
+      interleaved.push(t);
+    }
+  }
+
+  if (interleaved.length > 0) {
+    homeMoodCache.set(moodId, interleaved);
+  }
+  return interleaved;
+}
+

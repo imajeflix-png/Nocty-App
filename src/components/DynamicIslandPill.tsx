@@ -34,17 +34,33 @@ export const DynamicIslandPill: React.FC = () => {
   const { settings } = useSettings();
 
   const [isExpanded, setIsExpanded] = useState(false);
+  const [isClosingExpanded, setIsClosingExpanded] = useState(false);
   const [scrubProgress, setScrubProgress] = useState<number | null>(null);
   const islandRef = useRef<HTMLDivElement>(null);
   const progressBarRef = useRef<HTMLDivElement>(null);
   const isScrubbingRef = useRef(false);
   const longPressTimerRef = useRef<number | null>(null);
+  const collapseTimerRef = useRef<number | null>(null);
   const longPressTriggeredRef = useRef(false);
+
+  const closeExpandedSmoothly = () => {
+    if (!isExpanded || isClosingExpanded) return;
+    setIsClosingExpanded(true);
+    if (collapseTimerRef.current !== null) {
+      window.clearTimeout(collapseTimerRef.current);
+    }
+    collapseTimerRef.current = window.setTimeout(() => {
+      setIsExpanded(false);
+      setIsClosingExpanded(false);
+      collapseTimerRef.current = null;
+    }, 320);
+  };
 
   // Automatically collapse when fullscreen Now Playing opens or active track resets
   useEffect(() => {
     if (isZenMode || !currentTrack) {
       setIsExpanded(false);
+      setIsClosingExpanded(false);
     }
   }, [isZenMode, currentTrack]);
 
@@ -54,12 +70,12 @@ export const DynamicIslandPill: React.FC = () => {
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setIsExpanded(false);
+        closeExpandedSmoothly();
       }
     };
     const handleOutsidePointer = (e: PointerEvent) => {
       if (islandRef.current && !islandRef.current.contains(e.target as Node)) {
-        setIsExpanded(false);
+        closeExpandedSmoothly();
       }
     };
 
@@ -69,12 +85,15 @@ export const DynamicIslandPill: React.FC = () => {
       window.removeEventListener('keydown', handleKeyDown);
       document.removeEventListener('pointerdown', handleOutsidePointer);
     };
-  }, [isExpanded]);
+  }, [isExpanded, isClosingExpanded]);
 
   useEffect(() => {
     return () => {
       if (longPressTimerRef.current !== null) {
         window.clearTimeout(longPressTimerRef.current);
+      }
+      if (collapseTimerRef.current !== null) {
+        window.clearTimeout(collapseTimerRef.current);
       }
     };
   }, []);
@@ -158,9 +177,13 @@ export const DynamicIslandPill: React.FC = () => {
       {isExpanded && (
         <div
           aria-hidden="true"
-          onClick={() => setIsExpanded(false)}
-          className="fixed inset-0 bg-black/25 transition-opacity duration-200"
-          style={{ zIndex: 9998 }}
+          onClick={closeExpandedSmoothly}
+          style={{
+            zIndex: 9998,
+            opacity: isClosingExpanded ? 0 : 1,
+            willChange: 'opacity',
+          }}
+          className="fixed inset-0 bg-black/25 ios-spring-transform"
         />
       )}
 
@@ -169,21 +192,18 @@ export const DynamicIslandPill: React.FC = () => {
         data-dynamic-island="true"
         style={{
           position: 'fixed',
-          top: '12px',
+          top: '16px',
           left: '50%',
-          transform: 'translateX(-50%)',
+          transform: 'translate3d(-50%, 0, 0)',
           zIndex: 9999,
+          willChange: 'transform',
         }}
         className="on-artwork select-none"
       >
         {!isExpanded ? (
           <div
             data-dynamic-island="true"
-            style={{
-              backdropFilter: 'blur(10px)',
-              WebkitBackdropFilter: 'blur(10px)',
-            }}
-            className="island-spring group flex items-center justify-between gap-2 h-9 w-[204px] sm:w-[244px] px-1.5 rounded-full bg-[#0B0B0D]/95 border border-white/[0.12] shadow-[0_8px_28px_rgba(0,0,0,0.65)] overflow-hidden"
+            className="ios-liquid-glass-dark island-spring group flex items-center justify-between gap-1.5 h-8 sm:h-9 w-[152px] min-[390px]:w-[172px] sm:w-[236px] px-1.5 rounded-full overflow-hidden"
           >
             {/* Main clickable body: opens ZenFocusMode on single tap, expands on long-press */}
             <button
@@ -254,10 +274,13 @@ export const DynamicIslandPill: React.FC = () => {
             aria-label="Dynamic Island Music Control"
             data-dynamic-island="true"
             style={{
-              backdropFilter: 'blur(10px)',
-              WebkitBackdropFilter: 'blur(10px)',
+              transform: isClosingExpanded
+                ? 'translate3d(0, -10px, 0) scale(0.84)'
+                : 'translate3d(0, 0, 0) scale(1)',
+              opacity: isClosingExpanded ? 0 : 1,
+              willChange: 'transform, opacity',
             }}
-            className="island-spring relative w-[min(92vw,364px)] rounded-[28px] bg-[#0B0B0D]/95 border border-white/[0.12] shadow-[0_20px_54px_rgba(0,0,0,0.75)] p-4 text-white overflow-hidden"
+            className="ios-liquid-glass-dark ios-island-enter island-spring relative w-[min(92vw,364px)] rounded-[28px] p-4 text-white overflow-hidden"
           >
             <div className="relative z-10 space-y-3.5">
               {/* Top Row: Cover, Title/Artist & Colored Equalizer */}

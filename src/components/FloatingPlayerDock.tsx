@@ -104,21 +104,21 @@ export const FloatingPlayerDock: React.FC = () => {
 
   return (
     <>
-      {/* Mobile Floating Smoke Glass Mini-Player cleanly floating above Floating Bubble Nav (< lg) */}
-      <div className="lg:hidden fixed bottom-[92px] left-3 right-3 z-30">
-        <div className="relative overflow-hidden rounded-2xl bg-white/[0.05] backdrop-blur-2xl border border-white/[0.10] shadow-[0_14px_34px_rgba(0,0,0,0.55)]">
+      {/* Mobile Floating True iOS 26 Liquid Glass Mini-Player cleanly floating above Bottom Dock (< lg) */}
+      <div className="lg:hidden fixed bottom-[82px] left-4 right-4 z-30">
+        <div className="on-artwork ios-liquid-glass-crystal relative overflow-hidden rounded-[20px] bg-zinc-900/40">
           {currentTrack && (
             <div
               aria-hidden="true"
               className="ambient-aura-layer pointer-events-none absolute inset-0 blur-2xl transition-all duration-1000"
               style={{
-                opacity: Math.min(0.24, gradientIntensity * 0.45),
+                opacity: Math.min(0.16, gradientIntensity * 0.3),
                 background: `linear-gradient(110deg, rgba(${primary.r}, ${primary.g}, ${primary.b}, 0.7), rgba(${secondary.r}, ${secondary.g}, ${secondary.b}, 0.55))`,
               }}
             />
           )}
 
-          <div className="relative z-10 flex items-center justify-between gap-2 px-3 py-2">
+          <div className="relative z-10 flex items-center justify-between gap-2 px-2.5 py-2">
             <button
               type="button"
               onClick={() => setIsZenMode(true)}
@@ -128,7 +128,7 @@ export const FloatingPlayerDock: React.FC = () => {
                 src={currentTrack?.coverUrl}
                 alt={currentTrack?.title || 'Nocty'}
                 className="w-10 h-10 shrink-0"
-                roundedClass="rounded-lg"
+                roundedClass="rounded-[13px]"
               />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5 min-w-0">
@@ -214,28 +214,30 @@ export const FloatingPlayerDock: React.FC = () => {
           </div>
 
           {/* Slim bottom edge progress line */}
-          <div className="relative z-10 h-[2px] w-full bg-white/10">
-            <div
-              className="h-full bg-white transition-[width,background-color] duration-300"
-              style={{
-                width: `${progressRatio * 100}%`,
-                backgroundColor: accentStyleColor,
-              }}
-            />
+          <div className="relative z-10 px-3 pb-0.5">
+            <div className="h-[2.5px] w-full rounded-full bg-white/10 overflow-hidden">
+              <div
+                className="h-full bg-white rounded-full transition-[width,background-color] duration-300"
+                style={{
+                  width: `${progressRatio * 100}%`,
+                  backgroundColor: accentStyleColor,
+                }}
+              />
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Desktop Floating Monochromatic Smoke Glass Player Bar */}
-      <footer className="hidden lg:block px-3 pb-3 select-none">
-        <div className="relative h-[82px] w-full rounded-2xl bg-white/[0.04] backdrop-blur-2xl border border-white/[0.08] shadow-[0_14px_40px_rgba(0,0,0,0.55)] px-5 flex items-center justify-between gap-4 overflow-hidden">
+      {/* Desktop Floating True iOS 26 Liquid Glass Player Bar (floats over scrollable main) */}
+      <footer className="hidden lg:block lg:fixed lg:bottom-3 lg:inset-x-3 lg:z-30 pointer-events-none select-none">
+        <div className="on-artwork ios-liquid-glass-crystal pointer-events-auto relative h-[82px] w-full rounded-[20px] px-5 flex items-center justify-between gap-4 overflow-hidden">
           {/* Quiet Artwork-Only Ambient Tint */}
           {currentTrack && (
             <div
               aria-hidden="true"
               className="ambient-aura-layer pointer-events-none absolute inset-0 blur-3xl transition-all duration-1000"
               style={{
-                opacity: Math.min(0.24, gradientIntensity * 0.45),
+                opacity: Math.min(0.16, gradientIntensity * 0.32),
                 background: `
                   radial-gradient(ellipse 40% 110% at 15% 50%, rgba(${primary.r}, ${primary.g}, ${primary.b}, 0.75) 0%, transparent 75%),
                   radial-gradient(ellipse 40% 110% at 85% 50%, rgba(${secondary.r}, ${secondary.g}, ${secondary.b}, 0.6) 0%, transparent 75%)
@@ -543,7 +545,7 @@ export const FloatingPlayerDock: React.FC = () => {
             aria-modal="true"
             aria-label="Pengaturan Sleep Timer"
             onClick={(e) => e.stopPropagation()}
-            className="fixed inset-x-3 bottom-[156px] mx-auto max-w-[360px] lg:inset-x-auto lg:bottom-[100px] lg:right-4 lg:w-[320px] rounded-2xl bg-[#121215]/92 backdrop-blur-2xl border border-white/[0.09] shadow-[0_20px_50px_rgba(0,0,0,0.75)] p-4 overflow-hidden"
+            className="ios-liquid-glass ios-drawer-enter fixed inset-x-3 bottom-[156px] mx-auto max-w-[360px] lg:inset-x-auto lg:bottom-[100px] lg:right-4 lg:w-[320px] rounded-2xl p-4 overflow-hidden"
           >
             {/* Subtle cover-adaptive ambient tint */}
             <div

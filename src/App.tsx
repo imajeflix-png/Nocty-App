@@ -46,15 +46,15 @@ const NoctyShell: React.FC = () => {
       </div>
 
       {/* Neutral Monochromatic Smoke Glass Workspace */}
-      <div className="relative z-10 flex-1 min-h-0 flex gap-3 px-3 pb-0 lg:pb-3">
+      <div className="relative z-10 flex-1 min-h-0 flex gap-3 px-2.5 sm:px-3 pb-0 lg:pb-3">
         {/* Compact Smoke Glass Left Sidebar */}
         <Sidebar />
 
-        {/* Spacious Monochromatic Smoke Glass Main View */}
+        {/* Spacious Rounded Scroll Container (matches desktop frame cleanly on mobile) */}
         <main
           ref={mainScrollRef}
           {...touchHandlers}
-          className="relative flex-1 min-w-0 h-full rounded-[24px] bg-white/[0.04] backdrop-blur-2xl border border-white/[0.08] overflow-y-auto overflow-x-hidden touch-pan-y scroll-pt-8"
+          className="relative flex-1 min-w-0 h-full rounded-t-[28px] lg:rounded-[24px] bg-white/[0.025] border border-b-0 lg:border-b border-white/[0.08] overflow-y-auto overflow-x-hidden touch-pan-y scroll-pt-8"
         >
           {/* Quiet Artwork-Only Ambient Depth (zero hardcoded purple/neon fallbacks) */}
           {currentTrack && (
@@ -73,16 +73,18 @@ const NoctyShell: React.FC = () => {
 
           <div
             style={contentStyle}
-            className="relative z-10 max-w-[1360px] mx-auto px-4 sm:px-7 pt-5 sm:pt-7 pb-0"
+            className="relative z-10 max-w-[1360px] mx-auto px-4 sm:px-7 pt-4 sm:pt-7 pb-0 lg:pb-24"
           >
-            {activeView === 'home' && <HomeView />}
-            {activeView === 'explore' && <ExploreView />}
-            {activeView === 'studio' && <StudioView />}
-            {activeView === 'liked' && <CollectionView mode="liked" />}
-            {activeView === 'local' && <CollectionView mode="local" />}
-            {activeView === 'playlist' && <CollectionView mode="playlist" />}
-            {activeView === 'library' && <LibraryView />}
-            {activeView === 'settings' && <SettingsView />}
+            <div key={activeView} className="ios-tab-enter">
+              {activeView === 'home' && <HomeView />}
+              {activeView === 'explore' && <ExploreView />}
+              {activeView === 'studio' && <StudioView />}
+              {activeView === 'liked' && <CollectionView mode="liked" />}
+              {activeView === 'local' && <CollectionView mode="local" />}
+              {activeView === 'playlist' && <CollectionView mode="playlist" />}
+              {activeView === 'library' && <LibraryView />}
+              {activeView === 'settings' && <SettingsView />}
+            </div>
           </div>
         </main>
 
@@ -91,9 +93,7 @@ const NoctyShell: React.FC = () => {
       </div>
 
       {/* Floating Frosted Glass Player Bar + Mobile Mini-Player */}
-      <div className="relative z-20 shrink-0">
-        <FloatingPlayerDock />
-      </div>
+      <FloatingPlayerDock />
 
       {/* Mobile 4-Tab Apple Liquid Glass Bottom Navigation */}
       <MobileNavBar />
@@ -125,7 +125,7 @@ const NoctyShell: React.FC = () => {
           {toasts.map((toast) => (
             <div
               key={toast.id}
-              className="px-4 py-2.5 rounded-xl text-xs font-medium bg-[#121215]/85 backdrop-blur-2xl border border-white/[0.08] text-white shadow-2xl transition-all"
+              className="ios-liquid-glass ios-drawer-enter px-4 py-2.5 rounded-xl text-xs font-medium text-white shadow-2xl"
             >
               {toast.text}
             </div>

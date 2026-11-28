@@ -1,15 +1,21 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2, Mic2, Share2, Sparkles } from 'lucide-react';
+import { Loader2, Maximize2, Mic2, Minimize2, Share2, Sparkles } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
+
+export type LyricsLayoutMode = 'glass' | 'seamless';
 
 interface SyncedLyricsListProps {
   variant?: 'panel' | 'zen';
   hideActionButtons?: boolean;
+  layoutMode?: LyricsLayoutMode;
+  onToggleLayoutMode?: () => void;
 }
 
 export const SyncedLyricsList: React.FC<SyncedLyricsListProps> = ({
   variant = 'panel',
   hideActionButtons = false,
+  layoutMode = 'glass',
+  onToggleLayoutMode,
 }) => {
   const {
     currentTrack,
@@ -27,6 +33,7 @@ export const SyncedLyricsList: React.FC<SyncedLyricsListProps> = ({
 
   const syncedLines = currentTrack?.lyrics || [];
   const adjustedTime = currentTime + lyricOffset;
+  const isSeamless = variant === 'zen' && layoutMode === 'seamless';
 
   const activeIndex = useMemo(() => {
     if (syncedLines.length === 0) return -1;
@@ -97,10 +104,25 @@ export const SyncedLyricsList: React.FC<SyncedLyricsListProps> = ({
     );
   }
 
+  const seamlessEdgeMaskStyle: React.CSSProperties | undefined = isSeamless
+    ? {
+        WebkitMaskImage:
+          'linear-gradient(to bottom, transparent 0%, black 14%, black 86%, transparent 100%)',
+        maskImage:
+          'linear-gradient(to bottom, transparent 0%, black 14%, black 86%, transparent 100%)',
+      }
+    : undefined;
+
   return (
     <div className="h-full flex flex-col">
-      {/* Social Actions & Lyric Offset Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-white/[0.06] bg-white/[0.02] shrink-0 text-xs text-white/60">
+      {/* Social Actions, Lyric Offset & Dual Mode Toggle Bar */}
+      <div
+        className={`flex flex-wrap items-center justify-between gap-2 shrink-0 text-xs text-white/60 ${
+          isSeamless
+            ? 'px-1 sm:px-2 py-2 border-b border-transparent bg-transparent'
+            : 'px-4 py-2.5 border-b border-white/[0.06] bg-white/[0.02]'
+        }`}
+      >
         {hideActionButtons ? (
           <div className="flex items-center gap-2">
             <Mic2 className="w-3.5 h-3.5 text-white/75" strokeWidth={1.9} />
@@ -129,31 +151,62 @@ export const SyncedLyricsList: React.FC<SyncedLyricsListProps> = ({
           </div>
         )}
 
-        {syncedLines.length > 0 && (
-          <div className="flex items-center gap-1 ml-auto">
+        <div className="flex items-center gap-1.5 ml-auto">
+          {syncedLines.length > 0 && (
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => adjustOffset(-0.5)}
+                aria-label="Kurangi offset 0.5 detik"
+                title="Percepat lirik 0.5s"
+                className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-white text-xs font-mono-tabular transition-colors"
+              >
+                -0.5s
+              </button>
+              <span className="font-mono-tabular px-1 text-white/90">
+                {lyricOffset > 0 ? `+${lyricOffset.toFixed(1)}s` : `${lyricOffset.toFixed(1)}s`}
+              </span>
+              <button
+                type="button"
+                onClick={() => adjustOffset(0.5)}
+                aria-label="Tambah offset 0.5 detik"
+                title="Lambatkan lirik 0.5s"
+                className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-white text-xs font-mono-tabular transition-colors"
+              >
+                +0.5s
+              </button>
+            </div>
+          )}
+
+          {onToggleLayoutMode && (
             <button
               type="button"
-              onClick={() => adjustOffset(-0.5)}
-              aria-label="Kurangi offset 0.5 detik"
-              title="Percepat lirik 0.5s"
-              className="px-2 py-1 rounded bg-white/10 hover:bg-white/15 text-white text-xs font-mono-tabular transition-colors"
+              onClick={onToggleLayoutMode}
+              aria-pressed={isSeamless}
+              aria-label={
+                isSeamless
+                  ? 'Beralih ke Mode Kartu Kaca'
+                  : 'Beralih ke Mode Seamless Editorial'
+              }
+              title={
+                isSeamless
+                  ? 'Mode Kartu Kaca'
+                  : 'Mode Seamless (menyatu latar belakang)'
+              }
+              className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors shrink-0 ${
+                isSeamless
+                  ? 'bg-white/20 text-white border border-white/25'
+                  : 'bg-white/10 hover:bg-white/18 text-white/80 hover:text-white'
+              }`}
             >
-              -0.5s
+              {isSeamless ? (
+                <Minimize2 className="w-3.5 h-3.5" strokeWidth={2} />
+              ) : (
+                <Maximize2 className="w-3.5 h-3.5" strokeWidth={2} />
+              )}
             </button>
-            <span className="font-mono-tabular px-1.5 text-white/90">
-              {lyricOffset > 0 ? `+${lyricOffset.toFixed(1)}s` : `${lyricOffset.toFixed(1)}s`}
-            </span>
-            <button
-              type="button"
-              onClick={() => adjustOffset(0.5)}
-              aria-label="Tambah offset 0.5 detik"
-              title="Lambatkan lirik 0.5s"
-              className="px-2 py-1 rounded bg-white/10 hover:bg-white/15 text-white text-xs font-mono-tabular transition-colors"
-            >
-              +0.5s
-            </button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {syncedLines.length > 0 ? (
@@ -161,8 +214,13 @@ export const SyncedLyricsList: React.FC<SyncedLyricsListProps> = ({
           ref={containerRef}
           onWheel={handleManualScroll}
           onTouchMove={handleManualScroll}
-          className={`relative flex-1 min-h-0 overflow-y-auto scroll-smooth ${
-            variant === 'zen' ? 'px-3 sm:px-6 py-8 space-y-4' : 'px-4 py-6 space-y-3'
+          style={seamlessEdgeMaskStyle}
+          className={`relative flex-1 min-h-0 overflow-y-auto scroll-smooth no-scrollbar ${
+            isSeamless
+              ? 'px-1 sm:px-2 py-10 space-y-5'
+              : variant === 'zen'
+                ? 'px-3 sm:px-6 py-8 space-y-4'
+                : 'px-4 py-6 space-y-3'
           }`}
         >
           {syncedLines.map((line, index) => {
@@ -175,8 +233,8 @@ export const SyncedLyricsList: React.FC<SyncedLyricsListProps> = ({
                 ? isCurrent
                   ? 'blur-0 opacity-100 scale-[1.01]'
                   : distance === 1
-                    ? 'blur-[0.4px] opacity-60 hover:blur-0 hover:opacity-90'
-                    : 'blur-[1.2px] opacity-35 hover:blur-0 hover:opacity-85'
+                    ? 'blur-[0.35px] opacity-60 hover:blur-0 hover:opacity-90'
+                    : 'blur-[1px] opacity-35 hover:blur-0 hover:opacity-85'
                 : isCurrent
                   ? 'opacity-100'
                   : isPast
@@ -195,14 +253,20 @@ export const SyncedLyricsList: React.FC<SyncedLyricsListProps> = ({
                   seekTo(Math.max(0, line.time - lyricOffset));
                 }}
                 className={`w-full text-left rounded-xl transition-all duration-300 origin-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
-                  variant === 'zen' ? 'px-2.5 py-1.5' : 'px-2.5 py-1.5 hover:bg-white/[0.06]'
+                  isSeamless
+                    ? 'px-1 py-1'
+                    : variant === 'zen'
+                      ? 'px-2.5 py-1.5'
+                      : 'px-2.5 py-1.5 hover:bg-white/[0.06]'
                 } ${zenBlurClass}`}
               >
                 <span
                   className={`block leading-snug transition-colors ${
-                    variant === 'zen'
-                      ? 'font-display text-lg sm:text-xl font-bold tracking-tight'
-                      : 'font-display text-[15px] sm:text-base font-semibold'
+                    isSeamless
+                      ? 'font-display text-[22px] sm:text-2xl font-bold tracking-tight drop-shadow-[0_2px_18px_rgba(0,0,0,0.45)]'
+                      : variant === 'zen'
+                        ? 'font-display text-lg sm:text-xl font-bold tracking-tight'
+                        : 'font-display text-[15px] sm:text-base font-semibold'
                   } ${isCurrent ? 'text-white drop-shadow-[0_2px_16px_rgba(255,255,255,0.28)]' : 'text-white/80'}`}
                 >
                   {line.text}
@@ -213,8 +277,13 @@ export const SyncedLyricsList: React.FC<SyncedLyricsListProps> = ({
         </div>
       ) : currentTrack.plainLyrics ? (
         <div
-          className={`flex-1 min-h-0 overflow-y-auto ${
-            variant === 'zen' ? 'px-4 sm:px-8 py-14' : 'px-5 py-6'
+          style={seamlessEdgeMaskStyle}
+          className={`flex-1 min-h-0 overflow-y-auto no-scrollbar ${
+            isSeamless
+              ? 'px-1 sm:px-2 py-12'
+              : variant === 'zen'
+                ? 'px-4 sm:px-8 py-14'
+                : 'px-5 py-6'
           }`}
         >
           <p className="text-xs text-white/55 mb-4">
@@ -222,7 +291,11 @@ export const SyncedLyricsList: React.FC<SyncedLyricsListProps> = ({
           </p>
           <div
             className={`whitespace-pre-line leading-relaxed text-white/85 ${
-              variant === 'zen' ? 'font-display text-xl sm:text-2xl font-semibold' : 'text-sm'
+              isSeamless
+                ? 'font-display text-[22px] sm:text-2xl font-semibold drop-shadow-[0_2px_18px_rgba(0,0,0,0.45)]'
+                : variant === 'zen'
+                  ? 'font-display text-xl sm:text-2xl font-semibold'
+                  : 'text-sm'
             }`}
           >
             {currentTrack.plainLyrics}

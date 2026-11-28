@@ -311,7 +311,7 @@ function extractVideoRenderers(payload: unknown): InnerTubeVideoRenderer[] {
 }
 
 const OFFICIAL_CHANNEL_REGEX =
-  /(vevo|official|records|music|entertainment|musica|aquarius|nagaswara|trinity|sony|warner|universal|88rising|label|studio|proaktif|blackboard|ascada|pelangi|falcon)/i;
+  /(vevo|official|records|music|entertainment|musica(?:\s*studios)?|sun\s*eater|suneater|berita\s*angkasa|aquarius|nagaswara|trinity|sony|warner|universal|88rising|label|studio|proaktif|blackboard|ascada|pelangi|falcon|columbia|atlantic|republic|interscope|def\s*jam|rca|capitol|island|parlophone|emi|bmg|smtown|yg|jyp|hybe|bighit)/i;
 
 const AMATEUR_VIDEO_REGEX =
   /\b(karaoke|smule|starmaker|guitar\s*cover|piano\s*cover|drum\s*cover|bass\s*cover|violin\s*cover|vocal\s*cover|acoustic\s*cover|slowed|reverb|nightcore|8d\s*audio|sped\s*up|fan\s*made|fanmade|parody|reaction|tutorial|chord|ringtone)\b/i;
@@ -319,10 +319,20 @@ const AMATEUR_VIDEO_REGEX =
 const STRICT_MV_BLOCKED_TITLE_REGEX =
   /\b(audio|static|lyrics?|lirik|karaoke|cover|slowed|sped\s*up|reverb|nightcore|instrumental|8d\s*audio)\b/i;
 
-function isOfficialChannelOrLabel(channelOwner: string, isVerified = false): boolean {
-  if (isVerified) return true;
+function isOfficialChannelOrLabel(
+  channelOwner: string,
+  isVerified = false,
+  artistHint = ''
+): boolean {
   if (!channelOwner || /-\s*topic\b/i.test(channelOwner)) return false;
-  return OFFICIAL_CHANNEL_REGEX.test(channelOwner);
+  if (isVerified) return true;
+  if (OFFICIAL_CHANNEL_REGEX.test(channelOwner)) return true;
+  if (artistHint) {
+    const normChannel = normalizeSearchText(channelOwner);
+    const normArtist = normalizeSearchText(artistHint);
+    if (normArtist.length >= 3 && normChannel.includes(normArtist)) return true;
+  }
+  return false;
 }
 
 function isAmateurOrUnofficialCover(rawTitle: string, channelOwner: string): boolean {
@@ -349,21 +359,30 @@ function scoreOfficialMusicVideo(
   rawTitle: string,
   channelOwner: string,
   description: string,
-  isVerified = false
+  isVerified = false,
+  artistHint = ''
 ): number {
   if (isStrictBlockedMusicVideo(rawTitle, channelOwner, description)) return -1000;
 
   const t = rawTitle.toLowerCase();
+  const isOfficialChannel = isOfficialChannelOrLabel(channelOwner, isVerified, artistHint);
+  const hasOfficialMvTitle = t.includes('official music video') || t.includes('official mv');
+  const hasMusicVideoTitle = hasOfficialMvTitle || t.includes('music video');
   let score = 0;
 
-  // Priority 1 (+100 pts): Official Music Video, Official MV, or Music Video
-  if (t.includes('official music video') || t.includes('official mv') || t.includes('music video')) {
-    score += 100;
-  }
+  // Top Priority (+150 pts): Official Music Video / Official MV uploaded by official artist/label channel
+  if (hasOfficialMvTitle && isOfficialChannel) {
+    score += 150;
+  } else {
+    // Priority 1 (+100 pts): Official Music Video, Official MV, or Music Video
+    if (hasMusicVideoTitle) {
+      score += 100;
+    }
 
-  // Priority 2 (+60 pts): Official Video or official label / VEVO / verified artist channel
-  if (t.includes('official video') || isOfficialChannelOrLabel(channelOwner, isVerified)) {
-    score += 60;
+    // Priority 2 (+60 pts): Official Video or official label / VEVO / verified artist channel
+    if (t.includes('official video') || isOfficialChannel) {
+      score += 60;
+    }
   }
 
   if (/\bmv\b/.test(t)) score += 15;
@@ -377,7 +396,8 @@ async function queryYouTubeInnerTube(
   query: string,
   limit: number,
   mode: 'audio' | 'mv' = 'audio',
-  expectedDuration = 0
+  expectedDuration = 0,
+  artistHint = ''
 ): Promise<CatalogTrack[]> {
   const response = await fetch('https://www.youtube.com/youtubei/v1/search?prettyPrint=false', {
     method: 'POST',
@@ -437,12 +457,16 @@ async function queryYouTubeInnerTube(
       )
     );
 
+    const maxDurationCap = mode === 'mv' ? Math.max(900, expectedDuration + 150) : 720;
     const duration = parseLengthSeconds(vr.lengthText?.simpleText);
-    if (duration < 45 || (!wantsLong && duration > 720)) continue;
+    if (duration < 45 || (!wantsLong && duration > maxDurationCap)) continue;
 
     if (mode === 'mv') {
       if (isStrictBlockedMusicVideo(rawTitle, rawOwner, description)) continue;
-      if (expectedDuration > 45 && Math.abs(duration - expectedDuration) > 45) continue;
+      if (expectedDuration > 45) {
+        const diff = duration - expectedDuration;
+        if (diff < -30 || diff > 150) continue;
+      }
     } else if (!wantsAmateur && isAmateurOrUnofficialCover(rawTitle, rawOwner)) {
       continue;
     }
@@ -454,9 +478,11 @@ async function queryYouTubeInnerTube(
     seenIds.add(videoId);
     seenKeys.add(dedupKey);
 
+    const inferredArtistHint =
+      artistHint || (query.includes(' - ') ? query.split(' - ')[0].trim() : '');
     const mvScore =
       mode === 'mv'
-        ? scoreOfficialMusicVideo(rawTitle, rawOwner, description, isVerifiedChannel)
+        ? scoreOfficialMusicVideo(rawTitle, rawOwner, description, isVerifiedChannel, inferredArtistHint)
         : scoreEmbedFriendly(rawTitle, rawOwner);
 
     candidates.push({
@@ -568,10 +594,15 @@ async function queryJioSaavn(query: string, limit = 30): Promise<CatalogTrack[]>
   return [];
 }
 
-async function queryItunes(query: string, limit = 30): Promise<CatalogTrack[]> {
+async function fetchItunesByCountry(
+  query: string,
+  country: 'ID' | 'US',
+  limit = 25
+): Promise<CatalogTrack[]> {
   try {
-    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&country=ID&lang=id_id&media=music&entity=song&limit=${limit}`;
-    const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+    const lang = country === 'ID' ? 'id_id' : 'en_us';
+    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&country=${country}&lang=${lang}&media=music&entity=song&limit=${limit}`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(4800) });
     if (!res.ok) return [];
     const json = (await res.json()) as { results?: ItunesSearchResult[] };
     const results = Array.isArray(json?.results) ? json.results : [];
@@ -592,6 +623,29 @@ async function queryItunes(query: string, limit = 30): Promise<CatalogTrack[]> {
   } catch {
     return [];
   }
+}
+
+async function queryItunes(query: string, limit = 30): Promise<CatalogTrack[]> {
+  const [idTracks, usTracks] = await Promise.all([
+    fetchItunesByCountry(query, 'ID', limit),
+    fetchItunesByCountry(query, 'US', limit),
+  ]);
+
+  const combined: CatalogTrack[] = [];
+  const seen = new Set<string>();
+  const maxLen = Math.max(idTracks.length, usTracks.length);
+
+  for (let i = 0; i < maxLen && combined.length < limit * 2; i++) {
+    for (const list of [idTracks, usTracks]) {
+      const t = list[i];
+      if (!t) continue;
+      const key = normalizeDedupKey(t.title, t.artist);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      combined.push(t);
+    }
+  }
+  return combined.slice(0, limit);
 }
 
 async function queryDeezer(query: string, limit = 25): Promise<CatalogTrack[]> {
@@ -755,7 +809,6 @@ const POPULAR_ARTIST_BOOST_SET = new Set([
   'efek rumah kaca',
   'barasuara',
   'perunggu',
-  'denny caknan',
   'the weeknd',
   'bruno mars',
   'taylor swift',
@@ -787,6 +840,39 @@ const POPULAR_ARTIST_BOOST_SET = new Set([
   'iu',
 ]);
 
+const SPAM_MUSIC_TERM_RULES: Array<{ trackRegex: RegExp; queryRegex: RegExp }> = [
+  { trackRegex: /\bkoplo\b/i, queryRegex: /\bkoplo\b/i },
+  { trackRegex: /\bdangdut\b/i, queryRegex: /\bdangdut\b/i },
+  { trackRegex: /\bremix(?:ed|es)?\b|\brimek\b/i, queryRegex: /\b(remix|rimek)\b/i },
+  { trackRegex: /jedag/i, queryRegex: /jedag/i },
+  { trackRegex: /(?:^|[\s(\[-])dj\s+|\bdj\b/i, queryRegex: /\bdj\b/i },
+  { trackRegex: /\bfull\s*bass\b/i, queryRegex: /full\s*bass/i },
+  { trackRegex: /\bkaraoke\b/i, queryRegex: /\bkaraoke\b/i },
+  { trackRegex: /\bcover\b/i, queryRegex: /\bcover\b/i },
+  { trackRegex: /\bsped\s*up\b/i, queryRegex: /sped\s*up/i },
+  { trackRegex: /\bslowed\b/i, queryRegex: /\bslowed\b/i },
+  { trackRegex: /\breverb\b/i, queryRegex: /\breverb\b/i },
+  { trackRegex: /\borgan\s*tunggal\b/i, queryRegex: /organ\s*tunggal/i },
+  { trackRegex: /\binstrumental\b/i, queryRegex: /\binstrumental\b/i },
+];
+
+function hasSpamMusicPenalty(track: CatalogTrack, userQuery = ''): boolean {
+  const haystack = `${track.title || ''} ${track.artist || ''} ${track.rawTitle || ''} ${
+    track.album || ''
+  }`.toLowerCase();
+  const qLower = userQuery.toLowerCase();
+  for (const rule of SPAM_MUSIC_TERM_RULES) {
+    if (rule.trackRegex.test(haystack) && !rule.queryRegex.test(qLower)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function filterCleanCuratedTracks(tracks: CatalogTrack[]): CatalogTrack[] {
+  return tracks.filter((t) => !hasSpamMusicPenalty(t, ''));
+}
+
 function scoreTrackRelevance(
   track: CatalogTrack,
   query: string,
@@ -810,19 +896,24 @@ function scoreTrackRelevance(
   const aSqueezedCompact = aSqueezed.replace(/\s+/g, '');
   const combinedCompact = `${tCompact}${aCompact}`;
 
-  // Stronger upstream popularity-rank curve (top hits from iTunes/YouTube/Deezer carry strong weight)
-  let score = Math.max(0, 12 - orderIdx * 0.75);
+  // Stronger upstream popularity-rank curve (Apple iTunes order carries strong weight)
+  let score = Math.max(0, 16 - orderIdx * 0.85);
 
-  // Multi-catalog consensus bonus (popular hits appear across iTunes, Deezer, and YouTube simultaneously)
-  if (sourceHits > 1) {
-    score += Math.min(30, (sourceHits - 1) * 11);
+  // Official iTunes Search API release priority
+  if (track.id.startsWith('itunes-') || track.id.startsWith('chart-')) {
+    score += 42;
   }
 
-  // Exact or prefix match on artist / title (including typo-collapsed comparison like "janjji" -> "janji")
+  // Multi-catalog consensus bonus
+  if (sourceHits > 1) {
+    score += Math.min(26, (sourceHits - 1) * 10);
+  }
+
+  // Exact or prefix match on artist / title
   if (a === q || (qSqueezed && aSqueezed === qSqueezed)) score += 28;
   else if (a.startsWith(q) || a.includes(q) || (qSqueezed && aSqueezed.includes(qSqueezed))) score += 16;
 
-  if (t === q || (qSqueezed && tSqueezed === qSqueezed)) score += 34;
+  if (t === q || (qSqueezed && tSqueezed === qSqueezed)) score += 36;
   else if (t.startsWith(q) || (qSqueezed && tSqueezed.startsWith(qSqueezed))) score += 22;
   else if (t.includes(q) || (qSqueezed && tSqueezed.includes(qSqueezed))) score += 14;
 
@@ -842,7 +933,7 @@ function scoreTrackRelevance(
     }
   }
 
-  // Fuzzy token matching (handles spelling typos per word)
+  // Fuzzy token matching
   const qTokens = qSqueezed.split(' ').filter((tok) => tok.length >= 2);
   const targetTokens = `${tSqueezed} ${aSqueezed}`.split(' ').filter((tok) => tok.length >= 2);
   if (qTokens.length > 0) {
@@ -863,7 +954,7 @@ function scoreTrackRelevance(
     score += tokenScore;
   }
 
-  // Artist popularity & official channel relevance boost
+  // Official primary artist & label boost
   const primaryArtistLower = track.artist
     .toLowerCase()
     .replace(/\s*-\s*topic$/i, '')
@@ -871,35 +962,25 @@ function scoreTrackRelevance(
     .split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0]
     .trim();
   if (POPULAR_ARTIST_BOOST_SET.has(primaryArtistLower)) {
-    score += 14;
+    score += 28;
   }
   if (track.isVerifiedChannel || /vevo|official/i.test(track.channelName || '')) {
     score += 7;
   }
 
-  // Prefer playable full-duration tracks (especially with resolved YouTube videoId)
-  if (track.videoId) score += 2.5;
-  if (track.duration >= 90) score += 1;
+  if (track.duration >= 90) score += 1.5;
+
+  // Strict Anti-Spam Music Penalty: force remix/koplo/dangdut/jedag/dj/full bass/karaoke/cover/sped up/slowed/reverb/organ tunggal/instrumental to the bottom
+  if (hasSpamMusicPenalty(track, query)) {
+    score -= 260;
+  }
 
   const combinedRaw = `${track.title} ${track.artist} ${track.rawTitle || ''}`.toLowerCase();
   if (
-    !/(karaoke|masala|biography|tribute|ringtone|parody|rimek|mashup|sped\s*up|slowed|reverb|cover|koplo|dangdut|remix|live|lirik)/.test(
-      qSqueezed
-    )
+    !/(masala|biography|tribute|ringtone|parody|mashup)/.test(qSqueezed) &&
+    /\b(masala|biography|song\s+for|not\s+a\s+.*song|tribute|ringtone|parody)\b/i.test(combinedRaw)
   ) {
-    if (
-      /\b(karaoke|masala|biography|song\s+for|not\s+a\s+.*song|tribute|ringtone|dj\s+viral\s+rimek)\b/i.test(
-        combinedRaw
-      )
-    ) {
-      score -= 35;
-    } else if (
-      /\b(cover|sped\s*up|slowed|reverb|koplo|remix|mashup|live\s+performance|karaoke\s+version)\b/i.test(
-        combinedRaw
-      )
-    ) {
-      score -= 18;
-    }
+    score -= 120;
   }
 
   return score;
@@ -957,7 +1038,7 @@ async function startServer() {
   app.disable('x-powered-by');
   app.use(express.json({ limit: '64kb' }));
 
-  // Parallel Global + Indonesian Catalog + Smart YouTube Song Search (iTunes ID + Deezer + JioSaavn + YouTube)
+  // iTunes ID + US Primary Catalog Search (Spotify-tier official metadata; YouTube only as fallback or background audio/MV playback)
   app.get('/api/music-search', async (req, res) => {
     const rawQ = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 140) : '';
     if (!rawQ) {
@@ -969,27 +1050,39 @@ async function startServer() {
     const activeQ = cleanedQ !== rawQ ? cleanedQ : rawQ;
     const rawLimit = typeof req.query.limit === 'string' ? parseInt(req.query.limit, 10) : 40;
     const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(50, rawLimit)) : 40;
-    const tokenCount = activeQ.split(/\s+/).filter(Boolean).length;
-    const hasHint = /\b(audio|lyrics?|lirik|song|lagu|remix|cover|live|acoustic|official|mv|video)\b/i.test(activeQ);
-    const ytSongQuery = hasHint || tokenCount >= 2 ? activeQ : `${activeQ} lagu official`;
+    const wantsExplicitModifier = /\b(koplo|dangdut|remix|jedag|dj|full\s*bass|karaoke|cover|sped\s*up|slowed|reverb|organ\s*tunggal|instrumental|live)\b/i.test(
+      activeQ
+    );
 
     try {
-      const [itunesRes, deezerRes, saavnRes, ytRes] = await Promise.allSettled([
-        queryItunes(activeQ, 25),
-        queryDeezer(activeQ, 25),
-        queryJioSaavn(activeQ, 20),
-        queryYouTubeInnerTube(ytSongQuery, 24).then(async (tracks) =>
-          tracks.length > 0 ? tracks : queryPipedMusicFallback(activeQ, 15)
-        ),
-      ]);
+      const itunesTracks = await queryItunes(activeQ, 35);
+      const cleanItunesCount = itunesTracks.filter((t) => !hasSpamMusicPenalty(t, activeQ)).length;
 
-      const itunesTracks = itunesRes.status === 'fulfilled' ? itunesRes.value : [];
-      const deezerTracks = deezerRes.status === 'fulfilled' ? deezerRes.value : [];
-      const saavnTracks = saavnRes.status === 'fulfilled' ? saavnRes.value : [];
-      const ytTracks = ytRes.status === 'fulfilled' ? ytRes.value : [];
+      let deezerTracks: CatalogTrack[] = [];
+      let saavnTracks: CatalogTrack[] = [];
+      let ytTracks: CatalogTrack[] = [];
+
+      // Only supplement from secondary catalogs if iTunes ID+US yielded fewer than 8 clean official tracks or user explicitly requested a remix/cover/live modifier
+      if (cleanItunesCount < 8 || wantsExplicitModifier) {
+        const tokenCount = activeQ.split(/\s+/).filter(Boolean).length;
+        const ytSongQuery =
+          wantsExplicitModifier || tokenCount >= 2 ? activeQ : `${activeQ} lagu official`;
+
+        const [deezerRes, saavnRes, ytRes] = await Promise.allSettled([
+          queryDeezer(activeQ, 20),
+          queryJioSaavn(activeQ, 15),
+          queryYouTubeInnerTube(ytSongQuery, 18).then(async (tracks) =>
+            tracks.length > 0 ? tracks : queryPipedMusicFallback(activeQ, 12)
+          ),
+        ]);
+
+        deezerTracks = deezerRes.status === 'fulfilled' ? deezerRes.value : [];
+        saavnTracks = saavnRes.status === 'fulfilled' ? saavnRes.value : [];
+        ytTracks = ytRes.status === 'fulfilled' ? ytRes.value : [];
+      }
 
       const merged = mergeAndDeduplicate(
-        [itunesTracks, ytTracks, deezerTracks, saavnTracks],
+        [itunesTracks, deezerTracks, ytTracks, saavnTracks],
         limit,
         activeQ
       );
@@ -1135,25 +1228,38 @@ ${JSON.stringify(candidatesSlice)}`;
     }
   });
 
-  // Live Official Top Charts: Top Hits Indonesia (ID RSS), Global Top 50 (US RSS), Viral & Indie
+  // Live Official Top Charts & Hidden Gems: iTunes ID + US Official Releases (anti-spam filtered)
   app.get('/api/curated', async (_req, res) => {
     try {
-      const [idChart, globalChart, gbChart, indieHindia, indieNiki, rnbSza] = await Promise.allSettled([
-        fetchAppleTopChart('id', 20),
-        fetchAppleTopChart('us', 20),
-        fetchAppleTopChart('gb', 20),
-        queryItunes('Hindia', 10),
-        queryItunes('NIKI', 10),
-        queryItunes('SZA', 10),
-      ]);
+      const [idChart, globalChart, gemHindia, gemNadin, gemSal, gemPamungkas, gemDaniel, gemLany] =
+        await Promise.allSettled([
+          fetchAppleTopChart('id', 25),
+          fetchAppleTopChart('us', 25),
+          queryItunes('Hindia', 10),
+          queryItunes('Nadin Amizah', 10),
+          queryItunes('Sal Priadi', 10),
+          queryItunes('Pamungkas', 10),
+          queryItunes('Daniel Caesar', 10),
+          queryItunes('LANY', 10),
+        ]);
 
       const pick = (r: PromiseSettledResult<CatalogTrack[]>) =>
-        r.status === 'fulfilled' ? r.value : [];
+        r.status === 'fulfilled' ? filterCleanCuratedTracks(r.value) : [];
 
       const indonesia = pick(idChart).slice(0, 20);
       const global = pick(globalChart).slice(0, 20);
-      const viral = pick(gbChart).slice(0, 20);
-      const indieRnb = mergeAndDeduplicate([pick(indieHindia), pick(indieNiki), pick(rnbSza)], 20);
+      const indieRnb = mergeAndDeduplicate(
+        [
+          pick(gemHindia),
+          pick(gemDaniel),
+          pick(gemNadin),
+          pick(gemLany),
+          pick(gemSal),
+          pick(gemPamungkas),
+        ],
+        24
+      );
+      const viral = mergeAndDeduplicate([pick(idChart).slice(6), pick(globalChart).slice(6)], 20);
 
       res.setHeader('Cache-Control', 'public, max-age=300');
       res.json({ indonesia, global, viral, indieRnb });
@@ -1175,6 +1281,7 @@ ${JSON.stringify(candidatesSlice)}`;
     const mode = req.query.mode === 'mv' ? 'mv' : 'audio';
     const rawDuration = typeof req.query.duration === 'string' ? parseInt(req.query.duration, 10) : 0;
     const expectedDuration = Number.isFinite(rawDuration) && rawDuration > 45 ? rawDuration : 0;
+    const artistHint = typeof req.query.artist === 'string' ? req.query.artist.trim().slice(0, 100) : '';
 
     const tokenCount = rawQ.split(/\s+/).filter(Boolean).length;
     const hasMediaHint =
@@ -1186,7 +1293,13 @@ ${JSON.stringify(candidatesSlice)}`;
     const effectiveQuery = hasMediaHint ? rawQ : `${rawQ} official`;
 
     try {
-      let tracks = await queryYouTubeInnerTube(effectiveQuery, limit, mode, expectedDuration);
+      let tracks = await queryYouTubeInnerTube(
+        effectiveQuery,
+        limit,
+        mode,
+        expectedDuration,
+        artistHint
+      );
       if (mode !== 'mv' && tracks.length < 3 && effectiveQuery !== rawQ) {
         const fallbackTracks = await queryYouTubeInnerTube(rawQ, limit, mode);
         const existingIds = new Set(tracks.map((t) => t.videoId));

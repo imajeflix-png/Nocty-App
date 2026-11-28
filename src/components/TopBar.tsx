@@ -14,11 +14,9 @@ export const TopBar: React.FC = () => {
         <button
           type="button"
           onClick={() => setActiveView('home')}
-          className="flex items-center gap-2.5 text-left rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+          className="flex items-center gap-2 text-left rounded-full py-1 px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
         >
-          <span className="w-8 h-8 rounded-xl bg-white/[0.04] backdrop-blur-2xl border border-white/[0.08] flex items-center justify-center">
-            <AudioWaveform className="w-4 h-4 text-white" strokeWidth={2.1} />
-          </span>
+          <AudioWaveform className="w-[18px] h-[18px] text-white shrink-0" strokeWidth={2.2} />
           <span className="font-display text-lg font-bold tracking-tight text-white whitespace-nowrap">
             Nocty
           </span>
@@ -45,10 +43,10 @@ export const TopBar: React.FC = () => {
           aria-pressed={activeView === 'settings'}
           aria-label="Pengaturan Nocty"
           title="Pengaturan"
-          className={`w-10 h-10 rounded-full flex items-center justify-center border backdrop-blur-2xl transition-all active:scale-95 shrink-0 ${
+          className={`w-10 h-10 rounded-full flex items-center justify-center transition-transform active:scale-95 shrink-0 ${
             activeView === 'settings'
-              ? 'bg-white text-[#0B0B0D] border-white/40'
-              : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/[0.08] text-white/85 hover:text-white'
+              ? 'bg-white text-[#0B0B0D] border border-white/40 shadow-lg'
+              : 'ios-liquid-glass text-white/85 hover:text-white'
           }`}
         >
           <Settings className="w-[18px] h-[18px]" strokeWidth={1.9} />

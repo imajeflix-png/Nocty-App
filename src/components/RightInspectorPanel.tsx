@@ -34,7 +34,7 @@ export const RightInspectorPanel: React.FC = () => {
   const { primary, secondary } = ambientPalette;
 
   const panelBody = (
-    <div className="relative flex flex-col h-full bg-white/[0.04] backdrop-blur-2xl border border-white/[0.08] rounded-[24px] overflow-hidden">
+    <div className="ios-liquid-glass ios-drawer-enter relative flex flex-col h-full rounded-[24px] overflow-hidden">
       {/* Dual-Color Cover-Adaptive Ambient Aura behind Lyrics / Queue */}
       <div
         aria-hidden="true"
@@ -273,7 +273,7 @@ export const RightInspectorPanel: React.FC = () => {
   return (
     <>
       {/* Desktop Docked Frosted Glass Right Panel */}
-      <aside className="hidden xl:block w-[320px] 2xl:w-[340px] shrink-0 h-full">{panelBody}</aside>
+      <aside className="hidden xl:block w-[320px] 2xl:w-[340px] shrink-0 h-full pb-[94px]">{panelBody}</aside>
 
       {/* Tablet / Mobile Slide-Over Sheet */}
       <div className="fixed inset-0 z-40 xl:hidden flex justify-end p-2.5">

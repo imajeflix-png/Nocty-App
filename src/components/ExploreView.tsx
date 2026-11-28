@@ -144,12 +144,9 @@ export const ExploreView: React.FC = () => {
           </p>
         </div>
 
-        {/* Unified Monochromatic Smoke Glass Search Pill (synced with Home) */}
-        <div className="relative">
-          <Search
-            className="w-4 h-4 text-zinc-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none z-10"
-            strokeWidth={1.9}
-          />
+        {/* Unified True iOS Liquid Glass Search Pill (synced with Home) */}
+        <div className="ios-liquid-glass flex items-center gap-3 rounded-full h-11 px-4 focus-within:border-white/30 transition-all">
+          <Search className="w-4 h-4 text-zinc-400 shrink-0" strokeWidth={1.9} />
           <input
             type="text"
             value={searchQuery}
@@ -161,14 +158,14 @@ export const ExploreView: React.FC = () => {
             }}
             placeholder="Cari lagu, artis, atau MV..."
             aria-label="Cari lagu, artis, atau lirik"
-            className="w-full h-11 pl-11 pr-10 rounded-full bg-white/[0.04] backdrop-blur-2xl border border-white/[0.08] text-sm text-white placeholder-zinc-400 focus:outline-none focus:bg-white/[0.07] focus:border-white/25 transition-all"
+            className="flex-1 min-w-0 bg-transparent text-sm text-white placeholder-zinc-400 focus:outline-none"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery('')}
               aria-label="Bersihkan pencarian"
-              className="w-7 h-7 rounded-full flex items-center justify-center text-white/55 hover:text-white absolute right-2 top-1/2 -translate-y-1/2"
+              className="w-7 h-7 rounded-full flex items-center justify-center text-white/55 hover:text-white shrink-0"
             >
               <X className="w-4 h-4" strokeWidth={2} />
             </button>

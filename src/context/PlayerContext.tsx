@@ -60,6 +60,7 @@ import {
   TrackMoodInfo,
   detectTrackMood,
   extractCoverAmbientPalette,
+  filterCleanOfficialTracks,
   generateSquircleArtworkDataUrl,
   normalizeTypoSearchText,
   smartShuffleTracks,
@@ -76,6 +77,7 @@ interface YTPlayerInstance {
   seekTo: (seconds: number, allowSeekAhead?: boolean) => void;
   setVolume: (volume: number) => void;
   setPlaybackQuality?: (suggestedQuality: string) => void;
+  setPlaybackRate?: (suggestedRate: number) => void;
   mute: () => void;
   unMute: () => void;
   getCurrentTime: () => number;
@@ -279,6 +281,12 @@ interface PlayerContextValue {
   setCrossfadeDuration: (seconds: number) => void;
   cycleCrossfadeDuration: () => void;
 
+  // Audio Speed & Pitch Controls
+  playbackRate: number;
+  setPlaybackRate: (rate: number) => void;
+  preservesPitch: boolean;
+  togglePreservesPitch: () => void;
+
   // Autoplay Radio Stream
   isAutoplayEnabled: boolean;
   toggleAutoplay: () => void;
@@ -310,6 +318,7 @@ interface PlayerContextValue {
   // System Auto-Theme & Dynamic Theme Sync
   themeMode: ThemeMode;
   resolvedTheme: ResolvedTheme;
+  setThemeMode: (mode: ThemeMode) => void;
   cycleThemeMode: () => void;
   isDynamicThemeSync: boolean;
   toggleDynamicThemeSync: () => void;
@@ -441,6 +450,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [crossfadeDuration, setCrossfadeDurationState] = useState<number>(
     initialPrefs.crossfadeDuration
   );
+  const [playbackRate, setPlaybackRateState] = useState<number>(1);
+  const [preservesPitch, setPreservesPitch] = useState<boolean>(true);
   const [isAutoplayEnabled, setIsAutoplayEnabled] = useState<boolean>(() => loadAutoplayPref());
   const [lyricOffset, setLyricOffset] = useState<number>(0);
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
@@ -538,6 +549,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const currentTimeRef = useRef(currentTime);
   currentTimeRef.current = currentTime;
   const isPlayingRef = useRef(isPlaying);
+  const playbackRateRef = useRef(playbackRate);
+  playbackRateRef.current = playbackRate;
+  const preservesPitchRef = useRef(preservesPitch);
+  preservesPitchRef.current = preservesPitch;
   isPlayingRef.current = isPlaying;
   const crossfadeDurationRef = useRef(crossfadeDuration);
   crossfadeDurationRef.current = crossfadeDuration;
@@ -694,6 +709,20 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
   }, [pushToast]);
 
+  const selectThemeMode = useCallback(
+    (next: ThemeMode) => {
+      setThemeMode(next);
+      const label =
+        next === 'system'
+          ? 'Tema: Mengikuti Sistem OS'
+          : next === 'light'
+            ? 'Tema: Terang Kaca'
+            : 'Tema: Gelap Kaca';
+      pushToast(label, 'info');
+    },
+    [pushToast]
+  );
+
   const cycleThemeMode = useCallback(() => {
     setThemeMode((prev) => {
       const next: ThemeMode = prev === 'system' ? 'light' : prev === 'light' ? 'dark' : 'system';
@@ -701,9 +730,27 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         next === 'system'
           ? 'Tema: Mengikuti Sistem OS'
           : next === 'light'
-            ? 'Tema: Mode Terang'
-            : 'Tema: Mode Gelap';
+            ? 'Tema: Terang Kaca'
+            : 'Tema: Gelap Kaca';
       pushToast(label, 'info');
+      return next;
+    });
+  }, [pushToast]);
+
+  const setPlaybackRate = useCallback((rate: number) => {
+    const clamped = Math.max(0.5, Math.min(2, Math.round(rate * 100) / 100));
+    playbackRateRef.current = clamped;
+    setPlaybackRateState(clamped);
+  }, []);
+
+  const togglePreservesPitch = useCallback(() => {
+    setPreservesPitch((prev) => {
+      const next = !prev;
+      preservesPitchRef.current = next;
+      pushToast(
+        next ? 'Kunci Nada aktif (tempo tanpa ubah nada)' : 'Mode Vinyl Pitch aktif (nada mengikuti kecepatan)',
+        'info'
+      );
       return next;
     });
   }, [pushToast]);
@@ -841,25 +888,30 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             : searchOnlineTracks('The Weeknd Coldplay Bruno Mars Billie Eilish', controller.signal, 20),
           viral.length
             ? Promise.resolve({ tracks: viral })
-            : searchOnlineTracks('viral tiktok hits 2026', controller.signal, 20),
+            : searchOnlineTracks('Sal Priadi Sabrina Carpenter SZA LANY', controller.signal, 20),
           indieRnb.length
             ? Promise.resolve({ tracks: indieRnb })
-            : searchOnlineTracks('Hindia Reality Club Daniel Caesar SZA', controller.signal, 20),
+            : searchOnlineTracks('Hindia Nadin Amizah Daniel Caesar Pamungkas', controller.signal, 20),
         ]);
 
         if (indonesia.length === 0 && indoFallback.status === 'fulfilled') {
-          indonesia = indoFallback.value.tracks;
+          indonesia = filterCleanOfficialTracks(indoFallback.value.tracks);
         }
         if (global.length === 0 && globalFallback.status === 'fulfilled') {
-          global = globalFallback.value.tracks;
+          global = filterCleanOfficialTracks(globalFallback.value.tracks);
         }
         if (viral.length === 0 && viralFallback.status === 'fulfilled') {
-          viral = viralFallback.value.tracks;
+          viral = filterCleanOfficialTracks(viralFallback.value.tracks);
         }
         if (indieRnb.length === 0 && indieFallback.status === 'fulfilled') {
-          indieRnb = indieFallback.value.tracks;
+          indieRnb = filterCleanOfficialTracks(indieFallback.value.tracks);
         }
       }
+
+      indonesia = filterCleanOfficialTracks(indonesia);
+      global = filterCleanOfficialTracks(global);
+      viral = filterCleanOfficialTracks(viral);
+      indieRnb = filterCleanOfficialTracks(indieRnb);
 
       if (indonesia.length === 0 && global.length === 0) {
         indonesia = EMERGENCY_FALLBACK_TRACKS;
@@ -868,7 +920,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       const combined = interleaveTracks([indonesia, global, viral, indieRnb], 48);
       registerTracks(combined);
-      setIndonesiaTrending(indonesia);
+      setIndonesiaTrending(indonesia.length ? indonesia : EMERGENCY_FALLBACK_TRACKS);
       setFeaturedTracks(global.length ? global : indonesia);
       setViralTracks(viral.length ? viral : global);
       setIndieRnbTracks(indieRnb.length ? indieRnb : indonesia);
@@ -1017,7 +1069,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           };
           navigator.mediaSession.setPositionState({
             duration: Math.max(1, duration),
-            playbackRate: 1,
+            playbackRate: Math.max(0.25, playbackRate),
             position: Math.max(0, Math.min(flooredSec, duration)),
           });
         }
@@ -1025,7 +1077,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     } catch {
       // Ignore
     }
-  }, [currentTime, duration, isPlaying, currentTrack]);
+  }, [currentTime, duration, isPlaying, currentTrack, playbackRate]);
 
   // Native Android Dynamic Island Floating Overlay & Media Foreground Service bridge (Capacitor)
   useEffect(() => {
@@ -1299,6 +1351,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
         setAmbientVideoCandidates(merged);
         setAmbientVideoId((prev) => {
+          if (prev && merged.some((c) => c.videoId === prev)) {
+            return prev;
+          }
           if (isAlreadyVerifiedMv && currentTrack.videoId) {
             return prev || currentTrack.videoId;
           }
@@ -1681,6 +1736,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         try {
           applyHtml5SlotGain(nextSlot, fadeInMs > 0 ? 0.03 : 1);
           incomingAudio.src = track.audioUrl;
+          incomingAudio.playbackRate = playbackRateRef.current;
+          (incomingAudio as HTMLAudioElement & { preservesPitch?: boolean; mozPreservesPitch?: boolean; webkitPreservesPitch?: boolean }).preservesPitch = preservesPitchRef.current;
+          (incomingAudio as HTMLAudioElement & { mozPreservesPitch?: boolean }).mozPreservesPitch = preservesPitchRef.current;
+          (incomingAudio as HTMLAudioElement & { webkitPreservesPitch?: boolean }).webkitPreservesPitch = preservesPitchRef.current;
           incomingAudio.load();
           if (safeStart > 0) {
             incomingAudio.currentTime = safeStart;
@@ -1820,6 +1879,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       try {
         applyHtml5SlotGain(nextSlot, fadeInMs > 0 ? 0.03 : 1);
         incomingAudio.src = srcUrl;
+        incomingAudio.playbackRate = playbackRateRef.current;
+        (incomingAudio as HTMLAudioElement & { preservesPitch?: boolean; mozPreservesPitch?: boolean; webkitPreservesPitch?: boolean }).preservesPitch = preservesPitchRef.current;
+        (incomingAudio as HTMLAudioElement & { mozPreservesPitch?: boolean }).mozPreservesPitch = preservesPitchRef.current;
+        (incomingAudio as HTMLAudioElement & { webkitPreservesPitch?: boolean }).webkitPreservesPitch = preservesPitchRef.current;
         incomingAudio.load();
         if (safeStart > 0) {
           incomingAudio.currentTime = safeStart;
@@ -2086,6 +2149,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 setIsPlaying(true);
                 setIsBuffering(false);
                 consecutiveErrorSkipsRef.current = 0;
+                try {
+                  event.target.setPlaybackRate?.(playbackRateRef.current);
+                } catch {
+                  // Ignore YT rate sync error
+                }
                 if (networkModeRef.current === 'lite') {
                   try {
                     event.target.setPlaybackQuality?.('small');
@@ -2461,6 +2529,32 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       applyYtDeckGain(idx, ytFadeGainRef.current[idx]);
     });
   }, [volume, isMuted, applyHtml5SlotGain, applyYtDeckGain]);
+
+  // Sync live playbackRate & preservesPitch across HTML5 audio pool and YouTube decks
+  useEffect(() => {
+    ([0, 1] as const).forEach((idx) => {
+      const audio = html5PoolRef.current[idx];
+      if (audio) {
+        audio.playbackRate = playbackRate;
+        const pitchAudio = audio as HTMLAudioElement & {
+          preservesPitch?: boolean;
+          mozPreservesPitch?: boolean;
+          webkitPreservesPitch?: boolean;
+        };
+        pitchAudio.preservesPitch = preservesPitch;
+        pitchAudio.mozPreservesPitch = preservesPitch;
+        pitchAudio.webkitPreservesPitch = preservesPitch;
+      }
+      const ytPlayer = ytPlayersRef.current[idx];
+      if (ytPlayer && ytReadyRef.current[idx]) {
+        try {
+          ytPlayer.setPlaybackRate?.(playbackRate);
+        } catch {
+          // Ignore YT rate error
+        }
+      }
+    });
+  }, [playbackRate, preservesPitch]);
 
   const playTrack = useCallback(
     (
@@ -3740,6 +3834,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     crossfadeDuration,
     setCrossfadeDuration,
     cycleCrossfadeDuration,
+    playbackRate,
+    setPlaybackRate,
+    preservesPitch,
+    togglePreservesPitch,
     isAutoplayEnabled,
     toggleAutoplay,
     lyricOffset,
@@ -3762,6 +3860,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     simulateWeeklyAuraData,
     themeMode,
     resolvedTheme,
+    setThemeMode: selectThemeMode,
     cycleThemeMode,
     isDynamicThemeSync,
     toggleDynamicThemeSync,
@@ -3804,7 +3903,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           <iframe
             key={`home-mv-${ambientVideoId}`}
             title="Nocty Subtle Ambient Music Video"
-            src={`https://www.youtube.com/embed/${ambientVideoId}?autoplay=1&mute=1&loop=1&playlist=${ambientVideoId}&controls=0&playsinline=1&rel=0&modestbranding=1&iv_load_policy=3&disablekb=1`}
+            src={`https://www.youtube.com/embed/${ambientVideoId}?autoplay=1&mute=1&loop=1&playlist=${ambientVideoId}&controls=0&playsinline=1&enablejsapi=1&rel=0&modestbranding=1&iv_load_policy=3&disablekb=1`}
             allow="autoplay; encrypted-media; picture-in-picture"
             tabIndex={-1}
             className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 min-w-full min-h-full w-[177.78vh] h-[56.25vw] scale-125 opacity-20 blur-xl pointer-events-none border-0"

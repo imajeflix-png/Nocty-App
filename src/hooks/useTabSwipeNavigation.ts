@@ -197,9 +197,10 @@ export function useTabSwipeNavigation({
   const contentStyle: React.CSSProperties = {
     transform: dragOffsetX !== 0 ? `translate3d(${dragOffsetX}px, 0, 0)` : 'translate3d(0, 0, 0)',
     opacity: dragOffsetX !== 0 ? Math.max(0.76, 1 - Math.abs(dragOffsetX) / 360) : 1,
+    willChange: 'transform, opacity',
     transition: isDraggingHorizontal
       ? 'none'
-      : 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease',
+      : 'transform 400ms cubic-bezier(0.32, 0.72, 0, 1), opacity 380ms cubic-bezier(0.32, 0.72, 0, 1)',
   };
 
   return {

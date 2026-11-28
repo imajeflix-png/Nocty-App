@@ -1,57 +1,78 @@
-import React, { useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Heart, Loader2, Pause, Play, Search, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, Loader2, Pause, Play } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
-import { MOOD_CATEGORIES } from '../data/moods';
-import { searchOnlineTracks } from '../services/musicApi';
-import { MoodCategory, Track } from '../types/music';
-import { TrackMoodId, detectTrackMood } from '../utils/audioUtils';
+import { DEFAULT_COVER_URL } from '../data/moods';
+import { HomeMoodFilterId, fetchHomeMoodTracks } from '../services/musicApi';
+import { Track } from '../types/music';
+import { TrackMoodId, detectTrackMood, filterCleanOfficialTracks } from '../utils/audioUtils';
+import { triggerHaptic } from '../utils/haptics';
+import { computeListeningStreak } from '../utils/weeklyAuraUtils';
 import { AppleEmoji } from './AppleEmoji';
 import { CoverArt } from './CoverArt';
 import { EqualizerBars } from './EqualizerBars';
-import { TrackRow } from './TrackRow';
 
-type VibePreset = 'chill' | 'upbeat' | 'focus';
-
-const VIBE_PRESETS: Array<{
-  id: VibePreset;
+interface MoodPillConfig {
+  id: HomeMoodFilterId;
   label: string;
-  emojiUnified: string;
-  description: string;
-}> = [
-  {
-    id: 'chill',
-    label: 'Chill',
-    emojiUnified: '1f319',
-    description: 'Santai & larut malam',
-  },
-  {
-    id: 'upbeat',
-    label: 'Upbeat',
-    emojiUnified: '1f525',
-    description: 'Enerjik & euforia',
-  },
-  {
-    id: 'focus',
-    label: 'Focus',
-    emojiUnified: '1f3a7',
-    description: 'Akustik & instrumental',
-  },
+  moodOrder: TrackMoodId[];
+}
+
+const HOME_MOOD_PILLS: MoodPillConfig[] = [
+  { id: 'tengah-malam', label: 'Tengah Malam', moodOrder: ['chill', 'melancholic', 'focus', 'upbeat'] },
+  { id: 'santai-sore', label: 'Santai Sore', moodOrder: ['chill', 'upbeat', 'melancholic', 'focus'] },
+  { id: 'fokus', label: 'Fokus', moodOrder: ['focus', 'chill', 'melancholic', 'upbeat'] },
+  { id: 'patah-hati', label: 'Patah Hati', moodOrder: ['melancholic', 'chill', 'focus', 'upbeat'] },
+  { id: 'indie-pilihan', label: 'Indie Pilihan', moodOrder: ['melancholic', 'focus', 'chill', 'upbeat'] },
 ];
 
-const VIBE_TIER_ORDER: Record<VibePreset, TrackMoodId[]> = {
-  chill: ['chill', 'melancholic', 'focus', 'upbeat'],
-  upbeat: ['upbeat', 'chill', 'melancholic', 'focus'],
-  focus: ['focus', 'chill', 'melancholic', 'upbeat'],
-};
+function getTimeGreeting(hour: number): { title: string; subtitle: string } {
+  if (hour >= 4 && hour < 11) {
+    return {
+      title: 'Selamat pagi',
+      subtitle: 'Awali hari dengan kurasi rilisan resmi.',
+    };
+  }
+  if (hour >= 11 && hour < 15) {
+    return {
+      title: 'Selamat siang',
+      subtitle: 'Temukan lagu favorit & hidden gems pilihan.',
+    };
+  }
+  if (hour >= 15 && hour < 18) {
+    return {
+      title: 'Selamat sore',
+      subtitle: 'Alunan hangat untuk menemani senja.',
+    };
+  }
+  return {
+    title: 'Selamat malam',
+    subtitle: 'Dengarkan musik & lirik sinkron di jam sunyi.',
+  };
+}
 
-function sortTracksByVibe(tracks: Track[], vibe: VibePreset | null): Track[] {
-  if (!vibe || tracks.length <= 1) return tracks;
-  const order = VIBE_TIER_ORDER[vibe];
+function deduplicateTracks(tracks: Track[]): Track[] {
+  const seenIds = new Set<string>();
+  const seenMeta = new Set<string>();
+  const result: Track[] = [];
+
+  for (const t of tracks) {
+    if (!t || !t.id) continue;
+    const metaKey = `${t.title.toLowerCase().trim()}::${t.artist.toLowerCase().trim()}`;
+    if (seenIds.has(t.id) || seenMeta.has(metaKey)) continue;
+    seenIds.add(t.id);
+    seenMeta.add(metaKey);
+    result.push(t);
+  }
+  return result;
+}
+
+function sortLocalTracksByMood(tracks: Track[], moodOrder: TrackMoodId[]): Track[] {
+  if (tracks.length <= 1) return tracks;
   return tracks
     .map((track, idx) => ({
       track,
       idx,
-      rank: order.indexOf(detectTrackMood(track).mood),
+      rank: moodOrder.indexOf(detectTrackMood(track).mood),
     }))
     .sort((a, b) => {
       if (a.rank !== b.rank) return a.rank - b.rank;
@@ -64,9 +85,15 @@ interface HorizontalShelfProps {
   title: string;
   tracks: Track[];
   isLoading: boolean;
+  isMoodRefreshing?: boolean;
 }
 
-const HorizontalTrackShelf: React.FC<HorizontalShelfProps> = ({ title, tracks, isLoading }) => {
+const HorizontalTrackShelf: React.FC<HorizontalShelfProps> = ({
+  title,
+  tracks,
+  isLoading,
+  isMoodRefreshing = false,
+}) => {
   const { currentTrack, isPlaying, isBuffering, playTrack } = usePlayer();
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -77,14 +104,19 @@ const HorizontalTrackShelf: React.FC<HorizontalShelfProps> = ({ title, tracks, i
   };
 
   return (
-    <section className="space-y-4">
+    <section className="space-y-3.5">
       <div className="flex items-center justify-between gap-4">
-        <h2 className="font-display text-lg sm:text-xl font-bold tracking-tight text-white">
-          {title}
-        </h2>
+        <div className="flex items-center gap-2 min-w-0">
+          <h2 className="font-display text-lg sm:text-xl font-bold tracking-tight text-white truncate">
+            {title}
+          </h2>
+          {isMoodRefreshing && (
+            <Loader2 className="w-4 h-4 text-zinc-400 animate-spin shrink-0" strokeWidth={2} />
+          )}
+        </div>
 
         {!isLoading && tracks.length > 0 && (
-          <div className="hidden sm:flex items-center gap-1.5">
+          <div className="hidden sm:flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => scrollByAmount('left')}
@@ -106,10 +138,10 @@ const HorizontalTrackShelf: React.FC<HorizontalShelfProps> = ({ title, tracks, i
       </div>
 
       {isLoading ? (
-        <div className="flex gap-3.5 sm:gap-4 overflow-x-auto -mx-5 px-5 sm:mx-0 sm:px-0 pb-2 no-scrollbar">
+        <div className="flex gap-3.5 sm:gap-4 overflow-x-auto -mx-4 px-4 scroll-px-4 sm:mx-0 sm:px-0 sm:scroll-px-0 pb-2 no-scrollbar">
           {Array.from({ length: 6 }).map((_, idx) => (
-            <div key={idx} className="w-[148px] sm:w-[176px] lg:w-[184px] shrink-0 space-y-2.5">
-              <div className="aspect-square w-full rounded-xl bg-white/[0.06] animate-pulse" />
+            <div key={idx} className="w-[148px] sm:w-[172px] shrink-0 space-y-2.5">
+              <div className="aspect-square w-full rounded-2xl bg-white/[0.06] animate-pulse" />
               <div className="h-3.5 w-3/4 rounded bg-white/[0.06] animate-pulse" />
               <div className="h-3 w-1/2 rounded bg-white/[0.04] animate-pulse" />
             </div>
@@ -118,7 +150,7 @@ const HorizontalTrackShelf: React.FC<HorizontalShelfProps> = ({ title, tracks, i
       ) : (
         <div
           ref={scrollRef}
-          className="overflow-x-auto flex gap-3.5 sm:gap-4 -mx-5 px-5 sm:mx-0 sm:px-0 pb-2 no-scrollbar snap-x snap-mandatory"
+          className="overflow-x-auto flex gap-3.5 sm:gap-4 -mx-4 px-4 scroll-px-4 sm:mx-0 sm:px-0 sm:scroll-px-0 pb-2 no-scrollbar snap-x snap-mandatory"
         >
           {tracks.map((track) => {
             const active = currentTrack?.id === track.id;
@@ -130,25 +162,29 @@ const HorizontalTrackShelf: React.FC<HorizontalShelfProps> = ({ title, tracks, i
                 key={track.id}
                 role="button"
                 tabIndex={0}
-                onClick={() => playTrack(track, tracks)}
+                onClick={() => {
+                  triggerHaptic(10);
+                  playTrack(track, tracks);
+                }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
+                    triggerHaptic(10);
                     playTrack(track, tracks);
                   }
                 }}
-                className="group w-[152px] sm:w-[180px] lg:w-[188px] shrink-0 snap-start cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/30 rounded-2xl p-2 bg-white/[0.04] hover:bg-white/[0.07] backdrop-blur-2xl border border-white/[0.08] transition-colors duration-200"
+                className="ios-liquid-glass group w-[150px] sm:w-[176px] lg:w-[184px] shrink-0 snap-start cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/30 rounded-[20px] p-2 hover:bg-white/[0.07] transition-transform duration-200 active:scale-[0.98]"
               >
-                <div className="relative aspect-square w-full rounded-xl overflow-hidden shadow-lg shadow-black/50">
+                <div className="relative aspect-square w-full rounded-[14px] overflow-hidden shadow-lg shadow-black/45">
                   <CoverArt
                     src={track.coverUrl}
                     alt={track.title}
                     className="w-full h-full transition-transform duration-300 group-hover:scale-[1.03]"
-                    roundedClass="rounded-xl"
+                    roundedClass="rounded-[14px]"
                   />
 
                   <span
-                    className={`on-artwork absolute right-2.5 bottom-2.5 w-10 h-10 rounded-full bg-white text-[#0B0B0D] flex items-center justify-center shadow-[0_8px_24px_rgba(0,0,0,0.5)] transition-all duration-200 ${
+                    className={`on-artwork absolute right-2.5 bottom-2.5 w-9 h-9 rounded-full bg-white text-[#0B0B0D] flex items-center justify-center shadow-[0_8px_24px_rgba(0,0,0,0.5)] transition-all duration-200 ${
                       active
                         ? 'opacity-100 translate-y-0'
                         : 'opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0'
@@ -164,7 +200,9 @@ const HorizontalTrackShelf: React.FC<HorizontalShelfProps> = ({ title, tracks, i
                   </span>
                 </div>
 
-                <p className="mt-2.5 px-0.5 text-sm font-medium text-white truncate">{track.title}</p>
+                <p className="mt-2.5 px-0.5 text-[13px] sm:text-sm font-semibold text-white truncate">
+                  {track.title}
+                </p>
                 <p className="px-0.5 pb-0.5 text-xs text-zinc-400 truncate mt-0.5">{track.artist}</p>
               </div>
             );
@@ -182,323 +220,213 @@ export const HomeView: React.FC = () => {
     viralTracks,
     indieRnbTracks,
     likedTracks,
-    localTracks,
-    queueTracks,
     trackRegistry,
+    listeningHistory,
     isTrendingLoading,
     currentTrack,
     isPlaying,
     isBuffering,
     ambientPalette,
     playTrack,
-    toggleLike,
-    isLiked,
-    pushToast,
     registerTracks,
     isDynamicThemeSync,
-    searchQuery,
-    setSearchQuery,
-    searchResults,
-    isSearching,
-    recordRecentSearch,
+    setIsSlipModalOpen,
   } = usePlayer();
 
-  const [loadingMoodId, setLoadingMoodId] = useState<string | null>(null);
-  const [activeMoodTitle, setActiveMoodTitle] = useState<string | null>(null);
+  const [selectedMoodId, setSelectedMoodId] = useState<HomeMoodFilterId | null>(null);
   const [moodTracks, setMoodTracks] = useState<Track[]>([]);
-  const [vibeFilter, setVibeFilter] = useState<VibePreset | null>(null);
+  const [isMoodLoading, setIsMoodLoading] = useState(false);
 
-  const heroPool = indonesiaTrending.length > 0 ? indonesiaTrending : featuredTracks;
-  const heroTrack = heroPool[0] || null;
-  const quickPicks = heroPool.slice(0, 6);
-  const { primary, gradientIntensity } = ambientPalette;
+  const greeting = useMemo(() => getTimeGreeting(new Date().getHours()), []);
+  const { primary, secondary } = ambientPalette;
 
-  const trimmedQuery = searchQuery.trim();
-
-  const sortedIndonesiaCharts = useMemo(
-    () => sortTracksByVibe(indonesiaTrending, vibeFilter),
-    [indonesiaTrending, vibeFilter]
+  // Clean official curated shelves (never expose koplo/remix/cover/karaoke spam on Home)
+  const cleanIndonesia = useMemo(
+    () => filterCleanOfficialTracks(indonesiaTrending),
+    [indonesiaTrending]
   );
-  const sortedGlobalCharts = useMemo(
-    () => sortTracksByVibe(featuredTracks, vibeFilter),
-    [featuredTracks, vibeFilter]
-  );
-  const sortedViralCharts = useMemo(
-    () => sortTracksByVibe(viralTracks, vibeFilter),
-    [viralTracks, vibeFilter]
-  );
-  const sortedIndieCharts = useMemo(
-    () => sortTracksByVibe(indieRnbTracks, vibeFilter),
-    [indieRnbTracks, vibeFilter]
+  const cleanGlobal = useMemo(() => filterCleanOfficialTracks(featuredTracks), [featuredTracks]);
+  const cleanIndieGems = useMemo(
+    () => deduplicateTracks(filterCleanOfficialTracks([...indieRnbTracks, ...viralTracks])),
+    [indieRnbTracks, viralTracks]
   );
 
-  const isHeroActive = Boolean(heroTrack && currentTrack?.id === heroTrack.id);
-  const isHeroPlaying = isHeroActive && isPlaying;
-  const isHeroBuffering = isHeroActive && isBuffering;
-  const isHeroLiked = heroTrack ? isLiked(heroTrack.id) : false;
-
-  const handleMoodClick = async (mood: MoodCategory) => {
-    setLoadingMoodId(mood.id);
-    try {
-      const { tracks } = await searchOnlineTracks(mood.query, undefined, 25);
-      if (tracks.length > 0) {
-        registerTracks(tracks);
-        setMoodTracks(tracks.slice(0, 16));
-        setActiveMoodTitle(`Mix ${mood.label}`);
-        playTrack(tracks[0], tracks);
+  // Recent history tracks for Quick Picks & "Lanjutkan"
+  const recentHistoryTracks = useMemo<Track[]>(() => {
+    if (listeningHistory.length === 0) return [];
+    const reversed = [...listeningHistory].reverse();
+    const mapped: Track[] = [];
+    for (const entry of reversed) {
+      const reg = trackRegistry[entry.trackId];
+      if (reg) {
+        mapped.push(reg);
+      } else if (entry.title && entry.artist) {
+        mapped.push({
+          id: entry.trackId,
+          title: entry.title,
+          artist: entry.artist,
+          album: 'Terakhir Diputar',
+          duration: Math.max(120, Math.round(entry.durationListened || 200)),
+          coverUrl: entry.artwork || DEFAULT_COVER_URL,
+          sourceType: 'online',
+          lyrics: [],
+          lyricsStatus: 'idle',
+          createdAt: entry.timestamp,
+        });
       }
-    } catch {
-      pushToast(`Tidak dapat memuat mix ${mood.label} saat ini.`, 'info');
-    } finally {
-      setLoadingMoodId(null);
     }
-  };
+    return deduplicateTracks(filterCleanOfficialTracks(mapped));
+  }, [listeningHistory, trackRegistry]);
+
+  // Row 2: Strictly 6 compact Quick-Play tiles (2 cols x 3 rows)
+  const quickPicks = useMemo(() => {
+    const cleanLiked = filterCleanOfficialTracks(likedTracks);
+    const pool = deduplicateTracks([
+      ...recentHistoryTracks.slice(0, 2),
+      ...cleanLiked.slice(0, 2),
+      ...cleanIndonesia,
+      ...cleanIndieGems,
+      ...cleanGlobal,
+    ]);
+    return pool.slice(0, 6);
+  }, [recentHistoryTracks, likedTracks, cleanIndonesia, cleanIndieGems, cleanGlobal]);
+
+  // Row 3: Listening Pulse / Daily Streak stats
+  const streakStats = useMemo(
+    () => computeListeningStreak(listeningHistory),
+    [listeningHistory]
+  );
+
+  // Row 4 -> Row 5: Interactive Mood Pill fetching clean official iTunes tracks
+  useEffect(() => {
+    if (!selectedMoodId) {
+      setMoodTracks([]);
+      setIsMoodLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setIsMoodLoading(true);
+
+    fetchHomeMoodTracks(selectedMoodId, controller.signal)
+      .then((tracks) => {
+        if (controller.signal.aborted) return;
+        if (tracks.length > 0) {
+          registerTracks(tracks);
+          setMoodTracks(tracks);
+        }
+      })
+      .catch(() => {
+        // Keep local mood fallback silently if offline
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setIsMoodLoading(false);
+        }
+      });
+
+    return () => controller.abort();
+  }, [selectedMoodId, registerTracks]);
+
+  const continueTracks = useMemo(() => {
+    const quickIds = new Set(quickPicks.map((t) => t.id));
+    const supplement = [...cleanGlobal, ...cleanIndonesia].filter((t) => !quickIds.has(t.id));
+    return deduplicateTracks([...recentHistoryTracks, ...supplement]).slice(0, 14);
+  }, [recentHistoryTracks, cleanGlobal, cleanIndonesia, quickPicks]);
+
+  const activeMoodConfig = useMemo(
+    () => HOME_MOOD_PILLS.find((m) => m.id === selectedMoodId) || null,
+    [selectedMoodId]
+  );
+
+  const hiddenGemsTracks = useMemo(() => {
+    if (!activeMoodConfig) {
+      return cleanIndieGems.slice(0, 18);
+    }
+    if (moodTracks.length > 0) {
+      return moodTracks;
+    }
+    const localCombined = deduplicateTracks([...cleanIndieGems, ...cleanIndonesia, ...cleanGlobal]);
+    return sortLocalTracksByMood(localCombined, activeMoodConfig.moodOrder).slice(0, 16);
+  }, [activeMoodConfig, moodTracks, cleanIndieGems, cleanIndonesia, cleanGlobal]);
+
+  const hiddenGemsTitle = activeMoodConfig
+    ? `Pilihan Buatmu · ${activeMoodConfig.label}`
+    : 'Pilihan Buatmu';
 
   return (
-    <div className="space-y-8 sm:space-y-10 pb-44 lg:pb-12">
-      {/* Monochromatic Smoke Glass Capsule Search Bar (Unified with Explore) */}
-      <div className="space-y-4">
-        <div className="flex items-center gap-3 rounded-full bg-white/[0.04] backdrop-blur-2xl border border-white/[0.08] px-4 py-3 focus-within:bg-white/[0.07] focus-within:border-white/20 transition-all">
-          <Search className="w-4 h-4 text-zinc-400 shrink-0" strokeWidth={2} />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && searchQuery.trim()) {
-                recordRecentSearch(searchQuery);
-              }
-            }}
-            placeholder="Cari lagu, artis, atau MV..."
-            aria-label="Cari lagu, artis, atau MV"
-            className="flex-1 min-w-0 bg-transparent text-sm text-white placeholder-zinc-500 focus:outline-none"
-          />
-          {isSearching && trimmedQuery && (
-            <Loader2 className="w-4 h-4 text-zinc-400 animate-spin shrink-0" strokeWidth={2} />
-          )}
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              aria-label="Bersihkan pencarian"
-              className="w-7 h-7 rounded-full bg-white/[0.08] hover:bg-white/[0.15] flex items-center justify-center text-zinc-300 hover:text-white transition-colors shrink-0"
-            >
-              <X className="w-3.5 h-3.5" strokeWidth={2} />
-            </button>
-          )}
-        </div>
+    <div className="relative space-y-6 sm:space-y-7 pb-48 lg:pb-12">
+      {/* Ambient Color Bleed Halus dari Sampul Lagu */}
+      {currentTrack && (
+        <div
+          aria-hidden="true"
+          className="ambient-aura-layer pointer-events-none absolute -top-12 -inset-x-4 h-72 opacity-25 blur-3xl transition-all duration-1000"
+          style={{
+            background: `
+              radial-gradient(ellipse 65% 60% at 20% 25%, rgba(${primary.r}, ${primary.g}, ${primary.b}, 0.95) 0%, transparent 72%),
+              radial-gradient(ellipse 55% 55% at 82% 20%, rgba(${secondary.r}, ${secondary.g}, ${secondary.b}, 0.85) 0%, transparent 72%)
+            `,
+          }}
+        />
+      )}
 
-        {/* Unified Search Results (Local MP3 + Global iTunes/YouTube) */}
-        {trimmedQuery && (
-          <section className="rounded-2xl bg-white/[0.04] backdrop-blur-2xl border border-white/[0.08] p-4 sm:p-5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="font-display text-base sm:text-lg font-bold text-white">
-                  Hasil Pencarian
-                </h2>
-                <p className="text-xs text-zinc-400">
-                  {isSearching ? (
-                    <span>Mencari &ldquo;{trimmedQuery}&rdquo; di katalog global &amp; lokal...</span>
-                  ) : (
-                    <>
-                      <span className="font-mono-tabular">{searchResults.length}</span> lagu ditemukan untuk &ldquo;{trimmedQuery}&rdquo;
-                    </>
-                  )}
-                </p>
-              </div>
-              {isSearching && (
-                <span className="inline-flex items-center gap-1.5 text-xs text-zinc-400">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={2} />
-                  <span>Memuat...</span>
-                </span>
-              )}
-            </div>
-
-            {isSearching && searchResults.length === 0 ? (
-              <div className="space-y-2 py-1">
-                {Array.from({ length: 5 }).map((_, idx) => (
-                  <div key={idx} className="h-14 rounded-xl bg-white/[0.04] animate-pulse" />
-                ))}
-              </div>
-            ) : searchResults.length === 0 ? (
-              <div className="py-6 text-center space-y-1.5">
-                <p className="text-sm text-zinc-300">
-                  Tidak ada lagu atau artis ditemukan untuk &ldquo;{trimmedQuery}&rdquo;.
-                </p>
-                <p className="text-xs text-zinc-500">
-                  Coba periksa ejaan judul lagu atau nama artis lainnya.
-                </p>
-              </div>
-            ) : (
-              <div className="divide-y divide-white/[0.06]">
-                {searchResults.map((track, idx) => (
-                  <TrackRow
-                    key={track.id}
-                    track={track}
-                    index={idx}
-                    contextTracks={searchResults}
-                    isSearchResult={true}
-                  />
-                ))}
-              </div>
-            )}
-          </section>
-        )}
-      </div>
-
-      {/* Row 0: Sorotan Utama / Pilihan Editor Hero Spotlight */}
-      <section className="space-y-4">
-        <h1 className="font-display text-2xl sm:text-[1.75rem] font-bold tracking-tight text-white text-balance">
-          Sorotan Utama
+      {/* Baris 1: Sapaan Waktu Dinamis + Subjudul Ringkas */}
+      <header className="relative z-10 space-y-1">
+        <h1 className="font-display text-[1.75rem] sm:text-3xl font-bold tracking-tight text-white text-balance">
+          {greeting.title}
         </h1>
+        <p className="text-xs sm:text-sm text-zinc-400 text-balance">{greeting.subtitle}</p>
+      </header>
 
-        {isTrendingLoading || !heroTrack ? (
-          <div className="rounded-3xl bg-white/[0.04] backdrop-blur-2xl border border-white/[0.08] p-5 sm:p-7 flex flex-col sm:flex-row sm:items-center gap-6">
-            <div className="w-44 h-44 sm:w-48 sm:h-48 aspect-square rounded-2xl bg-white/[0.06] animate-pulse shrink-0 mx-auto sm:mx-0" />
-            <div className="flex-1 space-y-3">
-              <div className="h-3.5 w-36 rounded bg-white/[0.06] animate-pulse" />
-              <div className="h-8 w-3/4 rounded bg-white/[0.06] animate-pulse" />
-              <div className="h-4 w-1/2 rounded bg-white/[0.05] animate-pulse" />
-              <div className="h-10 w-40 rounded-full bg-white/[0.07] animate-pulse mt-4" />
-            </div>
-          </div>
-        ) : (
-          <div className="relative overflow-hidden rounded-3xl bg-white/[0.04] backdrop-blur-2xl border border-white/[0.08] p-5 sm:p-7">
-            {/* Quiet Artwork-Adaptive Glow */}
-            <div
-              aria-hidden="true"
-              className="ambient-aura-layer pointer-events-none absolute -top-20 -left-12 w-72 h-72 rounded-full blur-3xl transition-all duration-1000"
-              style={{
-                opacity: Math.min(0.32, gradientIntensity * 0.65),
-                background: `radial-gradient(circle, rgba(${primary.r}, ${primary.g}, ${primary.b}, 0.85) 0%, transparent 72%)`,
-              }}
-            />
-
-            <div className="relative z-10 flex flex-col sm:flex-row sm:items-center gap-6 sm:gap-8">
-              <div className="relative shrink-0 mx-auto sm:mx-0">
-                <div
-                  aria-hidden="true"
-                  className="ambient-aura-layer pointer-events-none absolute -inset-3 rounded-2xl blur-2xl opacity-35"
-                  style={{
-                    background: `radial-gradient(circle, rgba(${primary.r}, ${primary.g}, ${primary.b}, 0.85), transparent 72%)`,
-                  }}
-                />
-                <CoverArt
-                  src={heroTrack.coverUrl}
-                  alt={heroTrack.title}
-                  className="relative w-44 h-44 sm:w-48 sm:h-48 lg:w-52 lg:h-52 shadow-[0_22px_54px_rgba(0,0,0,0.65)] ring-1 ring-white/10"
-                  roundedClass="rounded-xl"
-                />
-              </div>
-
-              <div className="min-w-0 flex-1 text-center sm:text-left">
-                <p className="text-xs font-medium text-white/60">
-                  Pilihan Editor <span aria-hidden="true">·</span> Puncak Tangga Lagu
-                </p>
-
-                <h2 className="mt-1.5 font-display text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight text-white text-balance line-clamp-2">
-                  {heroTrack.title}
-                </h2>
-
-                <p className="mt-1.5 text-sm sm:text-base text-white/65 truncate">
-                  {heroTrack.artist}
-                  {heroTrack.album && heroTrack.album !== 'Single' && (
-                    <>
-                      {' '}
-                      <span aria-hidden="true">·</span> {heroTrack.album}
-                    </>
-                  )}
-                </p>
-
-                <div className="mt-5 flex flex-wrap items-center justify-center sm:justify-start gap-3">
-                  <button
-                    type="button"
-                    onClick={() => playTrack(heroTrack, heroPool)}
-                    className="inline-flex items-center gap-2.5 px-6 py-2.5 rounded-full bg-white text-[#0B0B0D] text-sm font-semibold hover:scale-[1.02] active:scale-[0.98] transition-transform shadow-[0_8px_28px_rgba(255,255,255,0.22)] whitespace-nowrap"
-                  >
-                    {isHeroBuffering ? (
-                      <Loader2 className="w-4 h-4 animate-spin" strokeWidth={2.3} />
-                    ) : isHeroPlaying ? (
-                      <Pause className="w-4 h-4 fill-[#0B0B0D]" strokeWidth={2} />
-                    ) : (
-                      <Play className="w-4 h-4 fill-[#0B0B0D] ml-0.5" strokeWidth={2} />
-                    )}
-                    <span>
-                      {isHeroBuffering ? 'Memuat...' : isHeroPlaying ? 'Jeda' : 'Putar Sekarang'}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => toggleLike(heroTrack)}
-                    className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-medium transition-colors whitespace-nowrap ${
-                      isHeroLiked
-                        ? 'bg-white/20 text-white border border-white/20'
-                        : 'bg-white/10 hover:bg-white/15 text-white/85 hover:text-white border border-white/[0.08]'
-                    }`}
-                  >
-                    <Heart className={`w-4 h-4 ${isHeroLiked ? 'fill-white' : ''}`} strokeWidth={1.9} />
-                    <span>{isHeroLiked ? 'Disukai' : 'Sukai'}</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-      </section>
-
-      {/* Row 1: Quick Picks Compact Tiles */}
-      <section className="space-y-4">
-        <h2 className="font-display text-lg sm:text-xl font-bold tracking-tight text-white">
-          Putar Cepat
-        </h2>
-
-        {isTrendingLoading ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+      {/* Baris 2: Grid 2 Kolom Quick-Play — 6 Kartu Kaca Mini (2 kolom x 3 baris) */}
+      <section aria-label="Putar Cepat" className="relative z-10">
+        {isTrendingLoading && quickPicks.length === 0 ? (
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
             {Array.from({ length: 6 }).map((_, i) => (
-              <div key={i} className="h-14 rounded-xl bg-white/[0.05] animate-pulse" />
+              <div key={i} className="h-[58px] rounded-[18px] bg-white/[0.05] animate-pulse" />
             ))}
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
             {quickPicks.map((track) => {
               const active = currentTrack?.id === track.id;
               return (
                 <button
                   key={track.id}
                   type="button"
-                  onClick={() => playTrack(track, quickPicks)}
-                  className={`group flex items-center gap-3 pr-3 rounded-xl overflow-hidden text-left border backdrop-blur-2xl transition-colors duration-150 ${
-                    active
-                      ? 'bg-white/[0.10] border-white/[0.16]'
-                      : 'bg-white/[0.04] hover:bg-white/[0.07] border-white/[0.08]'
+                  onClick={() => {
+                    triggerHaptic(10);
+                    playTrack(track, quickPicks);
+                  }}
+                  className={`group flex items-center gap-2.5 sm:gap-3 p-1.5 pr-2.5 sm:pr-3 rounded-[18px] bg-white/[0.06] hover:bg-white/[0.11] backdrop-blur-xl border border-white/[0.12] shadow-[inset_0_1px_1px_rgba(255,255,255,0.2),0_8px_24px_-8px_rgba(0,0,0,0.45)] min-h-[58px] text-left transition-all duration-150 active:scale-[0.98] ${
+                    active ? 'ring-1 ring-white/30 bg-white/[0.10]' : ''
                   }`}
                 >
                   <CoverArt
                     src={track.coverUrl}
                     alt={track.title}
-                    className="w-14 h-14 shrink-0"
-                    roundedClass="rounded-none"
+                    className="w-11 h-11 sm:w-12 sm:h-12 shrink-0 shadow-sm"
+                    roundedClass="rounded-[13px]"
                   />
 
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-white truncate">{track.title}</p>
-                    <p className="text-xs text-white/55 truncate">{track.artist}</p>
+                    <p className="text-[13px] sm:text-sm font-semibold text-white truncate leading-tight">
+                      {track.title}
+                    </p>
+                    <p className="text-[11px] text-zinc-400 truncate mt-0.5 leading-tight">
+                      {track.artist}
+                    </p>
                   </div>
 
-                  <span className="shrink-0">
-                    {active && isBuffering ? (
-                      <span className="w-8 h-8 rounded-full bg-white text-[#0B0B0D] flex items-center justify-center shadow-md">
-                        <Loader2 className="w-4 h-4 animate-spin" strokeWidth={2.2} />
-                      </span>
-                    ) : active && isPlaying ? (
-                      <EqualizerBars active={true} />
-                    ) : (
-                      <span className="w-8 h-8 rounded-full bg-white text-[#0B0B0D] flex items-center justify-center opacity-0 scale-90 group-hover:opacity-100 group-hover:scale-100 transition-all shadow-md">
-                        <Play className="w-3.5 h-3.5 fill-[#0B0B0D] ml-0.5" strokeWidth={2} />
-                      </span>
-                    )}
-                  </span>
+                  {active && (
+                    <span className="shrink-0">
+                      {isBuffering ? (
+                        <Loader2 className="w-4 h-4 text-white animate-spin" strokeWidth={2.2} />
+                      ) : isPlaying ? (
+                        <EqualizerBars active={true} />
+                      ) : null}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -506,166 +434,91 @@ export const HomeView: React.FC = () => {
         )}
       </section>
 
-      {/* Vibe Filter Bar for iTunes Charts */}
-      <section aria-label="Vibe Filter" className="space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="font-display text-base sm:text-lg font-bold tracking-tight text-white">
-              Vibe Filter
-            </h2>
-            <p className="text-xs text-white/55">
-              {vibeFilter
-                ? `Tangga lagu diurutkan untuk suasana ${
-                    VIBE_PRESETS.find((p) => p.id === vibeFilter)?.label
-                  }`
-                : 'Prioritaskan tangga lagu iTunes sesuai suasana hatimu'}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {VIBE_PRESETS.map((preset) => {
-              const selected = vibeFilter === preset.id;
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  aria-pressed={selected}
-                  title={preset.description}
-                  onClick={() =>
-                    setVibeFilter((prev) => (prev === preset.id ? null : preset.id))
-                  }
-                  style={
-                    selected && isDynamicThemeSync
-                      ? {
-                          boxShadow: `0 0 18px rgba(${primary.r}, ${primary.g}, ${primary.b}, 0.35)`,
-                        }
-                      : undefined
-                  }
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold transition-all active:scale-[0.97] whitespace-nowrap ${
-                    selected
-                      ? 'bg-white text-[#0B0B0D]'
-                      : 'bg-white/[0.04] hover:bg-white/[0.08] backdrop-blur-2xl border border-white/[0.08] text-white/85 hover:text-white'
-                  }`}
-                >
-                  <AppleEmoji unified={preset.emojiUnified} size={14} />
-                  <span>{preset.label}</span>
-                </button>
-              );
-            })}
-
-            {vibeFilter && (
-              <button
-                type="button"
-                onClick={() => setVibeFilter(null)}
-                aria-label="Reset Vibe Filter"
-                className="inline-flex items-center gap-1 px-2.5 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-medium text-white/70 hover:text-white transition-colors"
-              >
-                <X className="w-3.5 h-3.5" strokeWidth={2} />
-                <span>Reset</span>
-              </button>
-            )}
-          </div>
+      {/* Baris 3: Kartu Streak Harian / Listening Pulse */}
+      <button
+        type="button"
+        onClick={() => {
+          triggerHaptic(10);
+          setIsSlipModalOpen(true);
+        }}
+        className="ios-liquid-glass relative z-10 w-full rounded-[18px] px-4 py-2.5 min-h-[46px] flex items-center justify-between gap-3 text-left transition-transform duration-150 active:scale-[0.99] hover:bg-white/[0.08]"
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="shrink-0 flex items-center justify-center" aria-hidden="true">
+            <AppleEmoji unified="1f525" size={16} />
+          </span>
+          <span className="text-xs sm:text-[13px] font-medium text-white truncate">
+            {streakStats.headline}
+          </span>
         </div>
-      </section>
 
-      {/* Row 2: Top Hits Indonesia (Borderless Square Carousel) */}
-      <HorizontalTrackShelf
-        title="Top Hits Indonesia"
-        tracks={sortedIndonesiaCharts}
-        isLoading={isTrendingLoading}
-      />
+        <span className="inline-flex items-center gap-1 text-xs font-medium text-zinc-400 shrink-0 whitespace-nowrap">
+          <span>{streakStats.actionLabel}</span>
+          <ChevronRight className="w-3.5 h-3.5" strokeWidth={2} />
+        </span>
+      </button>
 
-      {/* Row 3: Global Top 50 (Borderless Square Carousel) */}
-      <HorizontalTrackShelf
-        title="Global Top 50"
-        tracks={sortedGlobalCharts}
-        isLoading={isTrendingLoading}
-      />
-
-      {/* Row 4: Viral & Trending (Borderless Square Carousel) */}
-      <HorizontalTrackShelf
-        title="Viral &amp; Trending"
-        tracks={sortedViralCharts}
-        isLoading={isTrendingLoading}
-      />
-
-      {/* Row 5: Indie & R&B (Borderless Square Carousel) */}
-      <HorizontalTrackShelf
-        title="Indie &amp; R&amp;B"
-        tracks={sortedIndieCharts}
-        isLoading={isTrendingLoading}
-      />
-
-      {/* Row 6: Horizontal Mood & Vibe Cards (Borderless Square Carousel) */}
-      <section className="space-y-4">
-        <h2 className="font-display text-lg sm:text-xl font-bold tracking-tight text-white">
-          Suasana &amp; Mood
-        </h2>
-
-        <div className="overflow-x-auto flex gap-3.5 sm:gap-4 -mx-5 px-5 sm:mx-0 sm:px-0 pb-2 no-scrollbar snap-x snap-mandatory">
-          {MOOD_CATEGORIES.map((mood) => {
-            const isLoading = loadingMoodId === mood.id;
+      {/* Baris 4: Pil Filter Suasana Hati */}
+      <section aria-label="Filter Suasana Hati" className="relative z-10">
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar -mx-4 px-4 scroll-px-4 sm:mx-0 sm:px-0 sm:scroll-px-0 py-0.5">
+          {HOME_MOOD_PILLS.map((pill) => {
+            const selected = selectedMoodId === pill.id;
             return (
-              <div
-                key={mood.id}
-                role="button"
-                tabIndex={0}
-                onClick={() => handleMoodClick(mood)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    handleMoodClick(mood);
-                  }
+              <button
+                key={pill.id}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => {
+                  triggerHaptic(10);
+                  setSelectedMoodId((prev) => (prev === pill.id ? null : pill.id));
                 }}
-                className="group w-[152px] sm:w-[180px] lg:w-[188px] shrink-0 snap-start cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/30 rounded-2xl p-2 bg-white/[0.04] hover:bg-white/[0.07] backdrop-blur-2xl border border-white/[0.08] transition-colors duration-200"
+                style={
+                  selected && isDynamicThemeSync
+                    ? {
+                        boxShadow: `0 0 18px rgba(${primary.r}, ${primary.g}, ${primary.b}, 0.32)`,
+                      }
+                    : undefined
+                }
+                className={`min-h-[40px] px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 transition-all duration-150 active:scale-[0.97] ${
+                  selected
+                    ? 'bg-white text-[#0B0B0D] shadow-[0_6px_20px_rgba(255,255,255,0.18)]'
+                    : 'ios-liquid-glass text-white/85 hover:text-white'
+                }`}
               >
-                <div className="relative aspect-square w-full rounded-xl overflow-hidden shadow-lg shadow-black/50">
-                  <img
-                    src={mood.coverUrl}
-                    alt={mood.label}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full aspect-square object-cover group-hover:scale-[1.03] transition-transform duration-300"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
-                  <span className="on-artwork absolute right-2.5 bottom-2.5 w-10 h-10 rounded-full bg-white text-[#0B0B0D] flex items-center justify-center shadow-[0_8px_24px_rgba(0,0,0,0.5)] opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-200">
-                    {isLoading ? (
-                      <Loader2 className="w-4 h-4 animate-spin" strokeWidth={2.2} />
-                    ) : (
-                      <Play className="w-4 h-4 fill-[#0B0B0D] ml-0.5" strokeWidth={2} />
-                    )}
-                  </span>
-                </div>
-                <p className="mt-2.5 text-sm font-medium text-white truncate">{mood.label}</p>
-                <p className="text-xs text-white/55 truncate mt-0.5">{mood.subtitle}</p>
-              </div>
+                {pill.label}
+              </button>
             );
           })}
         </div>
       </section>
 
-      {/* Active Mood Mix Tracklist (when user clicks a mood) */}
-      {moodTracks.length > 0 && activeMoodTitle && (
-        <section className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="font-display text-lg font-bold text-white">{activeMoodTitle}</h2>
-            <button
-              type="button"
-              onClick={() => {
-                setMoodTracks([]);
-                setActiveMoodTitle(null);
-              }}
-              className="px-3 py-1 rounded-full text-xs text-white/70 hover:text-white bg-white/10 hover:bg-white/15 transition-colors"
-            >
-              Tutup
-            </button>
-          </div>
-          <div className="divide-y divide-white/[0.06]">
-            {moodTracks.map((track, idx) => (
-              <TrackRow key={track.id} track={track} index={idx} contextTracks={moodTracks} />
-            ))}
-          </div>
-        </section>
-      )}
+      {/* Baris 5A: Carousel Horizontal "Pilihan Buatmu" (langsung bereaksi terhadap pil suasana hati) */}
+      <HorizontalTrackShelf
+        title={hiddenGemsTitle}
+        tracks={hiddenGemsTracks}
+        isLoading={isTrendingLoading && hiddenGemsTracks.length === 0}
+        isMoodRefreshing={isMoodLoading}
+      />
+
+      {/* Baris 5B: Carousel Horizontal "Lanjutkan" */}
+      <HorizontalTrackShelf
+        title="Lanjutkan"
+        tracks={continueTracks}
+        isLoading={isTrendingLoading && continueTracks.length === 0}
+      />
+
+      {/* Kurasi Tangga Lagu Resmi Indonesia & Global */}
+      <HorizontalTrackShelf
+        title="Top Hits Indonesia"
+        tracks={cleanIndonesia}
+        isLoading={isTrendingLoading}
+      />
+
+      <HorizontalTrackShelf
+        title="Global Top 50"
+        tracks={cleanGlobal}
+        isLoading={isTrendingLoading}
+      />
     </div>
   );
 };

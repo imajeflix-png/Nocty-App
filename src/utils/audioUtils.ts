@@ -81,6 +81,47 @@ export function getTypoQueryVariant(rawQuery: string): string {
   return cleaned.replace(/\s+/g, ' ').trim();
 }
 
+const SPAM_MUSIC_TERM_RULES: Array<{ trackRegex: RegExp; queryRegex: RegExp }> = [
+  { trackRegex: /\bkoplo\b/i, queryRegex: /\bkoplo\b/i },
+  { trackRegex: /\bdangdut\b/i, queryRegex: /\bdangdut\b/i },
+  { trackRegex: /\bremix(?:ed|es)?\b|\brimek\b/i, queryRegex: /\b(remix|rimek)\b/i },
+  { trackRegex: /jedag/i, queryRegex: /jedag/i },
+  { trackRegex: /(?:^|[\s(\[-])dj\s+|\bdj\b/i, queryRegex: /\bdj\b/i },
+  { trackRegex: /\bfull\s*bass\b/i, queryRegex: /full\s*bass/i },
+  { trackRegex: /\bkaraoke\b/i, queryRegex: /\bkaraoke\b/i },
+  { trackRegex: /\bcover\b/i, queryRegex: /\bcover\b/i },
+  { trackRegex: /\bsped\s*up\b/i, queryRegex: /sped\s*up/i },
+  { trackRegex: /\bslowed\b/i, queryRegex: /\bslowed\b/i },
+  { trackRegex: /\breverb\b/i, queryRegex: /\breverb\b/i },
+  { trackRegex: /\borgan\s*tunggal\b/i, queryRegex: /organ\s*tunggal/i },
+  { trackRegex: /\binstrumental\b/i, queryRegex: /\binstrumental\b/i },
+];
+
+/**
+ * Checks whether a track's title, artist, or raw metadata contains remix/koplo/cover/karaoke/spam terms
+ * unless the user explicitly included that exact term in their search query.
+ */
+export function isSpamMusicTrack(
+  track: Pick<Track, 'title' | 'artist' | 'rawTitle' | 'album'>,
+  userQuery = ''
+): boolean {
+  const haystack = `${track.title || ''} ${track.artist || ''} ${track.rawTitle || ''} ${
+    track.album || ''
+  }`.toLowerCase();
+  const qLower = userQuery.toLowerCase();
+
+  for (const rule of SPAM_MUSIC_TERM_RULES) {
+    if (rule.trackRegex.test(haystack) && !rule.queryRegex.test(qLower)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function filterCleanOfficialTracks(tracks: Track[], userQuery = ''): Track[] {
+  return tracks.filter((t) => !isSpamMusicTrack(t, userQuery));
+}
+
 /**
  * Context-aware weighted Smart Shuffle:
  * 1. Avoids placing consecutive tracks by the same primary artist whenever alternatives exist.

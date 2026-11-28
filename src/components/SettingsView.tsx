@@ -56,8 +56,8 @@ const PermissionGlassBadge: React.FC<{ state: BrowserPermissionState | 'active' 
     <span
       className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium border backdrop-blur-md whitespace-nowrap ${
         isGranted
-          ? 'bg-emerald-400/20 border-emerald-300/40 text-emerald-200'
-          : 'bg-amber-400/20 border-amber-300/40 text-amber-200'
+          ? 'bg-emerald-500/15 dark:bg-emerald-400/20 border-emerald-500/35 dark:border-emerald-300/40 text-emerald-700 dark:text-emerald-200'
+          : 'bg-amber-500/15 dark:bg-amber-400/20 border-amber-500/35 dark:border-amber-300/40 text-amber-700 dark:text-amber-200'
       }`}
     >
       {isGranted ? 'Diizinkan' : 'Perlu Izin Sistem'}
@@ -98,7 +98,7 @@ export const SettingsView: React.FC = () => {
     isInstallable,
     promptInstallApp,
     themeMode,
-    cycleThemeMode,
+    setThemeMode,
     isDynamicThemeSync,
     toggleDynamicThemeSync,
     pushToast,
@@ -190,8 +190,9 @@ export const SettingsView: React.FC = () => {
     }
   };
 
-  const themeDisplayText =
-    themeMode === 'system' ? 'Otomatis' : themeMode === 'light' ? 'Terang' : 'Gelap';
+  const handleSelectTheme = (mode: 'dark' | 'light' | 'system') => {
+    setThemeMode(mode);
+  };
 
   return (
     <div className="relative max-w-3xl mx-auto pb-44 lg:pb-12 space-y-7">
@@ -224,7 +225,7 @@ export const SettingsView: React.FC = () => {
         </h2>
         <div className="space-y-2.5">
           {/* 1. Notifikasi & Kontrol Media */}
-          <div className="rounded-2xl bg-white/[0.04] backdrop-blur-2xl border border-white/[0.08] px-4 py-3.5 space-y-2.5">
+          <div className="ios-liquid-glass rounded-2xl px-4 py-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3.5 min-w-0 flex-1">
                 <IosSquircleIcon tone="blue">
@@ -264,7 +265,7 @@ export const SettingsView: React.FC = () => {
           </div>
 
           {/* 2. Pemutaran Latar Belakang & Layar Kunci */}
-          <div className="flex items-center justify-between gap-3 rounded-2xl bg-white/[0.04] backdrop-blur-2xl border border-white/[0.08] px-4 py-3.5">
+          <div className="ios-liquid-glass flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5">
             <div className="flex items-center gap-3.5 min-w-0 flex-1">
               <IosSquircleIcon tone="purple">
                 <Smartphone className="w-4 h-4" strokeWidth={2} />
@@ -291,7 +292,7 @@ export const SettingsView: React.FC = () => {
           </div>
 
           {/* 3. Izin Galeri & Penyimpanan */}
-          <div className="flex items-center justify-between gap-3 rounded-2xl bg-white/[0.04] backdrop-blur-2xl border border-white/[0.08] px-4 py-3.5">
+          <div className="ios-liquid-glass flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5">
             <div className="flex items-center gap-3.5 min-w-0 flex-1">
               <IosSquircleIcon tone="green">
                 <ImageIcon className="w-4 h-4" strokeWidth={2} />
@@ -322,7 +323,7 @@ export const SettingsView: React.FC = () => {
           </div>
 
           {/* 4. Izin Kamera & Pemindai */}
-          <div className="rounded-2xl bg-white/[0.04] backdrop-blur-2xl border border-white/[0.08] px-4 py-3.5 space-y-2.5">
+          <div className="ios-liquid-glass rounded-2xl px-4 py-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3.5 min-w-0 flex-1">
                 <IosSquircleIcon tone="orange">
@@ -362,7 +363,7 @@ export const SettingsView: React.FC = () => {
           </div>
 
           {/* 5. Haptic Feedback */}
-          <div className="flex items-center justify-between gap-3 rounded-2xl bg-white/[0.04] backdrop-blur-2xl border border-white/[0.08] px-4 py-3.5">
+          <div className="ios-liquid-glass flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5">
             <div className="flex items-center gap-3.5 min-w-0 flex-1">
               <IosSquircleIcon tone="teal">
                 <Vibrate className="w-4 h-4" strokeWidth={2} />
@@ -393,7 +394,7 @@ export const SettingsView: React.FC = () => {
         </h2>
         <div className="space-y-2.5">
           {/* Adaptive Smart Network Mode */}
-          <div className="flex items-center justify-between gap-3 rounded-2xl bg-white/[0.04] backdrop-blur-2xl border border-white/[0.08] px-4 py-3.5">
+          <div className="ios-liquid-glass flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5">
             <div className="flex items-center gap-3.5 min-w-0 flex-1">
               <IosSquircleIcon tone="teal">
                 <Wifi className="w-4 h-4" strokeWidth={2} />
@@ -415,7 +416,7 @@ export const SettingsView: React.FC = () => {
           </div>
 
           {/* Auto-Play Lagu Berikutnya */}
-          <div className="flex items-center justify-between gap-3 rounded-2xl bg-white/[0.04] backdrop-blur-2xl border border-white/[0.08] px-4 py-3.5">
+          <div className="ios-liquid-glass flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5">
             <div className="flex items-center gap-3.5 min-w-0 flex-1">
               <IosSquircleIcon tone="green">
                 <ListMusic className="w-4 h-4" strokeWidth={2} />
@@ -437,7 +438,7 @@ export const SettingsView: React.FC = () => {
           </div>
 
           {/* Mode Video / MV Background */}
-          <div className="flex items-center justify-between gap-3 rounded-2xl bg-white/[0.04] backdrop-blur-2xl border border-white/[0.08] px-4 py-3.5">
+          <div className="ios-liquid-glass flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5">
             <div className="flex items-center gap-3.5 min-w-0 flex-1">
               <IosSquircleIcon tone="purple">
                 <Film className="w-4 h-4" strokeWidth={2} />
@@ -459,7 +460,7 @@ export const SettingsView: React.FC = () => {
           </div>
 
           {/* Dynamic Island Pill & Overlay */}
-          <div className="rounded-2xl bg-white/[0.04] backdrop-blur-2xl border border-white/[0.08] px-4 py-3.5 space-y-2.5">
+          <div className="ios-liquid-glass rounded-2xl px-4 py-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3.5 min-w-0 flex-1">
                 <IosSquircleIcon tone="purple">
@@ -498,13 +499,9 @@ export const SettingsView: React.FC = () => {
             )}
           </div>
 
-          {/* Tema Antarmuka */}
-          <button
-            type="button"
-            onClick={cycleThemeMode}
-            className="w-full flex items-center justify-between gap-3 rounded-2xl bg-white/[0.04] hover:bg-white/[0.07] backdrop-blur-2xl border border-white/[0.08] px-4 py-3.5 text-left transition-colors"
-          >
-            <div className="flex items-center gap-3.5 min-w-0 flex-1">
+          {/* Tema Tampilan: Gelap Kaca / Terang Kaca / Otomatis */}
+          <div className="ios-liquid-glass rounded-2xl px-4 py-3.5 space-y-3">
+            <div className="flex items-center gap-3.5 min-w-0">
               <IosSquircleIcon tone="blue">
                 {themeMode === 'system' ? (
                   <Monitor className="w-4 h-4" strokeWidth={2} />
@@ -516,19 +513,49 @@ export const SettingsView: React.FC = () => {
               </IosSquircleIcon>
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-semibold text-white">Tema Tampilan</p>
-                <p className="text-xs text-white/55 mt-0.5">
-                  Ketuk untuk ganti antara Otomatis Sistem, Terang, atau Gelap
+                <p className="text-xs text-white/55 mt-0.5 leading-relaxed">
+                  Pilih tampilan Gelap Kaca nocturnal atau Terang Kaca bertekstur untuk siang hari.
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-1.5 text-xs font-medium text-white/70 shrink-0">
-              <span>{themeDisplayText}</span>
-              <ChevronRight className="w-4 h-4 text-white/45" />
+
+            <div
+              role="radiogroup"
+              aria-label="Pilihan tema tampilan"
+              className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-black/25 dark:bg-black/30 border border-white/[0.08]"
+            >
+              {(
+                [
+                  { id: 'dark', label: 'Gelap Kaca', icon: Moon },
+                  { id: 'light', label: 'Terang Kaca', icon: Sun },
+                  { id: 'system', label: 'Otomatis', icon: Monitor },
+                ] as const
+              ).map((opt) => {
+                const Icon = opt.icon;
+                const active = themeMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => handleSelectTheme(opt.id)}
+                    className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-semibold ios-spring-transform active:scale-[0.97] whitespace-nowrap ${
+                      active
+                        ? 'bg-white text-[#0B0B0D] shadow-sm'
+                        : 'text-white/70 hover:text-white hover:bg-white/[0.06]'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
+                    <span>{opt.label}</span>
+                  </button>
+                );
+              })}
             </div>
-          </button>
+          </div>
 
           {/* Sinkron Warna Album */}
-          <div className="flex items-center justify-between gap-3 rounded-2xl bg-white/[0.04] backdrop-blur-2xl border border-white/[0.08] px-4 py-3.5">
+          <div className="ios-liquid-glass flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5">
             <div className="flex items-center gap-3.5 min-w-0 flex-1">
               <IosSquircleIcon tone="rose">
                 <Palette className="w-4 h-4" strokeWidth={2} />
@@ -556,7 +583,7 @@ export const SettingsView: React.FC = () => {
         </h2>
         <div className="space-y-2.5">
           {/* Notifikasi Nocty Twin & Tap Heart */}
-          <div className="flex items-center justify-between gap-3 rounded-2xl bg-white/[0.04] backdrop-blur-2xl border border-white/[0.08] px-4 py-3.5">
+          <div className="ios-liquid-glass flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5">
             <div className="flex items-center gap-3.5 min-w-0 flex-1">
               <IosSquircleIcon tone="rose">
                 <HeartHandshake className="w-4 h-4" strokeWidth={2} />
@@ -578,7 +605,7 @@ export const SettingsView: React.FC = () => {
           </div>
 
           {/* Auto-Vibe Slip Nocty */}
-          <div className="flex items-center justify-between gap-3 rounded-2xl bg-white/[0.04] backdrop-blur-2xl border border-white/[0.08] px-4 py-3.5">
+          <div className="ios-liquid-glass flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5">
             <div className="flex items-center gap-3.5 min-w-0 flex-1">
               <IosSquircleIcon tone="purple">
                 <Sparkles className="w-4 h-4" strokeWidth={2} />
@@ -610,7 +637,7 @@ export const SettingsView: React.FC = () => {
             type="button"
             disabled={isClearingCache}
             onClick={handleClearCache}
-            className="w-full flex items-center justify-between gap-3 rounded-2xl bg-white/[0.04] hover:bg-white/[0.07] active:bg-white/[0.09] backdrop-blur-2xl border border-white/[0.08] px-4 py-3.5 text-left disabled:opacity-50 transition-colors"
+            className="ios-liquid-glass w-full flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5 text-left disabled:opacity-50 transition-transform active:scale-[0.99]"
           >
             <div className="flex items-center gap-3.5 min-w-0 flex-1">
               <IosSquircleIcon tone="orange">
@@ -637,7 +664,7 @@ export const SettingsView: React.FC = () => {
           <button
             type="button"
             onClick={handleInstallPwa}
-            className="w-full flex items-center justify-between gap-3 rounded-2xl bg-white/[0.04] hover:bg-white/[0.07] active:bg-white/[0.09] backdrop-blur-2xl border border-white/[0.08] px-4 py-3.5 text-left transition-colors"
+            className="ios-liquid-glass w-full flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5 text-left transition-transform active:scale-[0.99]"
           >
             <div className="flex items-center gap-3.5 min-w-0 flex-1">
               <IosSquircleIcon tone="blue">
@@ -659,7 +686,7 @@ export const SettingsView: React.FC = () => {
           </button>
 
           {/* Tentang Nocty */}
-          <div className="rounded-2xl bg-white/[0.04] backdrop-blur-2xl border border-white/[0.08] overflow-hidden">
+          <div className="ios-liquid-glass rounded-2xl overflow-hidden">
             <button
               type="button"
               onClick={() => setIsAboutExpanded((v) => !v)}
