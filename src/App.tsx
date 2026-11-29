@@ -24,6 +24,7 @@ import { SlipNoctyModal } from './components/SlipNoctyModal';
 import { NoctyStudioSheet } from './components/NoctyStudioSheet';
 import { DynamicIslandPill } from './components/DynamicIslandPill';
 import { NetworkModePrompt } from './components/NetworkModePrompt';
+import { PermissionOnboardingModal } from './components/PermissionOnboardingModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { useTabSwipeNavigation } from './hooks/useTabSwipeNavigation';
 
@@ -103,6 +104,9 @@ const NoctyShell: React.FC = () => {
 
       {/* Adaptive Smart Network Consent / Recovery Prompt */}
       <NetworkModePrompt />
+
+      {/* First-Launch Native Android Permission Onboarding */}
+      <PermissionOnboardingModal />
 
       {/* Fullscreen Zen / Now Playing Overlay */}
       <ZenFocusMode />

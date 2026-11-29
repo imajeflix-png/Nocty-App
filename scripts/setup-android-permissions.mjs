@@ -6,6 +6,7 @@ const manifestPath = path.resolve(process.cwd(), 'android/app/src/main/AndroidMa
 const REQUIRED_PERMISSIONS = [
   'android.permission.INTERNET',
   'android.permission.WAKE_LOCK',
+  'android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
   'android.permission.FOREGROUND_SERVICE',
   'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK',
   'android.permission.POST_NOTIFICATIONS',
@@ -13,6 +14,7 @@ const REQUIRED_PERMISSIONS = [
   'android.permission.VIBRATE',
   'android.permission.CAMERA',
   'android.permission.READ_MEDIA_IMAGES',
+  'android.permission.READ_MEDIA_AUDIO',
   'android.permission.BLUETOOTH',
   'android.permission.BLUETOOTH_CONNECT',
 ];

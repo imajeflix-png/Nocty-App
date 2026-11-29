@@ -8,6 +8,18 @@ import React, {
 } from 'react';
 import { setHapticFeedbackEnabledState, triggerHaptic } from '../utils/haptics';
 import { setAdaptiveNetworkModeEnabledState } from '../utils/networkTelemetry';
+import {
+  ensureNoctyNativeBridgeRegistered,
+  isNativeAndroidRuntime,
+  openNativeAppSettings,
+  openNativeOverlaySettings,
+  requestNativeBackgroundAudioPermission,
+  requestNativeCameraPermission,
+  requestNativeNotificationPermission,
+  requestNativeOverlayPermission,
+  requestNativeStoragePermission,
+  syncNativePermissions,
+} from '../utils/noctyNativeBridge';
 
 const SETTINGS_STORAGE_KEY = 'nocty_app_settings_v1';
 
@@ -71,11 +83,17 @@ function saveSettings(next: AppSettingsState): void {
 
 export interface BrowserPermissionsStatus {
   notifications: BrowserPermissionState;
+  batteryOptimization: BrowserPermissionState;
+  storage: BrowserPermissionState;
   camera: BrowserPermissionState;
   overlay: BrowserPermissionState;
   storagePersisted: boolean;
   wakeLockSupported: boolean;
   isNativeAndroid: boolean;
+}
+
+export interface PermissionRequestOptions {
+  openSettingsIfDenied?: boolean;
 }
 
 export function formatBytesCompact(bytes: number): string {
@@ -95,8 +113,17 @@ interface SettingsContextValue {
   isClearingCache: boolean;
   syncBrowserPermissions: () => Promise<void>;
   refreshCacheEstimate: () => Promise<void>;
+  requestNotificationAccess: (
+    opts?: PermissionRequestOptions
+  ) => Promise<{ permission: BrowserPermissionState }>;
+  requestBackgroundAudioAccess: (
+    opts?: PermissionRequestOptions
+  ) => Promise<{ permission: BrowserPermissionState }>;
+  requestStorageAccess: (
+    opts?: PermissionRequestOptions
+  ) => Promise<{ permission: BrowserPermissionState }>;
   toggleMediaNotifications: () => Promise<{ permission: BrowserPermissionState }>;
-  toggleBackgroundPlayback: () => void;
+  toggleBackgroundPlayback: () => Promise<void>;
   toggleGalleryStorage: () => Promise<void>;
   toggleCameraScanner: () => Promise<{ permission: BrowserPermissionState }>;
   toggleHapticFeedback: () => void;
@@ -112,6 +139,8 @@ interface SettingsContextValue {
 const SettingsContext = createContext<SettingsContextValue | null>(null);
 
 export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  ensureNoctyNativeBridgeRegistered();
+
   const [settings, setSettings] = useState<AppSettingsState>(() => {
     const initial = loadSavedSettings();
     setAdaptiveNetworkModeEnabledState(initial.adaptiveNetworkEnabled);
@@ -119,19 +148,25 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return initial;
   });
 
-  const [permissions, setPermissions] = useState<BrowserPermissionsStatus>(() => ({
-    notifications:
-      typeof Notification !== 'undefined'
-        ? (Notification.permission === 'default'
-            ? 'prompt'
-            : Notification.permission) as BrowserPermissionState
-        : 'unsupported',
-    camera: 'prompt',
-    overlay: 'granted',
-    storagePersisted: false,
-    wakeLockSupported: typeof navigator !== 'undefined' && 'wakeLock' in navigator,
-    isNativeAndroid: Boolean(window.Capacitor?.isNativePlatform?.()),
-  }));
+  const [permissions, setPermissions] = useState<BrowserPermissionsStatus>(() => {
+    const nativeAndroid = isNativeAndroidRuntime();
+    return {
+      notifications: nativeAndroid
+        ? 'prompt'
+        : typeof Notification !== 'undefined'
+          ? (Notification.permission === 'default'
+              ? 'prompt'
+              : Notification.permission) as BrowserPermissionState
+          : 'unsupported',
+      batteryOptimization: nativeAndroid ? 'prompt' : 'granted',
+      storage: 'prompt',
+      camera: 'prompt',
+      overlay: nativeAndroid ? 'prompt' : 'granted',
+      storagePersisted: false,
+      wakeLockSupported: typeof navigator !== 'undefined' && 'wakeLock' in navigator,
+      isNativeAndroid: nativeAndroid,
+    };
+  });
 
   const [cacheSizeBytes, setCacheSizeBytes] = useState<number>(0);
   const [isClearingCache, setIsClearingCache] = useState(false);
@@ -150,8 +185,52 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   const syncBrowserPermissions = useCallback(async () => {
-    const isNativeAndroid = Boolean(window.Capacitor?.isNativePlatform?.());
-    const islandPlugin = window.Capacitor?.Plugins?.DynamicIsland;
+    ensureNoctyNativeBridgeRegistered();
+    const nativeAndroid = isNativeAndroidRuntime();
+
+    let storagePersisted = false;
+    if (typeof navigator !== 'undefined' && navigator.storage?.persisted) {
+      try {
+        storagePersisted = await navigator.storage.persisted();
+      } catch {
+        storagePersisted = false;
+      }
+    }
+
+    if (nativeAndroid) {
+      const nativeSnap = await syncNativePermissions();
+
+      setPermissions({
+        notifications: nativeSnap.notifications,
+        batteryOptimization: nativeSnap.batteryOptimization,
+        storage: nativeSnap.storage,
+        camera: nativeSnap.camera,
+        overlay: nativeSnap.overlay,
+        storagePersisted,
+        wakeLockSupported: typeof navigator !== 'undefined' && 'wakeLock' in navigator,
+        isNativeAndroid: true,
+      });
+
+      setSettings((prev) => {
+        let changed = false;
+        const next = { ...prev };
+        if (nativeSnap.notifications === 'denied' && prev.mediaNotificationsEnabled) {
+          next.mediaNotificationsEnabled = false;
+          changed = true;
+        }
+        if (nativeSnap.camera === 'denied' && prev.cameraScannerEnabled) {
+          next.cameraScannerEnabled = false;
+          changed = true;
+        }
+        if (nativeSnap.storage === 'denied' && prev.galleryStorageEnabled) {
+          next.galleryStorageEnabled = false;
+          changed = true;
+        }
+        if (changed) saveSettings(next);
+        return changed ? next : prev;
+      });
+      return;
+    }
 
     let notifState: BrowserPermissionState = 'unsupported';
     if (typeof Notification !== 'undefined') {
@@ -166,27 +245,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         ? 'prompt'
         : 'unsupported';
 
-    let overlayState: BrowserPermissionState = 'granted';
-
-    if (isNativeAndroid && islandPlugin?.checkSystemPermissions) {
-      try {
-        const nativePerms = await islandPlugin.checkSystemPermissions();
-        if (nativePerms?.notifications) notifState = nativePerms.notifications;
-        if (nativePerms?.camera) cameraState = nativePerms.camera;
-        if (nativePerms?.overlay) overlayState = nativePerms.overlay;
-      } catch {
-        // Fallback to Web Permissions API
-      }
-    } else if (isNativeAndroid && islandPlugin?.checkOverlayPermission) {
-      try {
-        const res = await islandPlugin.checkOverlayPermission();
-        overlayState = res?.granted ? 'granted' : 'prompt';
-      } catch {
-        overlayState = 'prompt';
-      }
-    }
-
-    if (!isNativeAndroid && typeof navigator !== 'undefined' && navigator.permissions?.query) {
+    if (typeof navigator !== 'undefined' && navigator.permissions?.query) {
       try {
         const notifRes = await navigator.permissions.query({
           name: 'notifications' as PermissionName,
@@ -210,25 +269,17 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
     }
 
-    let storagePersisted = false;
-    if (typeof navigator !== 'undefined' && navigator.storage?.persisted) {
-      try {
-        storagePersisted = await navigator.storage.persisted();
-      } catch {
-        storagePersisted = false;
-      }
-    }
-
     setPermissions({
       notifications: notifState,
+      batteryOptimization: 'granted',
+      storage: storagePersisted ? 'granted' : 'prompt',
       camera: cameraState,
-      overlay: overlayState,
+      overlay: 'granted',
       storagePersisted,
       wakeLockSupported: typeof navigator !== 'undefined' && 'wakeLock' in navigator,
-      isNativeAndroid,
+      isNativeAndroid: false,
     });
 
-    // If system revoked notification or camera access, keep toggle state accurate
     setSettings((prev) => {
       let changed = false;
       const next = { ...prev };
@@ -294,82 +345,173 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setHapticFeedbackEnabledState(settings.hapticFeedbackEnabled);
   }, [settings.adaptiveNetworkEnabled, settings.hapticFeedbackEnabled]);
 
+  const requestNotificationAccess = useCallback(
+    async ({ openSettingsIfDenied = true }: PermissionRequestOptions = {}) => {
+      if (isNativeAndroidRuntime()) {
+        if (permissions.notifications === 'denied' && openSettingsIfDenied) {
+          await openNativeAppSettings();
+          await syncBrowserPermissions();
+          return { permission: 'denied' as BrowserPermissionState };
+        }
+
+        const nativeResult = await requestNativeNotificationPermission();
+        const granted = nativeResult === 'granted';
+        updateSettings((prev) => ({ ...prev, mediaNotificationsEnabled: granted }));
+
+        if (nativeResult === 'denied' && openSettingsIfDenied) {
+          await openNativeAppSettings();
+        }
+
+        await syncBrowserPermissions();
+        return { permission: nativeResult };
+      }
+
+      if (typeof Notification === 'undefined') {
+        updateSettings((prev) => ({ ...prev, mediaNotificationsEnabled: false }));
+        await syncBrowserPermissions();
+        return { permission: 'unsupported' as BrowserPermissionState };
+      }
+
+      let resultPermission: NotificationPermission = Notification.permission;
+      if (resultPermission === 'default') {
+        try {
+          resultPermission = await Notification.requestPermission();
+        } catch {
+          resultPermission = Notification.permission;
+        }
+      }
+
+      const mapped: BrowserPermissionState =
+        resultPermission === 'default' ? 'prompt' : (resultPermission as BrowserPermissionState);
+      const granted = resultPermission === 'granted';
+
+      updateSettings((prev) => ({ ...prev, mediaNotificationsEnabled: granted }));
+      await syncBrowserPermissions();
+      return { permission: mapped };
+    },
+    [permissions.notifications, syncBrowserPermissions, updateSettings]
+  );
+
+  const requestBackgroundAudioAccess = useCallback(
+    async ({ openSettingsIfDenied = false }: PermissionRequestOptions = {}) => {
+      if (isNativeAndroidRuntime()) {
+        const nativeResult = await requestNativeBackgroundAudioPermission();
+        updateSettings((prev) => ({ ...prev, backgroundPlaybackEnabled: true }));
+        if (nativeResult === 'denied' && openSettingsIfDenied) {
+          await openNativeAppSettings();
+        }
+        await syncBrowserPermissions();
+        return { permission: nativeResult };
+      }
+
+      updateSettings((prev) => ({ ...prev, backgroundPlaybackEnabled: true }));
+      return { permission: 'granted' as BrowserPermissionState };
+    },
+    [syncBrowserPermissions, updateSettings]
+  );
+
+  const requestStorageAccess = useCallback(
+    async ({ openSettingsIfDenied = true }: PermissionRequestOptions = {}) => {
+      if (isNativeAndroidRuntime()) {
+        if (permissions.storage === 'denied' && openSettingsIfDenied) {
+          await openNativeAppSettings();
+          await syncBrowserPermissions();
+          return { permission: 'denied' as BrowserPermissionState };
+        }
+
+        const nativeResult = await requestNativeStoragePermission();
+        const granted = nativeResult !== 'denied';
+        updateSettings((prev) => ({ ...prev, galleryStorageEnabled: granted }));
+
+        if (nativeResult === 'denied' && openSettingsIfDenied) {
+          await openNativeAppSettings();
+        }
+
+        await syncBrowserPermissions();
+        return { permission: nativeResult };
+      }
+
+      updateSettings((prev) => ({ ...prev, galleryStorageEnabled: true }));
+      if (typeof navigator !== 'undefined' && navigator.storage?.persist) {
+        try {
+          await navigator.storage.persist();
+        } catch {
+          // Optional persistence hint
+        }
+      }
+      await syncBrowserPermissions();
+      return { permission: 'granted' as BrowserPermissionState };
+    },
+    [permissions.storage, syncBrowserPermissions, updateSettings]
+  );
+
   const toggleMediaNotifications = useCallback(async () => {
-    const turningOn = !settings.mediaNotificationsEnabled;
+    const turningOn = !settings.mediaNotificationsEnabled || permissions.notifications !== 'granted';
+    if (settings.mediaNotificationsEnabled && permissions.notifications === 'granted') {
+      updateSettings((prev) => ({ ...prev, mediaNotificationsEnabled: false }));
+      return { permission: permissions.notifications };
+    }
     if (!turningOn) {
       updateSettings((prev) => ({ ...prev, mediaNotificationsEnabled: false }));
       return { permission: permissions.notifications };
     }
+    return requestNotificationAccess({ openSettingsIfDenied: true });
+  }, [
+    permissions.notifications,
+    requestNotificationAccess,
+    settings.mediaNotificationsEnabled,
+    updateSettings,
+  ]);
 
-    const isNativeAndroid = Boolean(window.Capacitor?.isNativePlatform?.());
-    const islandPlugin = window.Capacitor?.Plugins?.DynamicIsland;
-
-    if (isNativeAndroid && islandPlugin?.requestNotificationPermission) {
-      try {
-        const res = await islandPlugin.requestNotificationPermission();
-        const state: BrowserPermissionState =
-          res?.state === 'granted' ? 'granted' : 'denied';
-        updateSettings((prev) => ({ ...prev, mediaNotificationsEnabled: state === 'granted' }));
-        await syncBrowserPermissions();
-        return { permission: state };
-      } catch {
-        // Fallback to Web Notification API below
-      }
+  const toggleBackgroundPlayback = useCallback(async () => {
+    const turningOn = !settings.backgroundPlaybackEnabled;
+    if (!turningOn) {
+      updateSettings((prev) => ({
+        ...prev,
+        backgroundPlaybackEnabled: false,
+      }));
+      return;
     }
 
-    if (typeof Notification === 'undefined') {
-      updateSettings((prev) => ({ ...prev, mediaNotificationsEnabled: false }));
-      await syncBrowserPermissions();
-      return { permission: 'unsupported' as BrowserPermissionState };
-    }
-
-    let resultPermission: NotificationPermission = Notification.permission;
-    if (resultPermission === 'default') {
-      try {
-        resultPermission = await Notification.requestPermission();
-      } catch {
-        resultPermission = Notification.permission;
-      }
-    }
-
-    const mapped: BrowserPermissionState =
-      resultPermission === 'default' ? 'prompt' : (resultPermission as BrowserPermissionState);
-    const granted = resultPermission === 'granted';
-
-    updateSettings((prev) => ({ ...prev, mediaNotificationsEnabled: granted }));
-    await syncBrowserPermissions();
-    return { permission: mapped };
-  }, [permissions.notifications, settings.mediaNotificationsEnabled, syncBrowserPermissions, updateSettings]);
-
-  const toggleBackgroundPlayback = useCallback(() => {
-    updateSettings((prev) => ({
-      ...prev,
-      backgroundPlaybackEnabled: !prev.backgroundPlaybackEnabled,
-    }));
-  }, [updateSettings]);
+    await requestBackgroundAudioAccess({ openSettingsIfDenied: false });
+  }, [requestBackgroundAudioAccess, settings.backgroundPlaybackEnabled, updateSettings]);
 
   const toggleGalleryStorage = useCallback(async () => {
     const turningOn = !settings.galleryStorageEnabled;
-    updateSettings((prev) => ({
-      ...prev,
-      galleryStorageEnabled: turningOn,
-    }));
-
-    if (turningOn && typeof navigator !== 'undefined' && navigator.storage?.persist) {
-      try {
-        await navigator.storage.persist();
-      } catch {
-        // Optional persistence hint
-      }
+    if (!turningOn) {
+      updateSettings((prev) => ({
+        ...prev,
+        galleryStorageEnabled: false,
+      }));
+      return;
     }
-    await syncBrowserPermissions();
-  }, [settings.galleryStorageEnabled, syncBrowserPermissions, updateSettings]);
+
+    await requestStorageAccess({ openSettingsIfDenied: true });
+  }, [requestStorageAccess, settings.galleryStorageEnabled, updateSettings]);
 
   const toggleCameraScanner = useCallback(async () => {
-    const turningOn = !settings.cameraScannerEnabled;
-    if (!turningOn) {
+    if (settings.cameraScannerEnabled && permissions.camera === 'granted') {
       updateSettings((prev) => ({ ...prev, cameraScannerEnabled: false }));
       return { permission: permissions.camera };
+    }
+
+    if (isNativeAndroidRuntime()) {
+      if (permissions.camera === 'denied') {
+        await openNativeAppSettings();
+        await syncBrowserPermissions();
+        return { permission: 'denied' as BrowserPermissionState };
+      }
+
+      const nativeResult = await requestNativeCameraPermission();
+      const granted = nativeResult === 'granted';
+      updateSettings((prev) => ({ ...prev, cameraScannerEnabled: granted }));
+
+      if (nativeResult === 'denied') {
+        await openNativeAppSettings();
+      }
+
+      await syncBrowserPermissions();
+      return { permission: nativeResult };
     }
 
     if (
@@ -420,20 +562,13 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       dynamicIslandEnabled: turningOn,
     }));
 
-    const cap = window.Capacitor;
-    const islandPlugin = cap?.Plugins?.DynamicIsland;
-    if (turningOn && cap?.isNativePlatform?.() && islandPlugin) {
-      try {
-        const res = await islandPlugin.checkOverlayPermission?.();
-        if (res && !res.granted) {
-          await islandPlugin.requestOverlayPermission?.();
-        }
-      } catch {
-        // Ignore overlay check error
+    if (turningOn && isNativeAndroidRuntime()) {
+      if (permissions.overlay !== 'granted') {
+        await requestNativeOverlayPermission();
       }
       await syncBrowserPermissions();
     }
-  }, [settings.dynamicIslandEnabled, syncBrowserPermissions, updateSettings]);
+  }, [permissions.overlay, settings.dynamicIslandEnabled, syncBrowserPermissions, updateSettings]);
 
   const toggleTwinNotifications = useCallback(() => {
     updateSettings((prev) => ({
@@ -450,32 +585,15 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, [updateSettings]);
 
   const openSystemSettings = useCallback(async (): Promise<'opened' | 'web-fallback'> => {
-    const cap = window.Capacitor;
-    const islandPlugin = cap?.Plugins?.DynamicIsland;
-    if (cap?.isNativePlatform?.() && islandPlugin?.openAppSettings) {
-      try {
-        await islandPlugin.openAppSettings();
-        return 'opened';
-      } catch {
-        // Fall through
-      }
-    }
-    return 'web-fallback';
+    return openNativeAppSettings();
   }, []);
 
-  const openOverlayPermissionSettings = useCallback(async (): Promise<'opened' | 'web-fallback'> => {
-    const cap = window.Capacitor;
-    const islandPlugin = cap?.Plugins?.DynamicIsland;
-    if (cap?.isNativePlatform?.() && islandPlugin?.requestOverlayPermission) {
-      try {
-        await islandPlugin.requestOverlayPermission();
-        return 'opened';
-      } catch {
-        // Fall through
-      }
-    }
-    return 'web-fallback';
-  }, []);
+  const openOverlayPermissionSettings = useCallback(
+    async (): Promise<'opened' | 'web-fallback'> => {
+      return openNativeOverlaySettings();
+    },
+    []
+  );
 
   const clearAppCache = useCallback(async (): Promise<number> => {
     setIsClearingCache(true);
@@ -513,6 +631,9 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       isClearingCache,
       syncBrowserPermissions,
       refreshCacheEstimate,
+      requestNotificationAccess,
+      requestBackgroundAudioAccess,
+      requestStorageAccess,
       toggleMediaNotifications,
       toggleBackgroundPlayback,
       toggleGalleryStorage,
@@ -534,6 +655,9 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       openSystemSettings,
       permissions,
       refreshCacheEstimate,
+      requestBackgroundAudioAccess,
+      requestNotificationAccess,
+      requestStorageAccess,
       settings,
       syncBrowserPermissions,
       toggleAdaptiveNetwork,

@@ -36,6 +36,7 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
+import android.os.PowerManager;
 import android.provider.Settings;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.JSObject;
@@ -60,8 +61,12 @@ import java.lang.ref.WeakReference;
             alias = "camera"
         ),
         @Permission(
-            strings = { Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_EXTERNAL_STORAGE },
-            alias = "storage"
+            strings = { Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_AUDIO },
+            alias = "storage_media"
+        ),
+        @Permission(
+            strings = { Manifest.permission.READ_EXTERNAL_STORAGE },
+            alias = "storage_legacy"
         )
     }
 )
@@ -98,6 +103,9 @@ public class DynamicIslandPlugin extends Plugin {
         String artist = call.getString("artist", "Nocty Music");
         boolean isPlaying = Boolean.TRUE.equals(call.getBoolean("isPlaying", false));
         String artwork = call.getString("artwork", "");
+        String activeLyric = call.getString("activeLyric", "");
+        Double durationSec = call.getDouble("duration", 0.0);
+        Double positionSec = call.getDouble("position", 0.0);
         boolean showOverlay = Boolean.TRUE.equals(call.getBoolean("showOverlay", true));
 
         if (showOverlay && isPlaying && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(context)) {
@@ -110,6 +118,9 @@ public class DynamicIslandPlugin extends Plugin {
         serviceIntent.putExtra(DynamicIslandOverlayService.EXTRA_ARTIST, artist);
         serviceIntent.putExtra(DynamicIslandOverlayService.EXTRA_IS_PLAYING, isPlaying);
         serviceIntent.putExtra(DynamicIslandOverlayService.EXTRA_ARTWORK, artwork);
+        serviceIntent.putExtra(DynamicIslandOverlayService.EXTRA_ACTIVE_LYRIC, activeLyric != null ? activeLyric : "");
+        serviceIntent.putExtra(DynamicIslandOverlayService.EXTRA_DURATION_MS, Math.max(0L, Math.round((durationSec != null ? durationSec : 0.0) * 1000.0)));
+        serviceIntent.putExtra(DynamicIslandOverlayService.EXTRA_POSITION_MS, Math.max(0L, Math.round((positionSec != null ? positionSec : 0.0) * 1000.0)));
         serviceIntent.putExtra(DynamicIslandOverlayService.EXTRA_SHOW_OVERLAY, showOverlay);
 
         try {
@@ -157,7 +168,43 @@ public class DynamicIslandPlugin extends Plugin {
         if (context != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(context)) {
             openOverlaySettings(context);
         }
-        call.resolve();
+        boolean granted = context != null && (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context));
+        JSObject ret = new JSObject();
+        ret.put("granted", granted);
+        ret.put("state", granted ? "granted" : "prompt");
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void requestBatteryOptimizationExemption(PluginCall call) {
+        Context context = getContext();
+        if (context == null) {
+            call.reject("Context unavailable");
+            return;
+        }
+        boolean ignoring = isIgnoringBatteryOptimizations(context);
+        if (!ignoring && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            try {
+                Intent intent = new Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:" + context.getPackageName())
+                );
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                context.startActivity(intent);
+            } catch (Exception ignored) {
+                try {
+                    Intent fallback = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+                    fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    context.startActivity(fallback);
+                } catch (Exception ignored2) {
+                    // OEM ROM blocked battery settings intent
+                }
+            }
+        }
+        JSObject ret = new JSObject();
+        ret.put("granted", ignoring);
+        ret.put("state", ignoring ? "granted" : "prompt");
+        call.resolve(ret);
     }
 
     @PluginMethod
@@ -190,10 +237,33 @@ public class DynamicIslandPlugin extends Plugin {
             cameraState = "denied";
         }
 
+        String storageState = "prompt";
+        if (Build.VERSION.SDK_INT >= 33) {
+            boolean hasImg = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED;
+            boolean hasAud = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED;
+            PermissionState storagePerm = getPermissionState("storage_media");
+            if (hasImg && hasAud) {
+                storageState = "granted";
+            } else if (storagePerm == PermissionState.DENIED) {
+                storageState = "denied";
+            }
+        } else {
+            boolean hasExt = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
+            PermissionState storagePerm = getPermissionState("storage_legacy");
+            if (hasExt) {
+                storageState = "granted";
+            } else if (storagePerm == PermissionState.DENIED) {
+                storageState = "denied";
+            }
+        }
+
+        boolean batteryIgnored = isIgnoringBatteryOptimizations(context);
         boolean overlayGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context);
 
         JSObject ret = new JSObject();
         ret.put("notifications", notifState);
+        ret.put("batteryOptimization", batteryIgnored ? "granted" : "prompt");
+        ret.put("storage", storageState);
         ret.put("camera", cameraState);
         ret.put("overlay", overlayGranted ? "granted" : "prompt");
         call.resolve(ret);
@@ -225,6 +295,71 @@ public class DynamicIslandPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void requestStoragePermission(PluginCall call) {
+        Context context = getContext();
+        if (context == null) {
+            call.reject("Context unavailable");
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            boolean hasImg = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED;
+            boolean hasAud = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED;
+            if (hasImg && hasAud) {
+                JSObject ret = new JSObject();
+                ret.put("state", "granted");
+                call.resolve(ret);
+                return;
+            }
+            requestPermissionForAlias("storage_media", call, "storageMediaPermsCallback");
+        } else {
+            boolean hasExt = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
+            if (hasExt) {
+                JSObject ret = new JSObject();
+                ret.put("state", "granted");
+                call.resolve(ret);
+                return;
+            }
+            requestPermissionForAlias("storage_legacy", call, "storageLegacyPermsCallback");
+        }
+    }
+
+    @PermissionCallback
+    private void storageMediaPermsCallback(PluginCall call) {
+        PermissionState state = getPermissionState("storage_media");
+        JSObject ret = new JSObject();
+        ret.put("state", state == PermissionState.GRANTED ? "granted" : "denied");
+        call.resolve(ret);
+    }
+
+    @PermissionCallback
+    private void storageLegacyPermsCallback(PluginCall call) {
+        PermissionState state = getPermissionState("storage_legacy");
+        JSObject ret = new JSObject();
+        ret.put("state", state == PermissionState.GRANTED ? "granted" : "denied");
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void requestCameraPermission(PluginCall call) {
+        Context context = getContext();
+        if (context != null && ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            JSObject ret = new JSObject();
+            ret.put("state", "granted");
+            call.resolve(ret);
+            return;
+        }
+        requestPermissionForAlias("camera", call, "cameraPermsCallback");
+    }
+
+    @PermissionCallback
+    private void cameraPermsCallback(PluginCall call) {
+        PermissionState state = getPermissionState("camera");
+        JSObject ret = new JSObject();
+        ret.put("state", state == PermissionState.GRANTED ? "granted" : "denied");
+        call.resolve(ret);
+    }
+
+    @PluginMethod
     public void openAppSettings(PluginCall call) {
         Context context = getContext();
         if (context != null) {
@@ -240,6 +375,14 @@ public class DynamicIslandPlugin extends Plugin {
             }
         }
         call.resolve();
+    }
+
+    private boolean isIgnoringBatteryOptimizations(Context context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            return true;
+        }
+        PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
+        return pm != null && pm.isIgnoringBatteryOptimizations(context.getPackageName());
     }
 
     private void promptOverlayPermissionOnce(Context context) {
@@ -325,6 +468,9 @@ public class DynamicIslandOverlayService extends Service {
     public static final String EXTRA_ARTIST = "artist";
     public static final String EXTRA_IS_PLAYING = "isPlaying";
     public static final String EXTRA_ARTWORK = "artwork";
+    public static final String EXTRA_ACTIVE_LYRIC = "activeLyric";
+    public static final String EXTRA_DURATION_MS = "durationMs";
+    public static final String EXTRA_POSITION_MS = "positionMs";
     public static final String EXTRA_SHOW_OVERLAY = "showOverlay";
 
     private static final String CHANNEL_ID = "nocty_media_playback";
@@ -343,6 +489,9 @@ public class DynamicIslandOverlayService extends Service {
 
     private String currentTitle = "Nocty";
     private String currentArtist = "Nocty Music";
+    private String currentActiveLyric = "";
+    private long currentDurationMs = 0L;
+    private long currentPositionMs = 0L;
     private boolean currentIsPlaying = false;
     private boolean currentShowOverlay = true;
     private String currentArtworkUrl = "";
@@ -387,12 +536,18 @@ public class DynamicIslandOverlayService extends Service {
 
         String newTitle = intent.getStringExtra(EXTRA_TITLE);
         String newArtist = intent.getStringExtra(EXTRA_ARTIST);
+        String newLyric = intent.getStringExtra(EXTRA_ACTIVE_LYRIC);
+        long newDurationMs = intent.getLongExtra(EXTRA_DURATION_MS, currentDurationMs);
+        long newPositionMs = intent.getLongExtra(EXTRA_POSITION_MS, currentPositionMs);
         boolean newIsPlaying = intent.getBooleanExtra(EXTRA_IS_PLAYING, currentIsPlaying);
         String newArtwork = intent.getStringExtra(EXTRA_ARTWORK);
         currentShowOverlay = intent.getBooleanExtra(EXTRA_SHOW_OVERLAY, true);
 
         if (newTitle != null && !newTitle.isEmpty()) currentTitle = newTitle;
         if (newArtist != null && !newArtist.isEmpty()) currentArtist = newArtist;
+        currentActiveLyric = newLyric != null ? newLyric : "";
+        currentDurationMs = Math.max(0L, newDurationMs);
+        currentPositionMs = Math.max(0L, newPositionMs);
         currentIsPlaying = newIsPlaying;
 
         updateMediaSessionState();
@@ -462,11 +617,12 @@ public class DynamicIslandOverlayService extends Service {
             | PlaybackState.ACTION_SKIP_TO_NEXT
             | PlaybackState.ACTION_SKIP_TO_PREVIOUS;
 
+        long pos = currentDurationMs > 0 ? currentPositionMs : PlaybackState.PLAYBACK_POSITION_UNKNOWN;
         PlaybackState state = new PlaybackState.Builder()
             .setActions(actions)
             .setState(
                 currentIsPlaying ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED,
-                PlaybackState.PLAYBACK_POSITION_UNKNOWN,
+                pos,
                 currentIsPlaying ? 1.0f : 0.0f
             )
             .build();
@@ -475,6 +631,9 @@ public class DynamicIslandOverlayService extends Service {
         MediaMetadata.Builder metaBuilder = new MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, currentTitle)
             .putString(MediaMetadata.METADATA_KEY_ARTIST, currentArtist);
+        if (currentDurationMs > 0) {
+            metaBuilder.putLong(MediaMetadata.METADATA_KEY_DURATION, currentDurationMs);
+        }
         if (currentArtworkBitmap != null) {
             metaBuilder.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, currentArtworkBitmap);
         }
@@ -587,7 +746,11 @@ public class DynamicIslandOverlayService extends Service {
             titleTextView.setSelected(true);
         }
         if (artistTextView != null) {
-            artistTextView.setText(currentArtist);
+            String subtitle = (currentActiveLyric != null && !currentActiveLyric.isEmpty())
+                ? currentActiveLyric
+                : currentArtist;
+            artistTextView.setText(subtitle);
+            artistTextView.setSelected(true);
         }
         if (playPauseButton != null) {
             playPauseButton.setImageDrawable(
@@ -667,7 +830,9 @@ public class DynamicIslandOverlayService extends Service {
         artistTextView.setTextColor(Color.argb(178, 255, 255, 255));
         artistTextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         artistTextView.setSingleLine(true);
-        artistTextView.setEllipsize(TextUtils.TruncateAt.END);
+        artistTextView.setEllipsize(TextUtils.TruncateAt.MARQUEE);
+        artistTextView.setMarqueeRepeatLimit(-1);
+        artistTextView.setSelected(true);
         textCol.addView(artistTextView);
 
         LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(dp(128), LinearLayout.LayoutParams.WRAP_CONTENT);

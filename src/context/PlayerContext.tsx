@@ -67,6 +67,13 @@ import {
   smartShuffleTracks,
 } from '../utils/audioUtils';
 import { generateSimulatedWeeklyHistory } from '../utils/weeklyAuraUtils';
+import {
+  DynamicIslandCapacitorPlugin,
+  ensureNoctyNativeBridgeRegistered,
+  hideNativePlaybackOverlay,
+  isNativeAndroidRuntime,
+  pushNativePlaybackState,
+} from '../utils/noctyNativeBridge';
 import { useNetworkMode } from './NetworkModeContext';
 import { useSettings } from './SettingsContext';
 
@@ -112,30 +119,6 @@ interface YTNamespace {
   };
 }
 
-interface DynamicIslandPluginBridge {
-  updateState?: (options: {
-    title: string;
-    artist: string;
-    isPlaying: boolean;
-    artwork: string;
-    showOverlay?: boolean;
-  }) => Promise<{ canDrawOverlays?: boolean }>;
-  hide?: () => Promise<void>;
-  checkOverlayPermission?: () => Promise<{ granted: boolean }>;
-  requestOverlayPermission?: () => Promise<void>;
-  checkSystemPermissions?: () => Promise<{
-    notifications?: 'granted' | 'prompt' | 'denied';
-    camera?: 'granted' | 'prompt' | 'denied';
-    overlay?: 'granted' | 'prompt' | 'denied';
-  }>;
-  requestNotificationPermission?: () => Promise<{ state?: 'granted' | 'denied' }>;
-  openAppSettings?: () => Promise<void>;
-  addListener?: (
-    eventName: 'islandAction',
-    listenerFunc: (data: { action: string }) => void
-  ) => Promise<{ remove: () => Promise<void> | void }> | { remove: () => void };
-}
-
 declare global {
   interface Window {
     YT?: YTNamespace;
@@ -143,7 +126,7 @@ declare global {
     Capacitor?: {
       isNativePlatform?: () => boolean;
       Plugins?: {
-        DynamicIsland?: DynamicIslandPluginBridge;
+        DynamicIsland?: DynamicIslandCapacitorPlugin;
       };
     };
   }
@@ -380,6 +363,8 @@ function interleaveTracks(lists: Track[][], maxItems = 24): Track[] {
 }
 
 export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  ensureNoctyNativeBridgeRegistered();
+
   const {
     mode: networkMode,
     isAppInBackground,
@@ -1092,7 +1077,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return () => {
       cancelled = true;
     };
-  }, [currentTrack?.id, currentTrack?.coverUrl]);
+  }, [currentTrack?.id, currentTrack?.title, currentTrack?.artist, currentTrack?.coverUrl]);
 
   useEffect(() => {
     if (!('mediaSession' in navigator)) return;
@@ -1220,35 +1205,129 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
   }, [settings.backgroundPlaybackEnabled, isPlaying]);
 
+  const activeLyricLine = useMemo(() => {
+    const lines = currentTrack?.lyrics;
+    if (!lines || lines.length === 0) return '';
+    const adjustedTime = currentTime + lyricOffset;
+    let active = '';
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].time <= adjustedTime + 0.15) {
+        active = lines[i].text;
+      } else {
+        break;
+      }
+    }
+    return active;
+  }, [currentTrack?.lyrics, currentTime, lyricOffset]);
+
+  const lastNativeSyncRef = useRef<{
+    trackId: string | null;
+    title: string;
+    artist: string;
+    coverUrl: string;
+    duration: number;
+    position: number;
+    isPlaying: boolean;
+    activeLyric: string;
+    showOverlay: boolean;
+  }>({
+    trackId: null,
+    title: '',
+    artist: '',
+    coverUrl: '',
+    duration: 0,
+    position: -1,
+    isPlaying: false,
+    activeLyric: '',
+    showOverlay: false,
+  });
+
   useEffect(() => {
-    const cap = window.Capacitor;
-    const islandPlugin = cap?.Plugins?.DynamicIsland;
-    if (!cap?.isNativePlatform?.() || !islandPlugin) return;
+    if (!isNativeAndroidRuntime()) return;
+    ensureNoctyNativeBridgeRegistered();
 
     const shouldShowService =
       Boolean(currentTrack) &&
       (settings.dynamicIslandEnabled || settings.mediaNotificationsEnabled);
 
     if (!shouldShowService || !currentTrack) {
-      islandPlugin.hide?.().catch(() => {});
+      if (lastNativeSyncRef.current.trackId !== null) {
+        lastNativeSyncRef.current = {
+          trackId: null,
+          title: '',
+          artist: '',
+          coverUrl: '',
+          duration: 0,
+          position: -1,
+          isPlaying: false,
+          activeLyric: '',
+          showOverlay: false,
+        };
+        if (window.NoctyNative?.hidePlaybackOverlay) {
+          Promise.resolve(window.NoctyNative.hidePlaybackOverlay()).catch(() => {});
+        } else {
+          hideNativePlaybackOverlay().catch(() => {});
+        }
+      }
       return;
     }
 
-    islandPlugin
-      .updateState?.({
-        title: currentTrack.title,
-        artist: currentTrack.artist,
-        isPlaying,
-        artwork: currentTrack.coverUrl,
-        showOverlay: settings.dynamicIslandEnabled,
-      })
-      .catch(() => {});
+    const effectiveDuration =
+      Number.isFinite(duration) && duration > 0 ? duration : currentTrack.duration || 0;
+    const effectivePosition = Number.isFinite(currentTime) ? Math.max(0, currentTime) : 0;
+    const prev = lastNativeSyncRef.current;
+
+    const shouldPush =
+      prev.trackId !== currentTrack.id ||
+      prev.title !== currentTrack.title ||
+      prev.artist !== currentTrack.artist ||
+      prev.coverUrl !== currentTrack.coverUrl ||
+      Math.abs(prev.duration - effectiveDuration) >= 1 ||
+      prev.isPlaying !== isPlaying ||
+      prev.activeLyric !== activeLyricLine ||
+      prev.showOverlay !== settings.dynamicIslandEnabled ||
+      Math.abs(effectivePosition - prev.position) >= 5;
+
+    if (!shouldPush) return;
+
+    lastNativeSyncRef.current = {
+      trackId: currentTrack.id,
+      title: currentTrack.title,
+      artist: currentTrack.artist,
+      coverUrl: currentTrack.coverUrl,
+      duration: effectiveDuration,
+      position: effectivePosition,
+      isPlaying,
+      activeLyric: activeLyricLine,
+      showOverlay: settings.dynamicIslandEnabled,
+    };
+
+    const payload = {
+      title: currentTrack.title,
+      artist: currentTrack.artist,
+      artwork: currentTrack.coverUrl,
+      duration: effectiveDuration,
+      position: effectivePosition,
+      isPlaying,
+      activeLyric: activeLyricLine,
+      showOverlay: settings.dynamicIslandEnabled,
+    };
+
+    if (window.NoctyNative?.updatePlaybackState) {
+      Promise.resolve(window.NoctyNative.updatePlaybackState(payload)).catch(() => {});
+    } else {
+      pushNativePlaybackState(payload).catch(() => {});
+    }
   }, [
     currentTrack?.id,
     currentTrack?.title,
     currentTrack?.artist,
     currentTrack?.coverUrl,
+    currentTrack?.duration,
+    duration,
+    currentTime,
     isPlaying,
+    activeLyricLine,
     settings.dynamicIslandEnabled,
     settings.mediaNotificationsEnabled,
   ]);
