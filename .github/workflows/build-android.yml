@@ -37,6 +37,44 @@ jobs:
             npx @capacitor/assets generate --android --iconBackgroundColor '#08080A' --splashBackgroundColor '#08080A'
           fi
 
+      - name: Configure Persistent Keystore & Auto-Increment VersionCode
+        run: |
+          mkdir -p android/app/keystore
+          if [ -f "assets/nocty.keystore" ]; then
+            echo "Menggunakan nocty.keystore permanen dari repositori..."
+            cp assets/nocty.keystore android/app/keystore/nocty.keystore
+          else
+            echo "Membuat nocty.keystore baru (unduh dari artifact untuk disimpan ke assets/nocty.keystore)..."
+            keytool -genkeypair -v -keystore android/app/keystore/nocty.keystore -alias nocty -keyalg RSA -keysize 2048 -validity 10000 -storepass nocty2026 -keypass nocty2026 -dname "CN=Nocty, OU=Studio, O=BikinKarya, L=Kendal, S=JawaTengah, C=ID"
+          fi
+
+          RUN_NUM=${{ github.run_number }}
+          sed -i "s/versionCode [0-9]*/versionCode ${RUN_NUM}/g" android/app/build.gradle
+          sed -i 's/versionName "[^"]*"/versionName "1.2.${RUN_NUM}"/g' android/app/build.gradle
+
+          cat << 'EOF' >> android/app/build.gradle
+
+          android {
+              signingConfigs {
+                  noctySign {
+                      storeFile file("keystore/nocty.keystore")
+                      storePassword "nocty2026"
+                      keyAlias "nocty"
+                      keyPassword "nocty2026"
+                  }
+              }
+              buildTypes {
+                  debug {
+                      signingConfig signingConfigs.noctySign
+                  }
+                  release {
+                      signingConfig signingConfigs.noctySign
+                      minifyEnabled false
+                  }
+              }
+          }
+          EOF
+
       - name: Inject Native Permissions, Media Service, Floating Overlay & Bridge
         run: |
           MANIFEST="android/app/src/main/AndroidManifest.xml"
@@ -44,14 +82,9 @@ jobs:
           PACKAGE_PATH="android/app/src/main/java/${PACKAGE_NAME//.//}"
           mkdir -p "$PACKAGE_PATH"
 
-          # 1. Tambahkan seluruh izin native & service ke AndroidManifest.xml
           sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.WAKE_LOCK" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />\n    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.VIBRATE" />\n    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />\n    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />\n    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />\n    <uses-permission android:name="android.permission.BLUETOOTH" />\n    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />\n    <application|' "$MANIFEST"
 
           sed -i "s|</application>|    <service android:name=\"${PACKAGE_NAME}.NoctyMediaService\" android:enabled=\"true\" android:exported=\"false\" android:foregroundServiceType=\"mediaPlayback\" />\n        <service android:name=\"${PACKAGE_NAME}.NoctyOverlayService\" android:enabled=\"true\" android:exported=\"false\" />\n    </application>|" "$MANIFEST"
-
-          # 2. Naikkan versi APK ke 1.2.0 & tambahkan dependency media compat
-          sed -i 's/versionCode [0-9]*/versionCode 3/g' android/app/build.gradle
-          sed -i 's/versionName "[^"]*"/versionName "1.2.0"/g' android/app/build.gradle
 
           cat << 'EOF' >> android/app/build.gradle
 
@@ -68,7 +101,6 @@ jobs:
           }
           EOF
 
-          # 3. Buat NoctyMediaService.java (Background Audio + Notifikasi & Layar Kunci)
           cat << EOF > "$PACKAGE_PATH/NoctyMediaService.java"
           package ${PACKAGE_NAME};
 
@@ -109,21 +141,13 @@ jobs:
                   mediaSession = new MediaSessionCompat(this, "NoctyMediaSession");
                   mediaSession.setCallback(new MediaSessionCompat.Callback() {
                       @Override
-                      public void onPlay() {
-                          NoctyNativeBridge.dispatchJsEvent("nocty-native-play");
-                      }
+                      public void onPlay() { NoctyNativeBridge.dispatchJsEvent("nocty-native-play"); }
                       @Override
-                      public void onPause() {
-                          NoctyNativeBridge.dispatchJsEvent("nocty-native-pause");
-                      }
+                      public void onPause() { NoctyNativeBridge.dispatchJsEvent("nocty-native-pause"); }
                       @Override
-                      public void onSkipToNext() {
-                          NoctyNativeBridge.dispatchJsEvent("nocty-native-next");
-                      }
+                      public void onSkipToNext() { NoctyNativeBridge.dispatchJsEvent("nocty-native-next"); }
                       @Override
-                      public void onSkipToPrevious() {
-                          NoctyNativeBridge.dispatchJsEvent("nocty-native-prev");
-                      }
+                      public void onSkipToPrevious() { NoctyNativeBridge.dispatchJsEvent("nocty-native-prev"); }
                   });
                   mediaSession.setActive(true);
               }
@@ -219,13 +243,10 @@ jobs:
               }
 
               @Override
-              public IBinder onBind(Intent intent) {
-                  return null;
-              }
+              public IBinder onBind(Intent intent) { return null; }
           }
           EOF
 
-          # 4. Buat NoctyOverlayService.java (Dynamic Island Mengambang di Atas WA / Aplikasi Lain)
           cat << EOF > "$PACKAGE_PATH/NoctyOverlayService.java"
           package ${PACKAGE_NAME};
 
@@ -364,13 +385,10 @@ jobs:
               }
 
               @Override
-              public IBinder onBind(Intent intent) {
-                  return null;
-              }
+              public IBinder onBind(Intent intent) { return null; }
           }
           EOF
 
-          # 5. Buat NoctyNativeBridge.java (Dialog Izin Runtime, Pengaturan Sistem & Kontrol Service)
           cat << EOF > "$PACKAGE_PATH/NoctyNativeBridge.java"
           package ${PACKAGE_NAME};
 
@@ -518,7 +536,6 @@ jobs:
           }
           EOF
 
-          # 6. Perbarui MainActivity.java agar mendaftarkan Bridge, Media Playback tanpa jeda & meminta izin saat pertama kali buka
           cat << EOF > "$PACKAGE_PATH/MainActivity.java"
           package ${PACKAGE_NAME};
 
@@ -544,7 +561,6 @@ jobs:
               @Override
               public void onPause() {
                   super.onPause();
-                  // Paksa WebView tetap memutar audio meskipun aplikasi masuk ke latar belakang / layar terkunci
                   if (getBridge() != null && getBridge().getWebView() != null) {
                       getBridge().getWebView().onResume();
                       getBridge().getWebView().resumeTimers();
@@ -566,3 +582,9 @@ jobs:
         with:
           name: app-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Backup Keystore Artifact (Simpan ke assets/nocty.keystore)
+        uses: actions/upload-artifact@v4
+        with:
+          name: nocty-keystore-backup
+          path: android/app/keystore/nocty.keystore
