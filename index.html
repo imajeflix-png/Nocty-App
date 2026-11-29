@@ -29,7 +29,8 @@
     <script>
       (function () {
         try {
-          var savedMode = localStorage.getItem('nocty_theme_mode');
+          var savedMode =
+            localStorage.getItem('nocty_theme_mode') || localStorage.getItem('theme_mode');
           var prefersDark =
             window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
           var resolved =

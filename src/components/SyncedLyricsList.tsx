@@ -233,8 +233,8 @@ export const SyncedLyricsList: React.FC<SyncedLyricsListProps> = ({
                 ? isCurrent
                   ? 'blur-0 opacity-100 scale-[1.01]'
                   : distance === 1
-                    ? 'blur-[0.35px] opacity-60 hover:blur-0 hover:opacity-90'
-                    : 'blur-[1px] opacity-35 hover:blur-0 hover:opacity-85'
+                    ? 'nocty-lyric-blur blur-[0.35px] opacity-60 hover:blur-0 hover:opacity-90'
+                    : 'nocty-lyric-blur blur-[1px] opacity-35 hover:blur-0 hover:opacity-85'
                 : isCurrent
                   ? 'opacity-100'
                   : isPast

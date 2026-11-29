@@ -8,16 +8,12 @@ import {
   ChevronRight,
   Download,
   ExternalLink,
-  Film,
-  HeartHandshake,
-  Image as ImageIcon,
+  Gauge,
   Info,
-  ListMusic,
-  Monitor,
   Moon,
-  Palette,
+  RefreshCw,
+  ShieldCheck,
   Smartphone,
-  Sparkles,
   Sun,
   Trash2,
   Vibrate,
@@ -25,47 +21,11 @@ import {
   X,
 } from 'lucide-react';
 import { useNetworkMode } from '../context/NetworkModeContext';
+import { usePerformance } from '../context/PerformanceContext';
 import { usePlayer } from '../context/PlayerContext';
-import { BrowserPermissionState, useSettings } from '../context/SettingsContext';
+import { useSettings } from '../context/SettingsContext';
+import { APP_VERSION, APP_VERSION_TAG } from '../services/updateService';
 import { IosLiquidGlassSwitch } from './IosLiquidGlassSwitch';
-
-type SquircleTone = 'blue' | 'purple' | 'green' | 'orange' | 'rose' | 'teal' | 'slate';
-
-const SQUIRCLE_TONE_CLASSES: Record<SquircleTone, string> = {
-  blue: 'bg-white/[0.06] border-white/[0.10] text-white/85',
-  purple: 'bg-white/[0.06] border-white/[0.10] text-white/85',
-  green: 'bg-white/[0.06] border-white/[0.10] text-white/85',
-  orange: 'bg-white/[0.06] border-white/[0.10] text-white/85',
-  rose: 'bg-white/[0.06] border-white/[0.10] text-white/85',
-  teal: 'bg-white/[0.06] border-white/[0.10] text-white/85',
-  slate: 'bg-white/[0.06] border-white/[0.10] text-white/85',
-};
-
-const IosSquircleIcon: React.FC<{ tone: SquircleTone; children: React.ReactNode }> = ({
-  tone,
-  children,
-}) => (
-  <span
-    className={`w-8 h-8 rounded-[10px] border flex items-center justify-center shrink-0 backdrop-blur-md ${SQUIRCLE_TONE_CLASSES[tone]}`}
-  >
-    {children}
-  </span>
-);
-
-const PermissionGlassBadge: React.FC<{ state: BrowserPermissionState | 'active' }> = ({ state }) => {
-  const isGranted = state === 'granted' || state === 'active';
-  return (
-    <span
-      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium border backdrop-blur-md whitespace-nowrap ${
-        isGranted
-          ? 'bg-emerald-500/15 dark:bg-emerald-400/20 border-emerald-500/35 dark:border-emerald-300/40 text-emerald-700 dark:text-emerald-200'
-          : 'bg-amber-500/15 dark:bg-amber-400/20 border-amber-500/35 dark:border-amber-300/40 text-amber-700 dark:text-amber-200'
-      }`}
-    >
-      {isGranted ? 'Diizinkan' : 'Perlu Izin Sistem'}
-    </span>
-  );
-};
 
 export const SettingsView: React.FC = () => {
   const {
@@ -76,73 +36,68 @@ export const SettingsView: React.FC = () => {
     isClearingCache,
     syncBrowserPermissions,
     refreshCacheEstimate,
+    requestAllPermissions,
     toggleMediaNotifications,
     toggleBackgroundPlayback,
-    toggleGalleryStorage,
     toggleCameraScanner,
     toggleHapticFeedback,
     toggleAdaptiveNetwork,
     toggleDynamicIsland,
-    toggleTwinNotifications,
-    toggleSlipAutoVibe,
     openSystemSettings,
     openOverlayPermissionSettings,
     clearAppCache,
+    availableUpdate,
+    isCheckingUpdate,
+    checkForUpdates,
   } = useSettings();
 
   const { mode: networkMode, acceptNormalMode } = useNetworkMode();
+  const { effectiveModeLabel, effectiveEffects, toggleEffect } = usePerformance();
   const {
     setActiveView,
-    isAutoplayEnabled,
-    toggleAutoplay,
-    isAmbientVideoEnabled,
-    toggleAmbientVideo,
     isInstallable,
     promptInstallApp,
     themeMode,
     setThemeMode,
-    isDynamicThemeSync,
-    toggleDynamicThemeSync,
+    resolvedTheme,
+    ambientPalette,
+    currentTrack,
     pushToast,
   } = usePlayer();
 
   const [isAboutModalOpen, setIsAboutModalOpen] = useState(false);
+  const [isUpdateModalOpen, setIsUpdateModalOpen] = useState(false);
+  const [isRequestingAll, setIsRequestingAll] = useState(false);
 
-  // Sync browser permissions & cache footprint automatically every time Settings is opened
   useEffect(() => {
     syncBrowserPermissions();
     refreshCacheEstimate();
   }, [syncBrowserPermissions, refreshCacheEstimate]);
 
-  const handleOpenSystemSettings = async () => {
-    const result = await openSystemSettings();
-    if (result === 'web-fallback') {
-      pushToast(
-        'Ketuk ikon gembok/setelan di bilah alamat browser untuk mengizinkan akses.',
-        'info'
-      );
-    }
-  };
+  const isLightTheme = themeMode === 'light' || (themeMode === 'system' && resolvedTheme === 'light');
+  const { primary, secondary } = ambientPalette;
 
-  const handleOpenOverlaySettings = async () => {
-    const result = await openOverlayPermissionSettings();
-    if (result === 'web-fallback') {
-      pushToast('Izin Overlay mengambang tersedia di aplikasi Android Nocty.', 'info');
+  const handleRequestAllPermissions = async () => {
+    if (isRequestingAll) return;
+    setIsRequestingAll(true);
+    try {
+      await requestAllPermissions();
+      await syncBrowserPermissions();
+      pushToast('Izin sistem Nocty diperbarui', 'success');
+    } finally {
+      setIsRequestingAll(false);
     }
   };
 
   const handleToggleNotif = async () => {
     const res = await toggleMediaNotifications();
     if (res.permission === 'granted') {
-      pushToast('Notifikasi & Kontrol Layar Kunci diaktifkan', 'success');
+      pushToast('Notifikasi & Layar Kunci aktif', 'success');
     } else if (res.permission === 'denied') {
-      if (!permissions.isNativeAndroid) {
-        pushToast('Izin notifikasi ditolak — ketuk "Buka Pengaturan Sistem" di kartu ini.', 'info');
-      } else {
-        pushToast('Arahkan ke Pengaturan Aplikasi Android untuk mengaktifkan notifikasi.', 'info');
-      }
-    } else if (res.permission === 'unsupported' && !permissions.isNativeAndroid) {
-      pushToast('Notifikasi web tidak didukung di peramban ini.', 'info');
+      await openSystemSettings();
+      pushToast('Buka izin Notifikasi di pengaturan sistem', 'info');
+    } else {
+      pushToast('Kontrol media sistem siap digunakan', 'info');
     }
   };
 
@@ -150,34 +105,40 @@ export const SettingsView: React.FC = () => {
     const next = !settings.backgroundPlaybackEnabled;
     await toggleBackgroundPlayback();
     pushToast(
-      next
-        ? 'Pemutaran Latar Belakang & Audio Bebas Batas Baterai aktif'
-        : 'Pemutaran latar belakang dinonaktifkan',
+      next ? 'Audio Latar Belakang aktif' : 'Audio Latar Belakang dimatikan',
       next ? 'success' : 'info'
     );
   };
 
-  const handleToggleGallery = async () => {
-    const next = !settings.galleryStorageEnabled;
-    await toggleGalleryStorage();
-    if (next) {
-      pushToast('Izin Galeri & Penyimpanan diperbarui', 'success');
+  const handleToggleDynamicIsland = async () => {
+    const next = !settings.dynamicIslandEnabled;
+    await toggleDynamicIsland();
+    if (next && permissions.isNativeAndroid && permissions.overlay !== 'granted') {
+      await openOverlayPermissionSettings();
+      pushToast('Izinkan tampilan di atas aplikasi lain', 'info');
+      return;
     }
+    pushToast(
+      next ? 'Dynamic Island Mengambang aktif' : 'Dynamic Island Mengambang dimatikan',
+      next ? 'success' : 'info'
+    );
   };
 
   const handleToggleCamera = async () => {
     const res = await toggleCameraScanner();
     if (res.permission === 'granted') {
-      pushToast('Izin Kamera & Pemindai diaktifkan', 'success');
+      pushToast('Kamera Pemindai aktif', 'success');
     } else if (res.permission === 'denied') {
-      pushToast(
-        permissions.isNativeAndroid
-          ? 'Arahkan ke Pengaturan Aplikasi Android untuk mengizinkan kamera.'
-          : 'Izin kamera ditolak — ketuk "Buka Pengaturan Sistem" untuk mengaktifkan.',
-        'info'
-      );
-    } else if (res.permission === 'unsupported' && !permissions.isNativeAndroid) {
-      pushToast('Akses kamera tidak tersedia pada perangkat/peramban ini.', 'info');
+      await openSystemSettings();
+      pushToast('Buka izin Kamera di pengaturan sistem', 'info');
+    }
+  };
+
+  const handleToggleHaptic = () => {
+    const next = !settings.hapticFeedbackEnabled;
+    toggleHapticFeedback();
+    if (effectiveEffects.hapticFeedback !== next) {
+      toggleEffect('hapticFeedback');
     }
   };
 
@@ -188,9 +149,7 @@ export const SettingsView: React.FC = () => {
       acceptNormalMode();
     }
     pushToast(
-      next
-        ? 'Adaptive Smart Network Mode aktif'
-        : 'Adaptive Smart Network Mode dimatikan (Mode Normal)',
+      next ? 'Mode Hemat Kuota aktif' : 'Mode Hemat Kuota dimatikan',
       'info'
     );
   };
@@ -199,8 +158,8 @@ export const SettingsView: React.FC = () => {
     const clearedBytes = await clearAppCache();
     pushToast(
       clearedBytes > 0
-        ? `Cache dibersihkan (${formattedCacheSize} dibebaskan)`
-        : 'Cache sementara sudah bersih',
+        ? `Cache dibersihkan (${formattedCacheSize})`
+        : 'Cache sudah bersih',
       'success'
     );
   };
@@ -214,408 +173,133 @@ export const SettingsView: React.FC = () => {
       window.matchMedia?.('(display-mode: standalone)').matches ||
       (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
     if (isStandalone) {
-      pushToast('Nocty sudah terpasang di layar utama perangkatmu', 'success');
+      pushToast('Nocty sudah terpasang di layar utama', 'success');
     } else {
-      pushToast('Buka menu Bagikan (Safari) atau Menu ⋮ (Chrome) lalu pilih "Tambah ke Layar Utama"', 'info');
+      pushToast('Gunakan menu Browser lalu pilih Tambah ke Layar Utama', 'info');
     }
   };
 
-  const handleSelectTheme = (mode: 'dark' | 'light' | 'system') => {
-    setThemeMode(mode);
+  const handleCheckForUpdates = async () => {
+    if (isCheckingUpdate) return;
+    if (availableUpdate) {
+      setIsUpdateModalOpen(true);
+      return;
+    }
+    const result = await checkForUpdates();
+    if (result.hasUpdate && result.update) {
+      setIsUpdateModalOpen(true);
+    } else if (result.error) {
+      pushToast('Gagal memeriksa pembaruan. Periksa koneksi internet.', 'info');
+    } else {
+      pushToast(`Nocty sudah versi terbaru (${APP_VERSION_TAG})`, 'success');
+    }
   };
 
+  const grantedCount = [
+    permissions.notifications === 'granted',
+    settings.backgroundPlaybackEnabled &&
+      (!permissions.isNativeAndroid || permissions.batteryOptimization === 'granted'),
+    !permissions.isNativeAndroid || permissions.overlay === 'granted',
+    permissions.camera === 'granted',
+  ].filter(Boolean).length;
+
   return (
-    <div className="relative max-w-3xl mx-auto pb-44 lg:pb-12 space-y-7">
-      {/* iOS Settings Header */}
-      <div className="relative z-10 flex items-center justify-between gap-3 pt-1">
-        <div className="flex items-center gap-3 min-w-0">
-          <button
-            type="button"
-            onClick={() => setActiveView('home')}
-            aria-label="Kembali ke Beranda"
-            className="min-w-[40px] min-h-[40px] rounded-full bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] flex items-center justify-center text-white/85 hover:text-white transition-colors shrink-0"
-          >
-            <ChevronLeft className="w-5 h-5" strokeWidth={2} />
-          </button>
-          <div className="min-w-0">
-            <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
-              Pengaturan
-            </h1>
-            <p className="text-xs sm:text-sm text-white/55 truncate">
-              Izin sistem, pemutar cerdas, dan preferensi Nocty
-            </p>
-          </div>
-        </div>
+    <div className="relative max-w-2xl mx-auto pt-4 lg:pt-0 pb-48 lg:pb-12 space-y-5">
+      {/* Compact iOS Settings Header */}
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          onClick={() => setActiveView('home')}
+          aria-label="Kembali ke Beranda"
+          className="w-10 h-10 rounded-full bg-white/90 dark:bg-[#141417] border border-white/80 dark:border-white/[0.09] shadow-[0_8px_24px_rgba(15,23,42,0.06)] dark:shadow-none flex items-center justify-center text-[#007AFF] dark:text-white/85 hover:text-[#0066D6] dark:hover:text-white active:scale-[0.96] transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] shrink-0"
+        >
+          <ChevronLeft className="w-5 h-5" strokeWidth={2} />
+        </button>
+        <h1 className="font-display text-2xl font-bold tracking-tight text-white">
+          Pengaturan
+        </h1>
       </div>
 
-      {/* A. IZIN SISTEM & AKSESIBILITAS */}
-      <section className="relative z-10">
-        <h2 className="px-2 mb-2.5 text-xs font-semibold uppercase tracking-wider text-white/50">
-          Izin Sistem &amp; Aksesibilitas
-        </h2>
-        <div className="space-y-2.5">
-          {/* 1. Notifikasi & Kontrol Media */}
-          <div className="ios-liquid-glass rounded-2xl px-4 py-3.5 space-y-2.5">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                <IosSquircleIcon tone="blue">
-                  <Bell className="w-4 h-4" strokeWidth={2} />
-                </IosSquircleIcon>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="text-sm font-semibold text-white">
-                      Notifikasi &amp; Kontrol Layar Kunci
-                    </p>
-                    <PermissionGlassBadge state={permissions.notifications} />
-                  </div>
-                  <p className="text-xs text-white/55 mt-0.5 leading-relaxed">
-                    Tampilkan kontrol lagu, sampul album &amp; judul di panel notifikasi serta layar kunci HP.
-                  </p>
-                </div>
-              </div>
-              <IosLiquidGlassSwitch
-                checked={settings.mediaNotificationsEnabled && permissions.notifications === 'granted'}
-                onToggle={handleToggleNotif}
-                label="Notifikasi & Kontrol Layar Kunci"
-              />
+      {/* Kartu Header Status */}
+      <section
+        aria-label="Status Aplikasi Nocty"
+        className="ios-liquid-glass rounded-[22px] p-4 space-y-3.5"
+      >
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="on-artwork w-12 h-12 rounded-[15px] bg-[#08080A] border border-white/15 flex items-center justify-center shrink-0">
+              <AudioWaveform className="w-6 h-6 text-white" strokeWidth={2.1} />
             </div>
-
-            {permissions.notifications === 'denied' && (
-              <div className="pl-[46px] flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleOpenSystemSettings}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.10] hover:bg-white/[0.16] border border-white/[0.15] text-[11px] font-medium text-white transition-colors"
-                >
-                  <ExternalLink className="w-3 h-3" strokeWidth={2} />
-                  <span>Buka Pengaturan Sistem</span>
-                </button>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h2 className="font-display text-base font-bold text-white truncate">Nocty</h2>
+                <span className="font-mono-tabular px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#007AFF]/10 dark:bg-white/[0.08] border border-[#007AFF]/20 dark:border-white/[0.12] text-[#007AFF] dark:text-white/80">
+                  {APP_VERSION_TAG}
+                </span>
               </div>
-            )}
+              <p className="text-xs text-white/55 truncate mt-0.5">
+                True Liquid Glass Edition
+              </p>
+            </div>
           </div>
 
-          {/* 2. Pemutaran Latar Belakang & Layar Kunci */}
-          <div className="ios-liquid-glass rounded-2xl px-4 py-3.5 space-y-2.5">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                <IosSquircleIcon tone="purple">
-                  <Smartphone className="w-4 h-4" strokeWidth={2} />
-                </IosSquircleIcon>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="text-sm font-semibold text-white">
-                      Pemutaran Latar Belakang &amp; Layar Kunci
-                    </p>
-                    <PermissionGlassBadge
-                      state={
-                        permissions.isNativeAndroid
-                          ? permissions.batteryOptimization === 'granted'
-                            ? 'granted'
-                            : settings.backgroundPlaybackEnabled
-                              ? 'active'
-                              : 'prompt'
-                          : settings.backgroundPlaybackEnabled
-                            ? 'active'
-                            : 'prompt'
-                      }
-                    />
-                  </div>
-                  <p className="text-xs text-white/55 mt-0.5 leading-relaxed">
-                    {permissions.isNativeAndroid
-                      ? 'Jaga audio latar belakang tetap aktif saat layar mati & abaikan optimasi baterai Android.'
-                      : 'Jaga audio tetap berjalan saat layar mati via WakeLock & MediaSession API.'}
-                  </p>
-                </div>
-              </div>
-              <IosLiquidGlassSwitch
-                checked={settings.backgroundPlaybackEnabled}
-                onToggle={handleToggleBackground}
-                label="Pemutaran Latar Belakang & Layar Kunci"
-              />
-            </div>
+          <span className="inline-flex items-center gap-1 text-xs font-medium text-[#34C759] shrink-0">
+            <ShieldCheck className="w-4 h-4" strokeWidth={1.9} />
+            <span className="font-mono-tabular">{grantedCount}/4</span>
+          </span>
+        </div>
 
-            {permissions.isNativeAndroid &&
-              settings.backgroundPlaybackEnabled &&
-              permissions.batteryOptimization !== 'granted' && (
-                <div className="pl-[46px] flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleToggleBackground}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.10] hover:bg-white/[0.16] border border-white/[0.15] text-[11px] font-medium text-white transition-colors"
-                  >
-                    <ExternalLink className="w-3 h-3" strokeWidth={2} />
-                    <span>Abaikan Optimasi Baterai</span>
-                  </button>
-                </div>
-              )}
+        <div className="rounded-[18px] bg-[#F4F6FA] dark:bg-[#1A1A20] border border-slate-200/80 dark:border-white/[0.09] p-3.5 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-white truncate">
+              {permissions.isNativeAndroid ? 'Perizinan Sistem Android' : 'Izin Pemutar & Media'}
+            </p>
+            <p className="text-[11px] text-white/60 truncate mt-0.5">
+              {grantedCount === 4
+                ? 'Semua izin inti telah aktif'
+                : 'Aktifkan notifikasi, audio & overlay'}
+            </p>
           </div>
-
-          {/* 3. Izin Galeri & Penyimpanan */}
-          <div className="ios-liquid-glass rounded-2xl px-4 py-3.5 space-y-2.5">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                <IosSquircleIcon tone="green">
-                  <ImageIcon className="w-4 h-4" strokeWidth={2} />
-                </IosSquircleIcon>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="text-sm font-semibold text-white">
-                      Izin Galeri &amp; Penyimpanan
-                    </p>
-                    <PermissionGlassBadge
-                      state={
-                        permissions.isNativeAndroid
-                          ? permissions.storage === 'denied'
-                            ? 'denied'
-                            : settings.galleryStorageEnabled || permissions.storage === 'granted'
-                              ? 'granted'
-                              : 'prompt'
-                          : settings.galleryStorageEnabled || permissions.storagePersisted
-                            ? 'granted'
-                            : 'prompt'
-                      }
-                    />
-                  </div>
-                  <p className="text-xs text-white/55 mt-0.5 leading-relaxed">
-                    Akses musik lokal, simpan hasil cetak 9:16 (Slip Nocty &amp; Weekly Aura), dan pilih sampul kustom.
-                  </p>
-                </div>
-              </div>
-              <IosLiquidGlassSwitch
-                checked={
-                  permissions.isNativeAndroid
-                    ? settings.galleryStorageEnabled && permissions.storage !== 'denied'
-                    : settings.galleryStorageEnabled
-                }
-                onToggle={handleToggleGallery}
-                label="Izin Galeri & Penyimpanan"
-              />
-            </div>
-
-            {permissions.isNativeAndroid && permissions.storage === 'denied' && (
-              <div className="pl-[46px] flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleOpenSystemSettings}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.10] hover:bg-white/[0.16] border border-white/[0.15] text-[11px] font-medium text-white transition-colors"
-                >
-                  <ExternalLink className="w-3 h-3" strokeWidth={2} />
-                  <span>Buka Pengaturan Sistem</span>
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* 4. Izin Kamera & Pemindai */}
-          <div className="ios-liquid-glass rounded-2xl px-4 py-3.5 space-y-2.5">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                <IosSquircleIcon tone="orange">
-                  <Camera className="w-4 h-4" strokeWidth={2} />
-                </IosSquircleIcon>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="text-sm font-semibold text-white">
-                      Izin Kamera &amp; Pemindai
-                    </p>
-                    <PermissionGlassBadge state={permissions.camera} />
-                  </div>
-                  <p className="text-xs text-white/55 mt-0.5 leading-relaxed">
-                    Untuk memindai barcode batang Slip Nocty teman secara langsung.
-                  </p>
-                </div>
-              </div>
-              <IosLiquidGlassSwitch
-                checked={settings.cameraScannerEnabled && permissions.camera === 'granted'}
-                onToggle={handleToggleCamera}
-                label="Izin Kamera & Pemindai"
-              />
-            </div>
-
-            {permissions.camera === 'denied' && (
-              <div className="pl-[46px] flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleOpenSystemSettings}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.10] hover:bg-white/[0.16] border border-white/[0.15] text-[11px] font-medium text-white transition-colors"
-                >
-                  <ExternalLink className="w-3 h-3" strokeWidth={2} />
-                  <span>Buka Pengaturan Sistem</span>
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* 5. Haptic Feedback */}
-          <div className="ios-liquid-glass flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5">
-            <div className="flex items-center gap-3.5 min-w-0 flex-1">
-              <IosSquircleIcon tone="teal">
-                <Vibrate className="w-4 h-4" strokeWidth={2} />
-              </IosSquircleIcon>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-white">
-                  Haptic Feedback
-                </p>
-                <p className="text-xs text-white/55 mt-0.5 leading-relaxed">
-                  Aktifkan getaran mikro saat interaksi UI
-                </p>
-              </div>
-            </div>
-            <IosLiquidGlassSwitch
-              checked={settings.hapticFeedbackEnabled}
-              onToggle={toggleHapticFeedback}
-              disableAutoHaptic={true}
-              label="Haptic Feedback"
-            />
-          </div>
+          <button
+            type="button"
+            disabled={isRequestingAll}
+            onClick={handleRequestAllPermissions}
+            className="px-3.5 py-2 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-[#FFFFFF] dark:bg-white dark:text-[#0B0B0D] dark:hover:bg-white/90 text-xs font-semibold active:scale-[0.96] transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] disabled:opacity-55 whitespace-nowrap shrink-0 shadow-[0_4px_14px_rgba(0,122,255,0.22)] dark:shadow-none"
+          >
+            {isRequestingAll ? 'Meminta...' : 'Aktifkan Semua Izin'}
+          </button>
         </div>
       </section>
 
-      {/* B. PEMUTAR & JARINGAN PINTAR */}
-      <section className="relative z-10">
-        <h2 className="px-2 mb-2.5 text-xs font-semibold uppercase tracking-wider text-white/50">
-          Pemutar &amp; Jaringan Pintar
+      {/* Grup 1: Tampilan & Pemutar */}
+      <section className="space-y-1.5">
+        <h2 className="px-3 text-[11px] font-semibold uppercase tracking-wider text-white/45">
+          Tampilan &amp; Pemutar
         </h2>
-        <div className="space-y-2.5">
-          {/* Adaptive Smart Network Mode */}
-          <div className="ios-liquid-glass flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5">
-            <div className="flex items-center gap-3.5 min-w-0 flex-1">
-              <IosSquircleIcon tone="teal">
-                <Wifi className="w-4 h-4" strokeWidth={2} />
-              </IosSquircleIcon>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-white">
-                  Adaptive Smart Network Mode
-                </p>
-                <p className="text-xs text-white/55 mt-0.5 leading-relaxed">
-                  Deteksi sinyal lemah &amp; tawarkan Mode Ringan hemat kuota tanpa sembunyikan Dynamic Island.
-                </p>
-              </div>
-            </div>
-            <IosLiquidGlassSwitch
-              checked={settings.adaptiveNetworkEnabled}
-              onToggle={handleToggleAdaptive}
-              label="Adaptive Smart Network Mode"
-            />
-          </div>
-
-          {/* Auto-Play Lagu Berikutnya */}
-          <div className="ios-liquid-glass flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5">
-            <div className="flex items-center gap-3.5 min-w-0 flex-1">
-              <IosSquircleIcon tone="green">
-                <ListMusic className="w-4 h-4" strokeWidth={2} />
-              </IosSquircleIcon>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-white">
-                  Auto-Play Lagu Berikutnya
-                </p>
-                <p className="text-xs text-white/55 mt-0.5 leading-relaxed">
-                  Lanjut memutar rekomendasi atau antrean otomatis ketika lagu berakhir.
-                </p>
-              </div>
-            </div>
-            <IosLiquidGlassSwitch
-              checked={isAutoplayEnabled}
-              onToggle={toggleAutoplay}
-              label="Auto-Play Lagu Berikutnya"
-            />
-          </div>
-
-          {/* Mode Video / MV Background */}
-          <div className="ios-liquid-glass flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5">
-            <div className="flex items-center gap-3.5 min-w-0 flex-1">
-              <IosSquircleIcon tone="purple">
-                <Film className="w-4 h-4" strokeWidth={2} />
-              </IosSquircleIcon>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-white">
-                  Mode Video / MV Background
-                </p>
-                <p className="text-xs text-white/55 mt-0.5 leading-relaxed">
-                  Putar Official Music Video secara diam-diam di latar belakang pemutar (nonaktif saat hemat kuota).
-                </p>
-              </div>
-            </div>
-            <IosLiquidGlassSwitch
-              checked={isAmbientVideoEnabled}
-              onToggle={toggleAmbientVideo}
-              label="Mode Video / MV Background"
-            />
-          </div>
-
-          {/* Dynamic Island Pill & Overlay */}
-          <div className="ios-liquid-glass rounded-2xl px-4 py-3.5 space-y-2.5">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                <IosSquircleIcon tone="purple">
-                  <AudioLines className="w-4 h-4" strokeWidth={2} />
-                </IosSquircleIcon>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="text-sm font-semibold text-white">Dynamic Island Pill</p>
-                    {permissions.isNativeAndroid && (
-                      <PermissionGlassBadge state={permissions.overlay} />
-                    )}
-                  </div>
-                  <p className="text-xs text-white/55 mt-0.5 leading-relaxed">
-                    Tampilkan kapsul interaktif Dynamic Island di bagian atas layar &amp; overlay Android.
-                  </p>
-                </div>
-              </div>
-              <IosLiquidGlassSwitch
-                checked={settings.dynamicIslandEnabled}
-                onToggle={toggleDynamicIsland}
-                label="Dynamic Island Pill"
-              />
-            </div>
-
-            {permissions.isNativeAndroid && permissions.overlay !== 'granted' && settings.dynamicIslandEnabled && (
-              <div className="pl-[46px] flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleOpenOverlaySettings}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.10] hover:bg-white/[0.16] border border-white/[0.15] text-[11px] font-medium text-white transition-colors"
-                >
-                  <ExternalLink className="w-3 h-3" strokeWidth={2} />
-                  <span>Buka Pengaturan Overlay Sistem</span>
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* Tema Tampilan: Gelap Kaca / Terang Kaca / Otomatis */}
-          <div className="ios-liquid-glass rounded-2xl px-4 py-3.5 space-y-3">
-            <div className="flex items-center gap-3.5 min-w-0">
-              <IosSquircleIcon tone="blue">
-                {themeMode === 'system' ? (
-                  <Monitor className="w-4 h-4" strokeWidth={2} />
-                ) : themeMode === 'light' ? (
-                  <Sun className="w-4 h-4" strokeWidth={2} />
-                ) : (
-                  <Moon className="w-4 h-4" strokeWidth={2} />
-                )}
-              </IosSquircleIcon>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-white">Tema Tampilan</p>
-                <p className="text-xs text-white/55 mt-0.5 leading-relaxed">
-                  Pilih tampilan Gelap Kaca nocturnal atau Terang Kaca bertekstur untuk siang hari.
-                </p>
-              </div>
+        <div className="ios-liquid-glass rounded-[22px] divide-y divide-slate-200/60 dark:divide-white/[0.07] overflow-hidden">
+          {/* Tema Kaca (Gelap / Terang) */}
+          <div className="h-[52px] px-4 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              {isLightTheme ? (
+                <Sun className="w-[18px] h-[18px] text-[#FF6B57] dark:text-white/75 shrink-0" strokeWidth={1.85} />
+              ) : (
+                <Moon className="w-[18px] h-[18px] text-[#007AFF] dark:text-white/75 shrink-0" strokeWidth={1.85} />
+              )}
+              <span className="text-sm font-medium text-white truncate">Tema Kaca</span>
             </div>
 
             <div
               role="radiogroup"
-              aria-label="Pilihan tema tampilan"
-              className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-black/25 dark:bg-black/30 border border-white/[0.08]"
+              aria-label="Tema Kaca"
+              className="inline-flex items-center p-0.5 rounded-full bg-[#E9EDF5] dark:bg-black/30 border border-slate-200/70 dark:border-white/[0.09] shrink-0"
             >
               {(
                 [
-                  { id: 'dark', label: 'Gelap Kaca', icon: Moon },
-                  { id: 'light', label: 'Terang Kaca', icon: Sun },
-                  { id: 'system', label: 'Otomatis', icon: Monitor },
+                  { id: 'system', label: 'Sistem' },
+                  { id: 'dark', label: 'Gelap' },
+                  { id: 'light', label: 'Terang' },
                 ] as const
               ).map((opt) => {
-                const Icon = opt.icon;
                 const active = themeMode === opt.id;
                 return (
                   <button
@@ -623,149 +307,265 @@ export const SettingsView: React.FC = () => {
                     type="button"
                     role="radio"
                     aria-checked={active}
-                    onClick={() => handleSelectTheme(opt.id)}
-                    className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-semibold ios-spring-transform active:scale-[0.97] whitespace-nowrap ${
+                    onClick={() => setThemeMode(opt.id)}
+                    className={`px-2.5 py-1 rounded-full text-xs font-semibold active:scale-[0.96] transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] whitespace-nowrap ${
                       active
-                        ? 'bg-white text-[#0B0B0D] shadow-sm'
-                        : 'text-white/70 hover:text-white hover:bg-white/[0.06]'
+                        ? 'bg-[#007AFF] text-[#FFFFFF] dark:bg-white dark:text-[#0B0B0D] shadow-[0_2px_8px_rgba(0,122,255,0.22)] dark:shadow-sm'
+                        : 'text-white/65 hover:text-white'
                     }`}
                   >
-                    <Icon className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
-                    <span>{opt.label}</span>
+                    {opt.label}
                   </button>
                 );
               })}
             </div>
           </div>
 
-          {/* Sinkron Warna Album */}
-          <div className="ios-liquid-glass flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5">
-            <div className="flex items-center gap-3.5 min-w-0 flex-1">
-              <IosSquircleIcon tone="rose">
-                <Palette className="w-4 h-4" strokeWidth={2} />
-              </IosSquircleIcon>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-white">Sinkron Warna Album</p>
-                <p className="text-xs text-white/55 mt-0.5">
-                  Sesuaikan pendaran ambient &amp; aksen dengan sampul lagu aktif.
-                </p>
-              </div>
+          {/* Performa & Grafis */}
+          <button
+            type="button"
+            onClick={() => setActiveView('performance')}
+            className="w-full h-[52px] px-4 flex items-center justify-between gap-3 text-left hover:bg-slate-900/[0.03] dark:hover:bg-white/[0.04] active:scale-[0.98] transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <Gauge
+                className="w-[18px] h-[18px] text-[#FF9500] dark:text-[#FF9500] shrink-0"
+                strokeWidth={1.85}
+              />
+              <span className="text-sm font-medium text-white truncate">Performa &amp; Grafis</span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span className="text-xs font-medium text-white/60 whitespace-nowrap">
+                {effectiveModeLabel}
+              </span>
+              <ChevronRight className="w-4 h-4 text-white/40" strokeWidth={1.75} />
+            </div>
+          </button>
+
+          {/* Haptic Feedback */}
+          <div className="h-[52px] px-4 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <Vibrate
+                className={`w-[18px] h-[18px] shrink-0 ${
+                  settings.hapticFeedbackEnabled
+                    ? 'text-[#FF5A5F] dark:text-white/85'
+                    : 'text-slate-400 dark:text-white/55'
+                }`}
+                strokeWidth={1.85}
+              />
+              <span className="text-sm font-medium text-white truncate">Haptic Feedback</span>
             </div>
             <IosLiquidGlassSwitch
-              checked={isDynamicThemeSync}
-              onToggle={toggleDynamicThemeSync}
-              label="Sinkron Warna Album"
+              checked={settings.hapticFeedbackEnabled}
+              onToggle={handleToggleHaptic}
+              disableAutoHaptic={true}
+              label="Haptic Feedback"
+            />
+          </div>
+
+          {/* Mode Hemat Kuota */}
+          <div className="h-[52px] px-4 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <Wifi
+                className={`w-[18px] h-[18px] shrink-0 ${
+                  settings.adaptiveNetworkEnabled
+                    ? 'text-[#007AFF] dark:text-white/85'
+                    : 'text-slate-400 dark:text-white/55'
+                }`}
+                strokeWidth={1.85}
+              />
+              <span className="text-sm font-medium text-white truncate">Mode Hemat Kuota</span>
+            </div>
+            <IosLiquidGlassSwitch
+              checked={settings.adaptiveNetworkEnabled}
+              onToggle={handleToggleAdaptive}
+              label="Mode Hemat Kuota"
             />
           </div>
         </div>
       </section>
 
-      {/* C. SOSIAL & STUDIO */}
-      <section className="relative z-10">
-        <h2 className="px-2 mb-2.5 text-xs font-semibold uppercase tracking-wider text-white/50">
-          Sosial &amp; Studio
+      {/* Grup 2: Perizinan Android */}
+      <section className="space-y-1.5">
+        <h2 className="px-3 text-[11px] font-semibold uppercase tracking-wider text-white/45">
+          Perizinan Android
         </h2>
-        <div className="space-y-2.5">
-          {/* Notifikasi Nocty Twin & Tap Heart */}
-          <div className="ios-liquid-glass flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5">
-            <div className="flex items-center gap-3.5 min-w-0 flex-1">
-              <IosSquircleIcon tone="rose">
-                <HeartHandshake className="w-4 h-4" strokeWidth={2} />
-              </IosSquircleIcon>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-white">
-                  Notifikasi Nocty Twin &amp; Tap Heart
-                </p>
-                <p className="text-xs text-white/55 mt-0.5 leading-relaxed">
-                  Terima getaran &amp; notifikasi saat teman mengajak dengar bareng atau kirim detak jantung.
-                </p>
-              </div>
+        <div className="ios-liquid-glass rounded-[22px] divide-y divide-slate-200/60 dark:divide-white/[0.07] overflow-hidden">
+          {/* Notifikasi & Layar Kunci */}
+          <div className="h-[52px] px-4 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <Bell
+                className={`w-[18px] h-[18px] shrink-0 ${
+                  settings.mediaNotificationsEnabled && permissions.notifications === 'granted'
+                    ? 'text-[#FF3B30] dark:text-white/85'
+                    : 'text-slate-400 dark:text-white/55'
+                }`}
+                strokeWidth={1.85}
+              />
+              <span className="text-sm font-medium text-white truncate">
+                Notifikasi &amp; Layar Kunci
+              </span>
             </div>
             <IosLiquidGlassSwitch
-              checked={settings.twinNotificationsEnabled}
-              onToggle={toggleTwinNotifications}
-              label="Notifikasi Nocty Twin & Tap Heart"
+              checked={settings.mediaNotificationsEnabled && permissions.notifications === 'granted'}
+              onToggle={handleToggleNotif}
+              label="Notifikasi & Layar Kunci"
             />
           </div>
 
-          {/* Auto-Vibe Slip Nocty */}
-          <div className="ios-liquid-glass flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5">
-            <div className="flex items-center gap-3.5 min-w-0 flex-1">
-              <IosSquircleIcon tone="purple">
-                <Sparkles className="w-4 h-4" strokeWidth={2} />
-              </IosSquircleIcon>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-white">Auto-Vibe Slip Nocty</p>
-                <p className="text-xs text-white/55 mt-0.5 leading-relaxed">
-                  Otomatis pilihkan template Slip Nocty sesuai genre dan mood lagu yang diputar.
-                </p>
-              </div>
+          {/* Audio Latar Belakang */}
+          <div className="h-[52px] px-4 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <Smartphone
+                className={`w-[18px] h-[18px] shrink-0 ${
+                  settings.backgroundPlaybackEnabled
+                    ? 'text-[#007AFF] dark:text-white/85'
+                    : 'text-slate-400 dark:text-white/55'
+                }`}
+                strokeWidth={1.85}
+              />
+              <span className="text-sm font-medium text-white truncate">Audio Latar Belakang</span>
             </div>
             <IosLiquidGlassSwitch
-              checked={settings.slipAutoVibeEnabled}
-              onToggle={toggleSlipAutoVibe}
-              label="Auto-Vibe Slip Nocty"
+              checked={settings.backgroundPlaybackEnabled}
+              onToggle={handleToggleBackground}
+              label="Audio Latar Belakang"
+            />
+          </div>
+
+          {/* Dynamic Island Mengambang */}
+          <div className="h-[52px] px-4 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <AudioLines
+                className={`w-[18px] h-[18px] shrink-0 ${
+                  settings.dynamicIslandEnabled
+                    ? 'text-[#007AFF] dark:text-white/85'
+                    : 'text-slate-400 dark:text-white/55'
+                }`}
+                strokeWidth={1.85}
+              />
+              <span className="text-sm font-medium text-white truncate">
+                Dynamic Island Mengambang
+              </span>
+            </div>
+            <IosLiquidGlassSwitch
+              checked={settings.dynamicIslandEnabled}
+              onToggle={handleToggleDynamicIsland}
+              label="Dynamic Island Mengambang"
+            />
+          </div>
+
+          {/* Kamera Pemindai */}
+          <div className="h-[52px] px-4 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <Camera
+                className={`w-[18px] h-[18px] shrink-0 ${
+                  settings.cameraScannerEnabled && permissions.camera === 'granted'
+                    ? 'text-[#FF5A5F] dark:text-white/85'
+                    : 'text-slate-400 dark:text-white/55'
+                }`}
+                strokeWidth={1.85}
+              />
+              <span className="text-sm font-medium text-white truncate">Kamera Pemindai</span>
+            </div>
+            <IosLiquidGlassSwitch
+              checked={settings.cameraScannerEnabled && permissions.camera === 'granted'}
+              onToggle={handleToggleCamera}
+              label="Kamera Pemindai"
             />
           </div>
         </div>
       </section>
 
-      {/* D. PENYIMPANAN & INFO APLIKASI */}
-      <section className="relative z-10">
-        <h2 className="px-2 mb-2.5 text-xs font-semibold uppercase tracking-wider text-white/50">
-          Penyimpanan &amp; Info Aplikasi
+      {/* Grup 3: Data & Info */}
+      <section className="space-y-1.5">
+        <h2 className="px-3 text-[11px] font-semibold uppercase tracking-wider text-white/45">
+          Data &amp; Info
         </h2>
-        <div className="space-y-2.5">
-          {/* Bersihkan Cache Audio & Gambar */}
+        <div className="ios-liquid-glass rounded-[22px] divide-y divide-slate-200/60 dark:divide-white/[0.07] overflow-hidden">
+          {/* Bersihkan Cache */}
           <button
             type="button"
             disabled={isClearingCache}
             onClick={handleClearCache}
-            className="ios-liquid-glass w-full flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5 text-left disabled:opacity-50 transition-transform active:scale-[0.99]"
+            className="w-full h-[52px] px-4 flex items-center justify-between gap-3 text-left disabled:opacity-50 hover:bg-slate-900/[0.03] dark:hover:bg-white/[0.04] active:scale-[0.98] transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
           >
-            <div className="flex items-center gap-3.5 min-w-0 flex-1">
-              <IosSquircleIcon tone="orange">
-                <Trash2 className="w-4 h-4" strokeWidth={2} />
-              </IosSquircleIcon>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-white">
-                  Bersihkan Cache Audio &amp; Gambar
-                </p>
-                <p className="text-xs text-white/55 mt-0.5">
-                  Hapus cache pencarian, lirik &amp; stream sementara (playlist &amp; MP3 aman).
-                </p>
-              </div>
+            <div className="flex items-center gap-3 min-w-0">
+              <Trash2
+                className={`w-[18px] h-[18px] shrink-0 ${
+                  cacheSizeBytes > 0
+                    ? 'text-[#FF5A5F] dark:text-white/75'
+                    : 'text-slate-400 dark:text-white/55'
+                }`}
+                strokeWidth={1.85}
+              />
+              <span className="text-sm font-medium text-white truncate">Bersihkan Cache</span>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <span className="font-mono-tabular px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-white/10 border border-white/[0.14] text-white/85">
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span className="font-mono-tabular text-xs text-white/55">
                 {cacheSizeBytes > 0 ? formattedCacheSize : '0 KB'}
               </span>
-              <ChevronRight className="w-4 h-4 text-white/45" />
+              <ChevronRight className="w-4 h-4 text-white/40" strokeWidth={1.75} />
             </div>
           </button>
 
-          {/* Instal ke Layar Utama (PWA) */}
+          {/* Instal ke Layar Utama */}
           <button
             type="button"
             onClick={handleInstallPwa}
-            className="ios-liquid-glass w-full flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5 text-left transition-transform active:scale-[0.99]"
+            className="w-full h-[52px] px-4 flex items-center justify-between gap-3 text-left hover:bg-slate-900/[0.03] dark:hover:bg-white/[0.04] active:scale-[0.98] transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
           >
-            <div className="flex items-center gap-3.5 min-w-0 flex-1">
-              <IosSquircleIcon tone="blue">
-                <Download className="w-4 h-4" strokeWidth={2} />
-              </IosSquircleIcon>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-white">
-                  Instal ke Layar Utama (PWA)
-                </p>
-                <p className="text-xs text-white/55 mt-0.5">
-                  Pintasan instalasi cepat dari Safari atau Chrome HP.
-                </p>
-              </div>
+            <div className="flex items-center gap-3 min-w-0">
+              <Download className="w-[18px] h-[18px] text-[#007AFF] dark:text-white/75 shrink-0" strokeWidth={1.85} />
+              <span className="text-sm font-medium text-white truncate">
+                Instal ke Layar Utama
+              </span>
             </div>
-            <div className="flex items-center gap-1.5 text-xs font-medium text-white/70 shrink-0">
-              <span>{isInstallable ? 'Pasang' : 'Panduan'}</span>
-              <ChevronRight className="w-4 h-4 text-white/45" />
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span className="text-xs text-white/55">
+                {isInstallable ? 'Pasang' : 'Siap'}
+              </span>
+              <ChevronRight className="w-4 h-4 text-white/40" strokeWidth={1.75} />
+            </div>
+          </button>
+
+          {/* Cek Pembaruan */}
+          <button
+            type="button"
+            disabled={isCheckingUpdate}
+            onClick={handleCheckForUpdates}
+            className="w-full h-[52px] px-4 flex items-center justify-between gap-3 text-left disabled:opacity-75 hover:bg-slate-900/[0.03] dark:hover:bg-white/[0.04] active:scale-[0.98] transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <RefreshCw
+                className={`w-[18px] h-[18px] text-[#007AFF] dark:text-white/75 shrink-0 ${
+                  isCheckingUpdate ? 'animate-spin' : ''
+                }`}
+                strokeWidth={1.85}
+              />
+              <span className="text-sm font-medium text-white truncate">Cek Pembaruan</span>
+              {availableUpdate && !isCheckingUpdate && (
+                <span
+                  aria-label="Pembaruan tersedia"
+                  className="w-2 h-2 rounded-full bg-[#34C759] shrink-0"
+                />
+              )}
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {isCheckingUpdate ? (
+                <span className="text-xs text-white/60">Memeriksa...</span>
+              ) : availableUpdate ? (
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#34C759]/18 border border-[#34C759]/40 text-[#34C759] whitespace-nowrap">
+                  Update v{availableUpdate.version} Tersedia
+                </span>
+              ) : (
+                <>
+                  <span className="font-mono-tabular text-xs font-medium text-white/60">
+                    {APP_VERSION_TAG}
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-white/40" strokeWidth={1.75} />
+                </>
+              )}
             </div>
           </button>
 
@@ -773,99 +573,181 @@ export const SettingsView: React.FC = () => {
           <button
             type="button"
             onClick={() => setIsAboutModalOpen(true)}
-            className="ios-liquid-glass w-full flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5 text-left transition-transform active:scale-[0.99]"
+            className="w-full h-[52px] px-4 flex items-center justify-between gap-3 text-left hover:bg-slate-900/[0.03] dark:hover:bg-white/[0.04] active:scale-[0.98] transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
           >
-            <div className="flex items-center gap-3.5 min-w-0 flex-1">
-              <IosSquircleIcon tone="slate">
-                <Info className="w-4 h-4" strokeWidth={2} />
-              </IosSquircleIcon>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-white">Tentang Nocty</p>
-                <p className="text-xs text-white/55 mt-0.5">
-                  Informasi versi &amp; pengembang aplikasi
-                </p>
-              </div>
+            <div className="flex items-center gap-3 min-w-0">
+              <Info className="w-[18px] h-[18px] text-[#007AFF] dark:text-white/75 shrink-0" strokeWidth={1.85} />
+              <span className="text-sm font-medium text-white truncate">Tentang Nocty</span>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <span className="font-mono-tabular text-xs font-semibold text-white/75">
-                v1.1.0
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span className="font-mono-tabular text-xs font-medium text-white/60">
+                {APP_VERSION_TAG}
               </span>
-              <ChevronRight className="w-4 h-4 text-white/45" />
+              <ChevronRight className="w-4 h-4 text-white/40" strokeWidth={1.75} />
             </div>
           </button>
         </div>
       </section>
 
-      {/* Modal Tentang Nocty v1.1.0 */}
+      {/* Modal Pembaruan Nocty (Tahoe 26 Liquid Glass + Cover Color Bleed) */}
+      {isUpdateModalOpen && availableUpdate && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Pembaruan Nocty ${availableUpdate.tagName}`}
+          onClick={() => setIsUpdateModalOpen(false)}
+          className="fixed inset-0 z-[82] flex items-center justify-center p-4 bg-black/30 dark:bg-black/45"
+        >
+          <div className="relative w-full max-w-md" onClick={(e) => e.stopPropagation()}>
+            {currentTrack && (
+              <div
+                aria-hidden="true"
+                className="ambient-aura-layer pointer-events-none absolute -inset-3 rounded-[34px] opacity-25 blur-2xl"
+                style={{
+                  background: `radial-gradient(circle at 25% 25%, rgba(${primary.r}, ${primary.g}, ${primary.b}, 0.95), rgba(${secondary.r}, ${secondary.g}, ${secondary.b}, 0.8), transparent 74%)`,
+                }}
+              />
+            )}
+            <div className="tahoe-modal-glass ios-drawer-enter relative w-full rounded-[26px] border border-white/80 dark:border-white/30 p-5 sm:p-6 space-y-4">
+              <button
+                type="button"
+                onClick={() => setIsUpdateModalOpen(false)}
+                aria-label="Tutup modal pembaruan"
+                className="absolute top-4 right-4 w-8 h-8 rounded-full bg-black/[0.06] dark:bg-white/10 hover:bg-black/[0.12] dark:hover:bg-white/16 flex items-center justify-center text-white/75 hover:text-white active:scale-[0.96] transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+              >
+                <X className="w-4 h-4" strokeWidth={2} />
+              </button>
+
+              <div className="flex items-center gap-3.5 pr-8">
+                <div className="on-artwork w-12 h-12 rounded-[15px] bg-[#08080A] border border-white/15 flex items-center justify-center shrink-0">
+                  <AudioWaveform className="w-6 h-6 text-white" strokeWidth={2.1} />
+                </div>
+                <div className="min-w-0">
+                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#34C759]/18 border border-[#34C759]/40 text-[#34C759]">
+                    Update v{availableUpdate.version} Tersedia
+                  </span>
+                  <h3 className="font-display text-lg font-bold text-white truncate mt-1">
+                    {availableUpdate.title}
+                  </h3>
+                  <p className="text-[11px] text-white/55">
+                    Versi terpasang saat ini: {APP_VERSION_TAG}
+                  </p>
+                </div>
+              </div>
+
+              <div className="rounded-2xl bg-[#F4F6FA]/90 dark:bg-white/[0.06] border border-slate-200/70 dark:border-white/[0.12] p-3.5 space-y-1.5">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-white/55">
+                  Catatan Pembaruan
+                </p>
+                <div className="nocty-scroll-container max-h-48 overflow-y-auto text-xs text-white/85 leading-relaxed whitespace-pre-wrap">
+                  {availableUpdate.changelog ||
+                    'Pembaruan performa, peningkatan stabilitas pemutar audio, dan perbaikan antarmuka terbaru.'}
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-2 pt-1">
+                <a
+                  href={availableUpdate.apkUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setIsUpdateModalOpen(false)}
+                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-[#FFFFFF] dark:bg-white dark:text-[#0B0B0D] dark:hover:bg-white/90 text-xs font-semibold active:scale-[0.96] transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] shadow-[0_6px_18px_rgba(0,122,255,0.24)] dark:shadow-sm"
+                >
+                  <Download className="w-3.5 h-3.5" strokeWidth={2} />
+                  <span>Unduh &amp; Pasang Update</span>
+                </a>
+
+                <button
+                  type="button"
+                  onClick={() => setIsUpdateModalOpen(false)}
+                  className="w-full py-2 rounded-full text-xs font-medium text-white/65 hover:text-white hover:bg-black/[0.06] dark:hover:bg-white/[0.06] active:scale-[0.96] transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+                >
+                  Nanti Saja
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Tentang Nocty (Tahoe 26 Liquid Glass + Cover Color Bleed) */}
       {isAboutModalOpen && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Tentang Nocty v1.1.0"
+          aria-label={`Tentang Nocty ${APP_VERSION_TAG}`}
           onClick={() => setIsAboutModalOpen(false)}
-          className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/75 backdrop-blur-md"
+          className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/30 dark:bg-black/45"
         >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="ios-liquid-glass-dark ios-drawer-enter relative w-full max-w-md rounded-[28px] p-5 sm:p-6 space-y-5 shadow-2xl"
-          >
-            <button
-              type="button"
-              onClick={() => setIsAboutModalOpen(false)}
-              aria-label="Tutup informasi Tentang Nocty"
-              className="absolute top-4 right-4 w-8 h-8 rounded-full bg-white/10 hover:bg-white/16 flex items-center justify-center text-white/75 hover:text-white transition-colors"
-            >
-              <X className="w-4 h-4" strokeWidth={2} />
-            </button>
-
-            <div className="flex flex-col items-center text-center pt-1">
-              <div className="w-16 h-16 rounded-[20px] bg-[#08080A] border border-white/15 flex items-center justify-center shadow-[0_14px_34px_rgba(0,0,0,0.65)] mb-3.5">
-                <AudioWaveform className="w-8 h-8 text-white" strokeWidth={2.2} />
-              </div>
-
-              <h3 className="font-display text-xl font-bold text-white tracking-tight">
-                Nocty Audio Studio
-              </h3>
-
-              <span className="mt-2 inline-flex items-center px-3 py-1 rounded-full text-[11px] font-semibold bg-white/[0.10] border border-white/[0.20] text-white/90">
-                v1.1.0 • Liquid Glass Edition
-              </span>
-            </div>
-
-            <p className="text-xs sm:text-[13px] text-white/70 text-center leading-relaxed">
-              Platform musik editorial lintas web &amp; Android yang dirancang untuk mendengarkan
-              rilisan resmi dengan lirik sinkron, nuansa album dinamis, dan pengalaman audio
-              nocturnal beresolusi tinggi.
-            </p>
-
-            <div className="rounded-2xl bg-white/[0.05] border border-white/[0.10] p-3.5 space-y-2">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-white/50">
-                Pembaruan Versi 1.1.0
-              </p>
-              <p className="text-xs text-white/80 leading-relaxed">
-                Apple iOS 26 Liquid Glass, Slip Nocty 9:16, Turntable Vinyl, Official MV
-                Auto-Fallback, &amp; Smart Vibe Radio.
-              </p>
-            </div>
-
-            <div className="flex flex-col gap-2 pt-1">
-              <a
-                href="https://t.me/noctycomunity"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-white text-[#0B0B0D] hover:bg-white/90 text-xs font-semibold transition-all shadow-md"
-              >
-                <ExternalLink className="w-3.5 h-3.5" strokeWidth={2} />
-                <span>Komunitas Telegram: t.me/noctycomunity</span>
-              </a>
-
+          <div className="relative w-full max-w-md" onClick={(e) => e.stopPropagation()}>
+            {currentTrack && (
+              <div
+                aria-hidden="true"
+                className="ambient-aura-layer pointer-events-none absolute -inset-3 rounded-[34px] opacity-25 blur-2xl"
+                style={{
+                  background: `radial-gradient(circle at 25% 25%, rgba(${primary.r}, ${primary.g}, ${primary.b}, 0.95), rgba(${secondary.r}, ${secondary.g}, ${secondary.b}, 0.8), transparent 74%)`,
+                }}
+              />
+            )}
+            <div className="tahoe-modal-glass ios-drawer-enter relative w-full rounded-[26px] border border-white/80 dark:border-white/30 p-5 sm:p-6 space-y-5">
               <button
                 type="button"
                 onClick={() => setIsAboutModalOpen(false)}
-                className="w-full py-2 rounded-full text-xs font-medium text-white/65 hover:text-white hover:bg-white/[0.06] transition-colors"
+                aria-label="Tutup informasi Tentang Nocty"
+                className="absolute top-4 right-4 w-8 h-8 rounded-full bg-black/[0.06] dark:bg-white/10 hover:bg-black/[0.12] dark:hover:bg-white/16 flex items-center justify-center text-white/75 hover:text-white active:scale-[0.96] transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
               >
-                Tutup
+                <X className="w-4 h-4" strokeWidth={2} />
               </button>
+
+              <div className="flex flex-col items-center text-center pt-1">
+                <div className="on-artwork w-16 h-16 rounded-[20px] bg-[#08080A] border border-white/15 flex items-center justify-center shadow-[0_10px_26px_rgba(15,23,42,0.22)] mb-3.5">
+                  <AudioWaveform className="w-8 h-8 text-white" strokeWidth={2.2} />
+                </div>
+
+                <h3 className="font-display text-xl font-bold text-white tracking-tight">
+                  Nocty Audio Studio
+                </h3>
+
+                <span className="mt-2 inline-flex items-center px-3 py-1 rounded-full text-[11px] font-semibold bg-[#007AFF]/10 dark:bg-white/[0.10] border border-[#007AFF]/20 dark:border-white/[0.20] text-[#007AFF] dark:text-white/90">
+                  {APP_VERSION_TAG} • True Liquid Glass Edition
+                </span>
+              </div>
+
+              <p className="text-xs sm:text-[13px] text-white/70 text-center leading-relaxed">
+                Platform musik editorial lintas web &amp; Android yang dirancang untuk mendengarkan
+                rilisan resmi dengan lirik sinkron, penyimpanan audio lokal native, dan antarmuka
+                60fps yang sangat ringan.
+              </p>
+
+              <div className="rounded-2xl bg-[#F4F6FA]/90 dark:bg-white/[0.05] border border-slate-200/70 dark:border-white/[0.10] p-3.5 space-y-1.5">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-white/50">
+                  Pembaruan Versi {APP_VERSION}
+                </p>
+                <p className="text-xs text-white/80 leading-relaxed">
+                  Tahoe 26 &amp; iOS 26 True Liquid Glass, Lensa Navigasi 3D Refraktif, Settings
+                  Serene Pastel Light Mode, &amp; Cek Pembaruan GitHub Releases.
+                </p>
+              </div>
+
+              <div className="flex flex-col gap-2 pt-1">
+                <a
+                  href="https://t.me/noctycomunity"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-[#FFFFFF] dark:bg-white dark:text-[#0B0B0D] dark:hover:bg-white/90 text-xs font-semibold active:scale-[0.96] transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] shadow-[0_6px_18px_rgba(0,122,255,0.24)] dark:shadow-sm"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" strokeWidth={2} />
+                  <span>Komunitas Telegram: t.me/noctycomunity</span>
+                </a>
+
+                <button
+                  type="button"
+                  onClick={() => setIsAboutModalOpen(false)}
+                  className="w-full py-2 rounded-full text-xs font-medium text-white/65 hover:text-white hover:bg-black/[0.06] dark:hover:bg-white/[0.06] active:scale-[0.96] transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+                >
+                  Tutup
+                </button>
+              </div>
             </div>
           </div>
         </div>

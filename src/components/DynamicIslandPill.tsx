@@ -355,11 +355,11 @@ export const DynamicIslandPill: React.FC = () => {
                   aria-valuenow={Math.round(displayTime || 0)}
                   className="group py-2 cursor-pointer touch-none"
                 >
-                  <div className="relative h-1.5 group-hover:h-2 transition-all rounded-full bg-white/18 overflow-hidden">
+                  <div className="relative h-1.5 group-hover:scale-y-125 transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] rounded-full bg-white/18 overflow-hidden">
                     <div
-                      className="h-full rounded-full transition-[width] duration-75"
+                      className="h-full w-full origin-left rounded-full transition-transform duration-75"
                       style={{
-                        width: `${displayProgress * 100}%`,
+                        transform: `scaleX(${Math.min(1, Math.max(0, displayProgress))})`,
                         backgroundColor: eqColor,
                       }}
                     />
@@ -377,7 +377,7 @@ export const DynamicIslandPill: React.FC = () => {
                   type="button"
                   onClick={playPrev}
                   aria-label="Lagu sebelumnya"
-                  className="w-10 h-10 rounded-full flex items-center justify-center text-white/85 hover:text-white hover:bg-white/12 active:scale-95 transition-all"
+                  className="w-10 h-10 rounded-full flex items-center justify-center text-white/85 hover:text-white hover:bg-white/12 active:scale-[0.96] transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
                 >
                   <SkipBack className="w-5 h-5 fill-current" strokeWidth={1.75} />
                 </button>
@@ -386,7 +386,7 @@ export const DynamicIslandPill: React.FC = () => {
                   type="button"
                   onClick={togglePlayPause}
                   aria-label={isPlaying ? 'Jeda' : 'Putar'}
-                  className="w-12 h-12 rounded-full bg-white text-[#0B0B0D] flex items-center justify-center hover:scale-105 active:scale-95 transition-transform shadow-[0_6px_24px_rgba(255,255,255,0.22)]"
+                  className="w-12 h-12 rounded-full bg-white text-[#0B0B0D] flex items-center justify-center hover:scale-105 active:scale-[0.96] transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] shadow-[0_6px_24px_rgba(255,255,255,0.22)]"
                 >
                   {isBuffering ? (
                     <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2.2} />
@@ -401,7 +401,7 @@ export const DynamicIslandPill: React.FC = () => {
                   type="button"
                   onClick={playNext}
                   aria-label="Lagu berikutnya"
-                  className="w-10 h-10 rounded-full flex items-center justify-center text-white/85 hover:text-white hover:bg-white/12 active:scale-95 transition-all"
+                  className="w-10 h-10 rounded-full flex items-center justify-center text-white/85 hover:text-white hover:bg-white/12 active:scale-[0.96] transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
                 >
                   <SkipForward className="w-5 h-5 fill-current" strokeWidth={1.75} />
                 </button>

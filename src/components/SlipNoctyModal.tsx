@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
 import { useSettings } from '../context/SettingsContext';
+import { APP_VERSION_TAG } from '../services/updateService';
 import { Track } from '../types/music';
 import { detectTrackMood, formatDuration } from '../utils/audioUtils';
 import { triggerHaptic } from '../utils/haptics';
@@ -98,9 +99,9 @@ export const SlipNoctyModal: React.FC = () => {
   } = usePlayer();
   const { settings } = useSettings();
 
-  const [templateId, setTemplateId] = useState<SlipTemplateId>('editorial-basket');
+  const [templateId, setTemplateId] = useState<SlipTemplateId>('nocturnal-aura');
   const [autoVibeReason, setAutoVibeReason] = useState<string>('Cocok untuk suasana saat ini');
-  const [autoMatchedId, setAutoMatchedId] = useState<SlipTemplateId>('editorial-basket');
+  const [autoMatchedId, setAutoMatchedId] = useState<SlipTemplateId>('nocturnal-aura');
 
   const [sourceMode, setSourceMode] = useState<TrackSourceMode>('queue');
   const [manualTrackIds, setManualTrackIds] = useState<string[]>([]);
@@ -520,10 +521,14 @@ export const SlipNoctyModal: React.FC = () => {
     if (selectedStickerId === id) setSelectedStickerId(null);
   };
 
+  const featuredSlipTrack = receiptTracks[0] || currentTrack;
+
   const buildExportImage = async () => {
     return renderSlipNoctyPng({
       templateId,
       tracks: receiptTracks,
+      featuredCoverUrl: featuredSlipTrack?.coverUrl,
+      versionTag: APP_VERSION_TAG,
       orderCode,
       dateLabel: todayDateLabel,
       barcodePayload: rawBarcodePayload,
@@ -537,21 +542,26 @@ export const SlipNoctyModal: React.FC = () => {
     });
   };
 
+  const triggerImmediateBlobDownload = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    // Revoke immediately after click/macro-task to release RAM promptly
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
+
   const handleSaveSlipPng = async () => {
     if (isExporting) return;
     triggerHaptic(12);
     setIsExporting(true);
     try {
-      const { blob, dataUrl } = await buildExportImage();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url || dataUrl;
-      a.download = `nocty-slip-${orderCode}.png`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      window.setTimeout(() => URL.revokeObjectURL(url), 1800);
-      pushToast('Slip Nocty 9:16 HD berhasil disimpan', 'success');
+      const { blob } = await buildExportImage();
+      triggerImmediateBlobDownload(blob, `nocty-slip-${orderCode}.png`);
+      pushToast('Slip Nocty 9:16 PNG berhasil diunduh', 'success');
     } catch {
       pushToast('Gagal mengekspor gambar Slip Nocty', 'info');
     } finally {
@@ -565,18 +575,18 @@ export const SlipNoctyModal: React.FC = () => {
     setIsExporting(true);
     try {
       const { blob } = await buildExportImage();
-      const file = new File([blob], `nocty-slip-${orderCode}.png`, {
+      const pngFile = new File([blob], `nocty-slip-${orderCode}.png`, {
         type: 'image/png',
       });
 
       if (
         typeof navigator !== 'undefined' &&
         typeof navigator.share === 'function' &&
-        (!navigator.canShare || navigator.canShare({ files: [file] }))
+        (!navigator.canShare || navigator.canShare({ files: [pngFile] }))
       ) {
         try {
           await navigator.share({
-            files: [file],
+            files: [pngFile],
             title: `Slip Nocty #${orderCode}`,
             text: 'Struk musik pilihan dari Nocty',
           });
@@ -586,15 +596,8 @@ export const SlipNoctyModal: React.FC = () => {
         }
       }
 
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `nocty-slip-${orderCode}.png`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      window.setTimeout(() => URL.revokeObjectURL(url), 1800);
-      pushToast('Gambar 9:16 siap diunggah ke IG Story / TikTok', 'info');
+      triggerImmediateBlobDownload(blob, `nocty-slip-${orderCode}.png`);
+      pushToast('Gambar 9:16 diunduh otomatis untuk dibagikan', 'info');
     } catch {
       pushToast('Gagal membagikan Slip Nocty', 'info');
     } finally {
@@ -606,25 +609,18 @@ export const SlipNoctyModal: React.FC = () => {
 
   // Scaled geometry matching export 1080x1920 at exact 0.5x virtual coordinates (540x960)
   const { safeZone } = selectedTemplate;
-  const virtualTypography =
-    templateId === 'denim-patches'
-      ? { meta: 12, header: 10.5, track: 14, artist: 11, duration: 12, footer: 12, serial: 10, gap: 5 }
-      : templateId === 'editorial-basket'
-        ? { meta: 12.5, header: 11, track: 15, artist: 11.5, duration: 12.5, footer: 12.5, serial: 10, gap: 6.5 }
-        : { meta: 13, header: 11.5, track: 16, artist: 12, duration: 13, footer: 13, serial: 10, gap: 7.5 };
-
-  const metaSizePx = virtualTypography.meta;
-  const headerSizePx = virtualTypography.header;
-  const trackSizePx = virtualTypography.track;
-  const artistSizePx = virtualTypography.artist;
-  const durationSizePx = virtualTypography.duration;
-  const footerSizePx = virtualTypography.footer;
-  const serialSizePx = virtualTypography.serial;
-  const trackRowGapPx = virtualTypography.gap;
+  const metaSizePx = 13;
+  const headerSizePx = 11.5;
+  const trackSizePx = 16;
+  const artistSizePx = 12;
+  const durationSizePx = 13;
+  const footerSizePx = 13;
+  const serialSizePx = 10;
+  const trackRowGapPx = 7.5;
   const barcodeHeightPx = selectedTemplate.barcodeHeightPx;
-  const padLeftPx = safeZone.padXPx ?? 9;
-  const padRightPx = safeZone.padRightPx ?? safeZone.padXPx ?? 9;
-  const padYPx = safeZone.padYPx ?? 3;
+  const padLeftPx = safeZone.padXPx ?? 10;
+  const padRightPx = safeZone.padRightPx ?? safeZone.padXPx ?? 10;
+  const padYPx = safeZone.padYPx ?? 4;
   const noColWPx = Math.round(trackSizePx * 1.62);
   const timeColWPx = Math.round(durationSizePx * 3.55);
 
@@ -650,12 +646,12 @@ export const SlipNoctyModal: React.FC = () => {
       className="fixed inset-0 z-[74] flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
       <div
-        className="fixed inset-0 bg-black/80 backdrop-blur-md"
+        className="fixed inset-0 bg-black/80"
         onClick={() => setIsSlipModalOpen(false)}
         aria-hidden="true"
       />
 
-      <div className="relative z-10 w-full max-w-5xl h-[94dvh] sm:h-auto sm:max-h-[92vh] flex flex-col rounded-t-[26px] sm:rounded-3xl bg-[#121216]/95 backdrop-blur-md border border-white/[0.12] shadow-2xl overflow-hidden">
+      <div className="relative z-10 w-full max-w-5xl h-[94dvh] sm:h-auto sm:max-h-[92vh] flex flex-col rounded-t-[26px] sm:rounded-3xl bg-[#141417] border border-white/[0.12] shadow-2xl overflow-hidden">
         {/* Clean Header */}
         <header className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3 border-b border-white/[0.08] shrink-0">
           <div className="flex items-center gap-3 min-w-0">
@@ -682,6 +678,93 @@ export const SlipNoctyModal: React.FC = () => {
           </button>
         </header>
 
+        {/* Top 3 Template Cards Strip (Selalu tampil di bagian atas modal) */}
+        <div className="shrink-0 px-4 sm:px-6 py-2.5 border-b border-white/[0.08] bg-black/25 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-white/60">
+              Pilih Gaya Slip ({selectedTemplate.maxTracks} lagu maks.)
+            </span>
+            {templateId === autoMatchedId && settings.slipAutoVibeEnabled && (
+              <span className="text-[11px] font-semibold text-emerald-300">
+                Rekomendasi Vibe
+              </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-3 gap-2">
+            {SLIP_TEMPLATE_LIST.map((tpl) => {
+              const active = tpl.id === templateId;
+              const isRecommended = tpl.id === autoMatchedId && settings.slipAutoVibeEnabled;
+              return (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic(10);
+                    setTemplateId(tpl.id);
+                  }}
+                  className={`on-artwork group relative rounded-2xl p-2 border text-left transition-transform active:scale-[0.97] flex items-center gap-2.5 min-w-0 ${
+                    active
+                      ? 'border-white ring-1 ring-white/50 bg-white/[0.12]'
+                      : 'border-white/[0.10] bg-white/[0.04] hover:border-white/25'
+                  }`}
+                >
+                  {/* Mini Thumbnail */}
+                  <div className="relative w-9 h-12 rounded-lg overflow-hidden shrink-0 border border-white/15 bg-[#0B0B0D]">
+                    {tpl.kind === 'glass-aura' ? (
+                      <div
+                        className="w-full h-full flex flex-col items-center justify-center p-1 gap-1"
+                        style={{
+                          background: `radial-gradient(circle at 30% 25%, rgba(${nocturnalAuraColors.primary.r}, ${nocturnalAuraColors.primary.g}, ${nocturnalAuraColors.primary.b}, 0.78) 0%, transparent 65%), #0B0B0D`,
+                        }}
+                      >
+                        <span className="w-4 h-4 rounded bg-white/80" />
+                        <span className="w-full h-2 rounded-sm bg-white/20" />
+                      </div>
+                    ) : tpl.kind === 'denim-gingham' ? (
+                      <div className="w-full h-full bg-[#1B3157] p-1 flex items-center justify-center">
+                        <div className="w-full h-full rounded-sm bg-[#FAF6EE] flex flex-col justify-between p-1">
+                          <span className="h-1.5 w-3/4 rounded-full bg-[#2B4C7E]/70" />
+                          <span className="h-2.5 w-2.5 rounded-sm bg-[#1B3157]/80" />
+                          <span className="h-1 w-full rounded-full bg-[#141B29]/45" />
+                        </div>
+                      </div>
+                    ) : (
+                      <img
+                        src={tpl.imageUrl}
+                        alt={tpl.name}
+                        className="w-full h-full object-cover"
+                      />
+                    )}
+                  </div>
+
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1">
+                      <p className="text-[11px] font-bold text-white truncate leading-tight">
+                        {tpl.name}
+                      </p>
+                      {isRecommended && (
+                        <span className="px-1 py-0.5 rounded bg-emerald-500/20 text-[8px] font-semibold text-emerald-300 shrink-0">
+                          Auto
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[10px] text-white/55 truncate mt-0.5">
+                      {tpl.subtitle}
+                    </p>
+                  </div>
+
+                  {active && (
+                    <span className="w-4 h-4 rounded-full bg-white text-[#0B0B0D] flex items-center justify-center shrink-0">
+                      <Check className="w-2.5 h-2.5" strokeWidth={2.6} />
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         {/* Main Workspace: Top Preview (max-h-[52vh] on mobile) + Smooth Scrollable Controls */}
         <div className="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-[360px_1fr] overflow-hidden">
           {/* PREVIEW STAGE */}
@@ -692,7 +775,7 @@ export const SlipNoctyModal: React.FC = () => {
               onPointerMove={handleStagePointerMove}
               onPointerUp={handleStagePointerUp}
               onPointerCancel={handleStagePointerUp}
-              className={`on-artwork relative h-[42vh] sm:h-[46vh] max-h-[52vh] w-auto aspect-[9/16] lg:h-auto lg:max-h-[66vh] lg:w-full lg:max-w-[320px] rounded-2xl overflow-hidden bg-[#18181D] border border-white/[0.14] shadow-[0_20px_50px_rgba(0,0,0,0.65)] select-none ${
+              className={`on-artwork relative h-[40vh] sm:h-[44vh] max-h-[48vh] w-auto aspect-[9/16] lg:h-auto lg:max-h-[64vh] lg:w-full lg:max-w-[310px] rounded-2xl overflow-hidden bg-[#18181D] border border-white/[0.14] shadow-[0_20px_50px_rgba(0,0,0,0.65)] select-none ${
                 isScribbleActive ? 'cursor-crosshair touch-none' : ''
               }`}
             >
@@ -707,50 +790,68 @@ export const SlipNoctyModal: React.FC = () => {
                 className="relative overflow-hidden"
               >
                 {selectedTemplate.kind === 'glass-aura' ? (
-                  <div className="absolute inset-0 bg-[#0B0B0D] overflow-hidden pointer-events-none flex flex-col justify-between px-[42px] pt-[64px] pb-[54px]">
+                  <div className="absolute inset-0 bg-[#0B0B0D] overflow-hidden pointer-events-none flex flex-col justify-between px-[42px] pt-[46px] pb-[44px]">
                     {/* Mood-Matched Radial Aura Glow */}
                     <div
                       aria-hidden="true"
                       className="absolute inset-0"
                       style={{
                         background: `
-                          radial-gradient(circle at 22% 20%, rgba(${nocturnalAuraColors.primary.r}, ${nocturnalAuraColors.primary.g}, ${nocturnalAuraColors.primary.b}, 0.56) 0%, rgba(${nocturnalAuraColors.primary.r}, ${nocturnalAuraColors.primary.g}, ${nocturnalAuraColors.primary.b}, 0.18) 44%, transparent 72%),
-                          radial-gradient(circle at 82% 72%, rgba(${nocturnalAuraColors.secondary.r}, ${nocturnalAuraColors.secondary.g}, ${nocturnalAuraColors.secondary.b}, 0.48) 0%, rgba(${nocturnalAuraColors.secondary.r}, ${nocturnalAuraColors.secondary.g}, ${nocturnalAuraColors.secondary.b}, 0.16) 46%, transparent 72%)
+                          radial-gradient(circle at 24% 22%, rgba(${nocturnalAuraColors.primary.r}, ${nocturnalAuraColors.primary.g}, ${nocturnalAuraColors.primary.b}, 0.62) 0%, rgba(${nocturnalAuraColors.primary.r}, ${nocturnalAuraColors.primary.g}, ${nocturnalAuraColors.primary.b}, 0.2) 45%, transparent 72%),
+                          radial-gradient(circle at 80% 72%, rgba(${nocturnalAuraColors.secondary.r}, ${nocturnalAuraColors.secondary.g}, ${nocturnalAuraColors.secondary.b}, 0.52) 0%, rgba(${nocturnalAuraColors.secondary.r}, ${nocturnalAuraColors.secondary.g}, ${nocturnalAuraColors.secondary.b}, 0.16) 46%, transparent 72%)
                         `,
                       }}
                     />
 
-                    {/* Top Eyebrow + Soft Hearted Dreamer Title */}
-                    <div className="relative z-10 text-center space-y-2.5">
-                      <div className="inline-flex items-center justify-center gap-1.5 text-[12px] font-semibold tracking-wider text-white/75">
-                        <AppleEmoji unified="2728" size={14} />
+                    {/* Top Eyebrow + Title */}
+                    <div className="relative z-10 text-center space-y-1.5">
+                      <div className="inline-flex items-center justify-center gap-1.5 text-[11.5px] font-semibold tracking-wider text-white/75">
+                        <AppleEmoji unified="2728" size={13} />
                         <span>NOCTURNAL AURA · ORDER #{orderCode}</span>
                       </div>
-                      <h3 className="font-display text-[32px] font-extrabold tracking-tight text-white leading-tight truncate">
+                      <h3 className="font-display text-[28px] font-extrabold tracking-tight text-white leading-tight truncate">
                         {nocturnalAuraTitle}
                       </h3>
                       <p
                         style={{ fontFamily: '"Courier Prime", "JetBrains Mono", monospace' }}
-                        className="text-[12px] font-medium tracking-wide text-white/65 uppercase truncate"
+                        className="text-[11px] font-medium tracking-wide text-white/65 uppercase truncate"
                       >
                         {nocturnalAuraSubtitle}
                       </p>
                     </div>
 
-                    {/* Middle Apple Liquid Glass Card (Tracks + Durations) */}
-                    <div className="relative z-10 h-[520px] rounded-[24px] bg-gradient-to-br from-white/[0.12] to-white/[0.05] backdrop-blur-xl border border-white/[0.18] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.28),0_16px_38px_rgba(0,0,0,0.45)] px-[24px] py-[21px] flex flex-col justify-between overflow-hidden">
+                    {/* Large Rounded Album Cover */}
+                    <div className="relative z-10 flex justify-center my-1">
+                      <div
+                        className="w-[155px] h-[155px] rounded-[18px] overflow-hidden border border-white/30"
+                        style={{
+                          boxShadow: `0 18px 42px rgba(${nocturnalAuraColors.primary.r}, ${nocturnalAuraColors.primary.g}, ${nocturnalAuraColors.primary.b}, 0.42)`,
+                        }}
+                      >
+                        <CoverArt
+                          src={featuredSlipTrack?.coverUrl}
+                          alt={featuredSlipTrack?.title || 'Nocturnal Aura Cover'}
+                          sizeHint="md"
+                          className="w-full h-full"
+                          roundedClass="rounded-[18px]"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Middle Glass Card (Tracks + Durations) */}
+                    <div className="relative z-10 h-[412px] rounded-[22px] bg-white/[0.08] border border-white/[0.18] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.28),0_16px_38px_rgba(0,0,0,0.45)] px-[23px] py-[18px] flex flex-col justify-between overflow-hidden">
                       <div className="shrink-0">
                         <div
                           style={{ fontFamily: '"Courier Prime", "JetBrains Mono", monospace' }}
-                          className="flex items-center justify-between text-[12px] font-bold text-white/90 pb-2"
+                          className="flex items-center justify-between text-[11px] font-bold text-white/90 pb-1.5"
                         >
                           <span>NO &nbsp; TRACK / ARTIST</span>
-                          <span>TIME</span>
+                          <span>DURASI</span>
                         </div>
-                        <div className="w-full border-b-2 border-dashed border-white/45" />
+                        <div className="w-full border-b-2 border-dashed border-white/40" />
                       </div>
 
-                      <div className="flex-1 min-h-0 flex flex-col justify-start gap-2.5 pt-2.5 pb-1 divide-y divide-white/[0.10] overflow-hidden">
+                      <div className="flex-1 min-h-0 flex flex-col justify-start gap-2 pt-2 pb-1 divide-y divide-white/[0.10] overflow-hidden">
                         {receiptTracks.length === 0 ? (
                           <p className="text-center text-sm font-semibold text-white/65 my-auto">
                             BELUM ADA LAGU DIPILIH
@@ -759,21 +860,21 @@ export const SlipNoctyModal: React.FC = () => {
                           receiptTracks.map((t, idx) => (
                             <div
                               key={`${t.id}-${idx}`}
-                              className="flex items-start gap-2.5 pt-2 first:pt-0 min-w-0"
+                              className="flex items-start gap-2 pt-1.5 first:pt-0 min-w-0"
                             >
                               <span
                                 style={{
                                   fontFamily: '"Courier Prime", "JetBrains Mono", monospace',
                                 }}
-                                className="w-6 text-[16px] font-extrabold text-white tabular-nums shrink-0 leading-none"
+                                className="w-6 text-[15px] font-extrabold text-white tabular-nums shrink-0 leading-none"
                               >
                                 {String(idx + 1).padStart(2, '0')}
                               </span>
                               <div className="flex-1 min-w-0">
-                                <p className="font-display text-[16px] font-extrabold text-white uppercase truncate leading-none">
+                                <p className="font-display text-[15px] font-extrabold text-white uppercase truncate leading-none">
                                   {t.title}
                                 </p>
-                                <p className="text-[12px] font-semibold text-white/75 truncate mt-[1px] leading-tight">
+                                <p className="text-[11px] font-semibold text-white/75 truncate mt-[2px] leading-tight">
                                   {t.artist}
                                 </p>
                               </div>
@@ -781,7 +882,7 @@ export const SlipNoctyModal: React.FC = () => {
                                 style={{
                                   fontFamily: '"Courier Prime", "JetBrains Mono", monospace',
                                 }}
-                                className="text-[13px] font-bold text-white/95 tabular-nums text-right shrink-0 leading-tight"
+                                className="text-[12px] font-bold text-white/95 tabular-nums text-right shrink-0 leading-tight"
                               >
                                 {formatDuration(t.duration || 0)}
                               </span>
@@ -791,24 +892,24 @@ export const SlipNoctyModal: React.FC = () => {
                       </div>
 
                       <div className="shrink-0">
-                        <div className="w-full border-b-2 border-dashed border-white/45 mb-2.5" />
+                        <div className="w-full border-b-2 border-dashed border-white/40 mb-2" />
                         <div
                           style={{ fontFamily: '"Courier Prime", "JetBrains Mono", monospace' }}
-                          className="flex items-center justify-between text-[12.5px] font-bold text-white tabular-nums"
+                          className="flex items-center justify-between text-[12px] font-bold text-white tabular-nums"
                         >
-                          <span>ITEM COUNT: {receiptTracks.length}</span>
-                          <span>TOTAL: {formatDuration(totalReceiptSeconds)}</span>
+                          <span>TOTAL LAGU: {receiptTracks.length}</span>
+                          <span>DURASI: {formatDuration(totalReceiptSeconds)}</span>
                         </div>
                       </div>
                     </div>
 
-                    {/* Bottom Crisp White Code 128 Barcode inside Dark Liquid Glass Dock */}
-                    <div className="relative z-10 space-y-2.5">
-                      <div className="rounded-[21px] bg-gradient-to-br from-white/[0.12] to-white/[0.05] backdrop-blur-xl border border-white/[0.18] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.28),0_14px_32px_rgba(0,0,0,0.4)] px-[28px] py-[22px] flex flex-col items-center gap-3">
+                    {/* Bottom Code 128 Barcode inside Dark Liquid Glass Dock */}
+                    <div className="relative z-10 space-y-2">
+                      <div className="rounded-[20px] bg-white/[0.08] border border-white/[0.18] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.28),0_14px_32px_rgba(0,0,0,0.4)] px-[26px] py-[18px] flex flex-col items-center gap-2.5">
                         <svg
                           viewBox={`0 0 ${encodedBarcode.totalModules} ${barcodeHeightPx}`}
                           preserveAspectRatio="none"
-                          style={{ width: '85%', height: barcodeHeightPx }}
+                          style={{ width: '84%', height: barcodeHeightPx }}
                           aria-label={`Barcode Code 128 berisi ${encodedBarcode.normalizedText}`}
                           shapeRendering="crispEdges"
                         >
@@ -831,14 +932,217 @@ export const SlipNoctyModal: React.FC = () => {
                         </p>
                       </div>
 
-                      <p className="text-center font-display text-[12px] font-semibold text-white/50">
-                        Nocty · Slip Nocty 9:16
+                      <p className="text-center font-display text-[11.5px] font-semibold text-white/55">
+                        Nocty {APP_VERSION_TAG} · {todayDateLabel}
                       </p>
                     </div>
                   </div>
+                ) : selectedTemplate.kind === 'denim-gingham' ? (
+                  <div
+                    className="absolute inset-0 overflow-hidden pointer-events-none flex flex-col items-center justify-between px-[24px] pt-[42px] pb-[34px]"
+                    style={{
+                      background:
+                        'linear-gradient(180deg, #294370 0%, #1B3157 50%, #122240 100%)',
+                    }}
+                  >
+                    {/* Stitched Amber Denim Perimeter */}
+                    <div
+                      aria-hidden="true"
+                      className="absolute inset-[18px] rounded-[21px] border-[1.75px] border-dashed border-[#E5B363]/65 pointer-events-none"
+                    />
+
+                    {/* Top Denim Patch */}
+                    <div
+                      style={{ fontFamily: '"Courier Prime", "JetBrains Mono", monospace' }}
+                      className="relative z-10 px-5 py-1.5 rounded-full bg-[#F9F5EC]/15 border border-[#F9F5EC]/35 text-[10.5px] font-bold tracking-wider text-[#FAF6EE]"
+                    >
+                      NOCTY EDITION · ORDER #{orderCode}
+                    </div>
+
+                    {/* Checkered Gingham Paper Card */}
+                    <div
+                      style={{
+                        transform: 'rotate(-1deg)',
+                        backgroundColor: '#FAF6EE',
+                        backgroundImage:
+                          'linear-gradient(90deg, rgba(59,98,158,0.08) 50%, transparent 50%), linear-gradient(rgba(59,98,158,0.08) 50%, transparent 50%)',
+                        backgroundSize: '44px 44px',
+                        fontFamily: '"Playfair Display", Georgia, "Times New Roman", serif',
+                      }}
+                      className="relative z-10 w-[455px] h-[755px] rounded-[17px] shadow-[0_20px_45px_rgba(0,0,0,0.45)] overflow-hidden flex flex-col justify-between text-[#141B29]"
+                    >
+                      {/* Top Gingham Band */}
+                      <div
+                        className="h-[26px] w-full shrink-0"
+                        style={{
+                          backgroundColor: '#EFE9DC',
+                          backgroundImage:
+                            'linear-gradient(90deg, rgba(43,76,126,0.28) 50%, transparent 50%), linear-gradient(rgba(43,76,126,0.28) 50%, transparent 50%)',
+                          backgroundSize: '24px 24px',
+                        }}
+                      />
+
+                      <div className="flex-1 min-h-0 px-[28px] py-[14px] flex flex-col justify-between">
+                        <div>
+                          <div
+                            style={{ fontFamily: '"Courier Prime", "JetBrains Mono", monospace' }}
+                            className="flex items-center justify-between text-[11px] font-bold text-[#2B4C7E]"
+                          >
+                            <span>SLIP EDITORIAL · #{orderCode}</span>
+                            <span className="text-[#5B6472]">{todayDateLabel}</span>
+                          </div>
+                          <h3 className="text-[33px] font-bold italic leading-tight mt-1 text-[#141B29]">
+                            Minggu Ini
+                          </h3>
+                          <p className="text-[13px] text-[#4B5563] truncate">
+                            {nocturnalAuraTitle}
+                          </p>
+                        </div>
+
+                        {/* Rounded Album Cover + Featured Meta */}
+                        <div className="flex items-center gap-4">
+                          <div className="w-[118px] h-[118px] rounded-[16px] overflow-hidden border border-[#141B29]/15 shadow-md shrink-0 bg-[#1B3157]">
+                            <CoverArt
+                              src={featuredSlipTrack?.coverUrl}
+                              alt={featuredSlipTrack?.title || 'Denim Cover'}
+                              sizeHint="md"
+                              className="w-full h-full"
+                              roundedClass="rounded-[16px]"
+                            />
+                          </div>
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <p
+                              style={{ fontFamily: '"Courier Prime", "JetBrains Mono", monospace' }}
+                              className="text-[10px] font-bold text-[#2B4C7E] tracking-wider"
+                            >
+                              SEDANG DISOROT
+                            </p>
+                            <p className="text-[19px] font-bold leading-snug text-[#141B29] truncate">
+                              {featuredSlipTrack?.title || 'Pilihan Nocty'}
+                            </p>
+                            <p className="text-[14px] italic text-[#4B5563] truncate">
+                              {featuredSlipTrack?.artist || 'Nocty Listener'}
+                            </p>
+                            <p
+                              style={{ fontFamily: '"Courier Prime", "JetBrains Mono", monospace' }}
+                              className="text-[11px] font-bold text-[#2B4C7E] pt-1"
+                            >
+                              {receiptTracks.length} LAGU · {formatDuration(totalReceiptSeconds)}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="border-t border-[#2B4C7E]/25" />
+
+                        {/* Track List */}
+                        <div className="space-y-2">
+                          <div className="flex items-baseline justify-between">
+                            <span className="text-[16px] font-bold text-[#141B29]">
+                              Daftar Putar Minggu Ini
+                            </span>
+                            <span
+                              style={{ fontFamily: '"Courier Prime", "JetBrains Mono", monospace' }}
+                              className="text-[10.5px] font-bold text-[#2B4C7E]"
+                            >
+                              DURASI
+                            </span>
+                          </div>
+
+                          <div className="divide-y divide-dashed divide-[#141B29]/15 space-y-2">
+                            {receiptTracks.length === 0 ? (
+                              <p className="text-center text-sm text-[#6B7280] py-6">
+                                Belum ada lagu dipilih
+                              </p>
+                            ) : (
+                              receiptTracks.map((t, idx) => (
+                                <div
+                                  key={`${t.id}-${idx}`}
+                                  className="flex items-center gap-2.5 pt-2 first:pt-0 min-w-0"
+                                >
+                                  <span
+                                    style={{
+                                      fontFamily: '"Courier Prime", "JetBrains Mono", monospace',
+                                    }}
+                                    className="w-6 text-[14px] font-bold text-[#2B4C7E] shrink-0"
+                                  >
+                                    {String(idx + 1).padStart(2, '0')}
+                                  </span>
+                                  <div className="flex-1 min-w-0">
+                                    <p className="text-[17px] font-bold text-[#141B29] truncate leading-tight">
+                                      {t.title}
+                                    </p>
+                                    <p className="text-[12px] italic text-[#4B5563] truncate">
+                                      {t.artist}
+                                    </p>
+                                  </div>
+                                  <span
+                                    style={{
+                                      fontFamily: '"Courier Prime", "JetBrains Mono", monospace',
+                                    }}
+                                    className="text-[12px] font-bold text-[#141B29] shrink-0 tabular-nums"
+                                  >
+                                    {formatDuration(t.duration || 0)}
+                                  </span>
+                                </div>
+                              ))
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Barcode + Version & Date Stamp */}
+                        <div className="flex flex-col items-center pt-1">
+                          <svg
+                            viewBox={`0 0 ${encodedBarcode.totalModules} ${barcodeHeightPx}`}
+                            preserveAspectRatio="none"
+                            style={{ width: '72%', height: barcodeHeightPx }}
+                            aria-label={`Barcode Code 128 berisi ${encodedBarcode.normalizedText}`}
+                            shapeRendering="crispEdges"
+                          >
+                            {encodedBarcode.bars.map((bar, idx) => (
+                              <rect
+                                key={idx}
+                                x={bar.x}
+                                y={0}
+                                width={bar.w}
+                                height={barcodeHeightPx}
+                                fill="#141B29"
+                              />
+                            ))}
+                          </svg>
+                          <p
+                            style={{ fontFamily: '"Courier Prime", "JetBrains Mono", monospace' }}
+                            className="mt-1 text-[9.5px] font-bold tracking-wider text-[#141B29]"
+                          >
+                            {serialCode}
+                          </p>
+                          <p className="mt-1 text-[11px] italic font-semibold text-[#2B4C7E]">
+                            NOCTY {APP_VERSION_TAG} • {todayDateLabel}
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Bottom Gingham Band */}
+                      <div
+                        className="h-[26px] w-full shrink-0"
+                        style={{
+                          backgroundColor: '#EFE9DC',
+                          backgroundImage:
+                            'linear-gradient(90deg, rgba(43,76,126,0.28) 50%, transparent 50%), linear-gradient(rgba(43,76,126,0.28) 50%, transparent 50%)',
+                          backgroundSize: '24px 24px',
+                        }}
+                      />
+                    </div>
+
+                    <p
+                      style={{ fontFamily: '"Playfair Display", Georgia, serif' }}
+                      className="relative z-10 text-[12px] font-semibold text-[#FAF6EE]/80"
+                    >
+                      Nocty Editorial • {APP_VERSION_TAG} · {todayDateLabel}
+                    </p>
+                  </div>
                 ) : (
                   <>
-                    {/* WebP Template Graphic */}
+                    {/* WebP Template Graphic (Slip Struk Mingguan) */}
                     <img
                       src={selectedTemplate.imageUrl}
                       alt={selectedTemplate.name}
@@ -984,7 +1288,7 @@ export const SlipNoctyModal: React.FC = () => {
                           <span>TOTAL: {formatDuration(totalReceiptSeconds)}</span>
                         </div>
 
-                        {/* Real 1D Code 128 SVG Barcode (85% paper width, 68px–80px at export) */}
+                        {/* Real 1D Code 128 SVG Barcode (85% paper width) */}
                         <div className="flex flex-col items-center">
                           <svg
                             viewBox={`0 0 ${encodedBarcode.totalModules} ${barcodeHeightPx}`}
@@ -1093,87 +1397,6 @@ export const SlipNoctyModal: React.FC = () => {
 
           {/* SCROLLABLE CONTROLS PANEL */}
           <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-5">
-            {/* 0. Pilihan 4 Template */}
-            <section className="space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold text-white">
-                  Pilihan Template ({selectedTemplate.maxTracks} lagu maks.)
-                </h3>
-                {templateId === autoMatchedId && settings.slipAutoVibeEnabled && (
-                  <span className="text-[11px] font-medium text-emerald-300">
-                    Rekomendasi Vibe
-                  </span>
-                )}
-              </div>
-
-              <div className="grid grid-cols-4 gap-2">
-                {SLIP_TEMPLATE_LIST.map((tpl) => {
-                  const active = tpl.id === templateId;
-                  const isRecommended = tpl.id === autoMatchedId && settings.slipAutoVibeEnabled;
-                  return (
-                    <button
-                      key={tpl.id}
-                      type="button"
-                      onClick={() => setTemplateId(tpl.id)}
-                      className={`on-artwork group relative rounded-xl overflow-hidden border text-left transition-all ${
-                        active
-                          ? 'border-white ring-1 ring-white/60 bg-white/10'
-                          : 'border-white/[0.10] bg-white/[0.04] hover:border-white/25'
-                      }`}
-                    >
-                      <div className="relative aspect-[9/12] w-full overflow-hidden bg-[#0B0B0D]">
-                        {tpl.kind === 'glass-aura' ? (
-                          <div
-                            className="w-full h-full relative flex flex-col items-center justify-center p-1.5"
-                            style={{
-                              background: `
-                                radial-gradient(circle at 25% 25%, rgba(${nocturnalAuraColors.primary.r}, ${nocturnalAuraColors.primary.g}, ${nocturnalAuraColors.primary.b}, 0.72) 0%, transparent 65%),
-                                radial-gradient(circle at 80% 75%, rgba(${nocturnalAuraColors.secondary.r}, ${nocturnalAuraColors.secondary.g}, ${nocturnalAuraColors.secondary.b}, 0.65) 0%, transparent 65%),
-                                #0B0B0D
-                              `,
-                            }}
-                          >
-                            <div className="w-full h-[56%] rounded-lg bg-white/[0.12] border border-white/[0.22] backdrop-blur-md p-1.5 flex flex-col justify-between">
-                              <span className="h-1 w-2/3 rounded-full bg-white/75" />
-                              <span className="h-1 w-full rounded-full bg-white/40" />
-                              <span className="h-1 w-4/5 rounded-full bg-white/40" />
-                              <span className="h-1.5 w-full rounded bg-white/85" />
-                            </div>
-                          </div>
-                        ) : (
-                          <img
-                            src={tpl.imageUrl}
-                            alt={tpl.name}
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                          />
-                        )}
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent" />
-                        {isRecommended && (
-                          <span className="absolute top-1 left-1 px-1 py-0.5 rounded bg-black/75 text-[8px] font-semibold text-white">
-                            Auto
-                          </span>
-                        )}
-                        {active && (
-                          <span className="absolute top-1 right-1 w-4 h-4 rounded-full bg-white text-[#0B0B0D] flex items-center justify-center">
-                            <Check className="w-2.5 h-2.5" strokeWidth={2.5} />
-                          </span>
-                        )}
-                        <div className="absolute inset-x-1.5 bottom-1">
-                          <p className="text-[10px] font-semibold text-white truncate leading-tight">
-                            {tpl.name}
-                          </p>
-                          <p className="text-[8px] text-white/70 truncate leading-tight">
-                            {tpl.subtitle}
-                          </p>
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-
-            <div className="border-t border-white/[0.08]" />
 
             {/* 1. Sumber Lagu Segmented Control */}
               <section className="space-y-2.5">
@@ -1430,34 +1653,34 @@ export const SlipNoctyModal: React.FC = () => {
           </div>
         </div>
 
-        {/* STICKY BOTTOM EXPORT BAR (Selalu terlihat tanpa perlu scroll di HP) */}
-        <footer className="sticky bottom-0 z-20 shrink-0 px-4 sm:px-6 py-3 border-t border-white/[0.10] bg-[#121216]/95 backdrop-blur-xl flex items-center gap-2.5">
+        {/* STICKY BOTTOM EXPORT BAR (2 Tombol: Bagikan Langsung & Download PNG) */}
+        <footer className="sticky bottom-0 z-20 shrink-0 px-4 sm:px-6 py-3 border-t border-white/[0.10] bg-[#141417] flex items-center gap-2.5">
           <button
             type="button"
             disabled={isExporting}
-            onClick={handleSaveSlipPng}
-            className="flex-1 min-h-[46px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-white text-[#0B0B0D] hover:bg-white/90 disabled:opacity-50 text-sm font-semibold transition-all shadow-[0_8px_28px_rgba(255,255,255,0.18)] whitespace-nowrap"
+            onClick={handleShareSlipStory}
+            className="flex-1 min-h-[46px] inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-full bg-white text-[#0B0B0D] hover:bg-white/90 disabled:opacity-50 text-sm font-semibold active:scale-[0.98] transition-transform shadow-[0_8px_28px_rgba(255,255,255,0.18)] whitespace-nowrap"
           >
             {isExporting ? (
               <Loader2 className="w-4 h-4 animate-spin" strokeWidth={2.2} />
             ) : (
-              <Download className="w-4 h-4" strokeWidth={2} />
+              <Share2 className="w-4 h-4" strokeWidth={2} />
             )}
             <span>
               {isExporting
                 ? `Merender ${SLIP_EXPORT_WIDTH}×${SLIP_EXPORT_HEIGHT}...`
-                : 'Simpan Slip (9:16)'}
+                : 'Bagikan Langsung'}
             </span>
           </button>
 
           <button
             type="button"
             disabled={isExporting}
-            onClick={handleShareSlipStory}
-            className="min-h-[46px] inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/[0.12] disabled:opacity-50 text-sm font-medium text-white transition-colors whitespace-nowrap shrink-0"
+            onClick={handleSaveSlipPng}
+            className="flex-1 min-h-[46px] inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-full bg-white/12 hover:bg-white/18 border border-white/[0.16] disabled:opacity-50 text-sm font-semibold text-white active:scale-[0.98] transition-transform whitespace-nowrap"
           >
-            <Share2 className="w-4 h-4" strokeWidth={1.9} />
-            <span className="hidden xs:inline sm:inline">Bagikan</span>
+            <Download className="w-4 h-4" strokeWidth={2} />
+            <span>Download PNG</span>
           </button>
         </footer>
       </div>

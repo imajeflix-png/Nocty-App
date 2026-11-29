@@ -22,10 +22,10 @@ export const NetworkModePrompt: React.FC = () => {
         <div
           role="status"
           aria-live="polite"
-          className="rounded-2xl bg-[#121216]/92 backdrop-blur-md border border-white/[0.12] shadow-[0_18px_48px_rgba(0,0,0,0.65)] p-4 text-white"
+          className="tahoe-modal-glass ios-drawer-enter rounded-[26px] border border-white/80 dark:border-white/30 p-4 text-white"
         >
           <div className="flex items-start gap-3">
-            <span className="w-8 h-8 rounded-xl bg-amber-400/15 border border-amber-300/25 flex items-center justify-center shrink-0 mt-0.5 text-amber-300">
+            <span className="w-8 h-8 rounded-xl bg-amber-400/15 border border-amber-300/30 flex items-center justify-center shrink-0 mt-0.5 text-amber-500 dark:text-amber-300">
               <WifiOff className="w-4 h-4" strokeWidth={1.9} />
             </span>
 
@@ -38,7 +38,7 @@ export const NetworkModePrompt: React.FC = () => {
                   type="button"
                   onClick={dismissLitePrompt}
                   aria-label="Tutup notifikasi mode ringan"
-                  className="w-6 h-6 rounded-full flex items-center justify-center text-white/50 hover:text-white hover:bg-white/10 transition-colors shrink-0 -mr-1 -mt-0.5"
+                  className="w-6 h-6 rounded-full flex items-center justify-center text-white/50 hover:text-white hover:bg-black/[0.06] dark:hover:bg-white/10 transition-colors shrink-0 -mr-1 -mt-0.5"
                 >
                   <X className="w-3.5 h-3.5" strokeWidth={2} />
                 </button>
@@ -53,14 +53,14 @@ export const NetworkModePrompt: React.FC = () => {
                 <button
                   type="button"
                   onClick={acceptLiteMode}
-                  className="px-3.5 py-1.5 rounded-full bg-white text-[#0B0B0D] hover:bg-white/90 text-xs font-semibold transition-colors whitespace-nowrap"
+                  className="px-3.5 py-1.5 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-[#FFFFFF] dark:bg-white dark:text-[#0B0B0D] dark:hover:bg-white/90 text-xs font-semibold transition-colors whitespace-nowrap"
                 >
                   Aktifkan Mode Ringan
                 </button>
                 <button
                   type="button"
                   onClick={dismissLitePrompt}
-                  className="px-3.5 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/[0.10] text-xs font-medium text-white/85 transition-colors whitespace-nowrap"
+                  className="px-3.5 py-1.5 rounded-full bg-black/[0.06] dark:bg-white/[0.08] hover:bg-black/[0.1] dark:hover:bg-white/[0.15] border border-slate-200/70 dark:border-white/[0.12] text-xs font-medium text-white/85 transition-colors whitespace-nowrap"
                 >
                   Tetap Mode Normal
                 </button>
@@ -72,10 +72,10 @@ export const NetworkModePrompt: React.FC = () => {
         <div
           role="status"
           aria-live="polite"
-          className="rounded-2xl bg-[#121216]/92 backdrop-blur-md border border-white/[0.12] shadow-[0_18px_48px_rgba(0,0,0,0.65)] p-4 text-white"
+          className="tahoe-modal-glass ios-drawer-enter rounded-[26px] border border-white/80 dark:border-white/30 p-4 text-white"
         >
           <div className="flex items-start gap-3">
-            <span className="w-8 h-8 rounded-xl bg-emerald-400/15 border border-emerald-300/25 flex items-center justify-center shrink-0 mt-0.5 text-emerald-300">
+            <span className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-center shrink-0 mt-0.5 text-[#34C759]">
               <Wifi className="w-4 h-4" strokeWidth={1.9} />
             </span>
 
@@ -88,13 +88,13 @@ export const NetworkModePrompt: React.FC = () => {
                   type="button"
                   onClick={dismissRecoveryPrompt}
                   aria-label="Tetap di Mode Ringan"
-                  className="w-6 h-6 rounded-full flex items-center justify-center text-white/50 hover:text-white hover:bg-white/10 transition-colors shrink-0 -mr-1 -mt-0.5"
+                  className="w-6 h-6 rounded-full flex items-center justify-center text-white/50 hover:text-white hover:bg-black/[0.06] dark:hover:bg-white/10 transition-colors shrink-0 -mr-1 -mt-0.5"
                 >
                   <X className="w-3.5 h-3.5" strokeWidth={2} />
                 </button>
               </div>
               <p className="mt-1 text-xs text-white/70 leading-relaxed">
-                Kecepatan jaringan stabil kembali. Ingin mengembalikan tampilan Apple Glassmorphism
+                Kecepatan jaringan stabil kembali. Ingin mengembalikan tampilan True Liquid Glass
                 dan kualitas sampul penuh?
               </p>
 
@@ -102,14 +102,14 @@ export const NetworkModePrompt: React.FC = () => {
                 <button
                   type="button"
                   onClick={acceptNormalMode}
-                  className="px-3.5 py-1.5 rounded-full bg-white text-[#0B0B0D] hover:bg-white/90 text-xs font-semibold transition-colors whitespace-nowrap"
+                  className="px-3.5 py-1.5 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-[#FFFFFF] dark:bg-white dark:text-[#0B0B0D] dark:hover:bg-white/90 text-xs font-semibold transition-colors whitespace-nowrap"
                 >
                   Kembali ke Mode Normal
                 </button>
                 <button
                   type="button"
                   onClick={dismissRecoveryPrompt}
-                  className="px-3.5 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/[0.10] text-xs font-medium text-white/85 transition-colors whitespace-nowrap"
+                  className="px-3.5 py-1.5 rounded-full bg-black/[0.06] dark:bg-white/[0.08] hover:bg-black/[0.1] dark:hover:bg-white/[0.15] border border-slate-200/70 dark:border-white/[0.12] text-xs font-medium text-white/85 transition-colors whitespace-nowrap"
                 >
                   Tetap Mode Ringan
                 </button>

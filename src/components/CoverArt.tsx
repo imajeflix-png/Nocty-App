@@ -2,6 +2,11 @@ import React, { useEffect, useState } from 'react';
 import { Disc3 } from 'lucide-react';
 import { DEFAULT_COVER_URL } from '../data/moods';
 import { useNetworkMode } from '../context/NetworkModeContext';
+import {
+  getCachedImageSrc,
+  preloadAndCacheImage,
+  registerExternalImageEntry,
+} from '../services/imageLoaderService';
 import { resizeCoverUrlForMode } from '../utils/networkTelemetry';
 
 interface CoverArtProps {
@@ -26,12 +31,45 @@ export const CoverArt: React.FC<CoverArtProps> = ({
   const { mode } = useNetworkMode();
   const [hasError, setHasError] = useState(false);
 
+  const rawSrc = !hasError && src ? src : DEFAULT_COVER_URL;
+  const effectiveSrc = resizeCoverUrlForMode(rawSrc, mode, sizeHint);
+  const [resolvedSrc, setResolvedSrc] = useState<string>(
+    () => getCachedImageSrc(effectiveSrc) || effectiveSrc
+  );
+
   useEffect(() => {
     setHasError(false);
   }, [src]);
 
-  const rawSrc = !hasError && src ? src : DEFAULT_COVER_URL;
-  const effectiveSrc = resizeCoverUrlForMode(rawSrc, mode, sizeHint);
+  useEffect(() => {
+    const cached = getCachedImageSrc(effectiveSrc);
+    if (cached) {
+      setResolvedSrc(cached);
+      return;
+    }
+    setResolvedSrc(effectiveSrc);
+
+    let active = true;
+    if (
+      effectiveSrc &&
+      !effectiveSrc.startsWith('data:') &&
+      !effectiveSrc.startsWith('blob:')
+    ) {
+      preloadAndCacheImage(effectiveSrc)
+        .then((nextUrl) => {
+          if (active && nextUrl) {
+            setResolvedSrc(nextUrl);
+          }
+        })
+        .catch(() => {
+          // Keep direct URL on error
+        });
+    }
+    return () => {
+      active = false;
+    };
+  }, [effectiveSrc]);
+
   const isYtLetterboxedThumb =
     effectiveSrc.includes('i.ytimg.com/vi/') && effectiveSrc.includes('hqdefault');
   const shouldSpin = spinning && mode === 'normal';
@@ -48,12 +86,19 @@ export const CoverArt: React.FC<CoverArtProps> = ({
         </div>
       ) : (
         <img
-          src={effectiveSrc}
+          src={resolvedSrc}
           alt={alt}
           loading="lazy"
           decoding="async"
           referrerPolicy="no-referrer"
-          onError={() => setHasError(true)}
+          onLoad={() => registerExternalImageEntry(effectiveSrc)}
+          onError={() => {
+            if (resolvedSrc !== effectiveSrc) {
+              setResolvedSrc(effectiveSrc);
+              return;
+            }
+            setHasError(true);
+          }}
           className={`w-full h-full aspect-square object-cover ${
             isYtLetterboxedThumb ? 'scale-[1.36]' : ''
           } ${

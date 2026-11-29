@@ -1,5 +1,6 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { NetworkModeProvider } from './context/NetworkModeContext';
+import { PerformanceProvider, usePerformance } from './context/PerformanceContext';
 import { PlayerProvider, usePlayer } from './context/PlayerContext';
 import { SettingsProvider } from './context/SettingsContext';
 import { TopBar } from './components/TopBar';
@@ -8,6 +9,7 @@ import { HomeView } from './components/HomeView';
 import { ExploreView } from './components/ExploreView';
 import { CollectionView } from './components/CollectionView';
 import { LibraryView } from './components/LibraryView';
+import { PerformanceView } from './components/PerformanceView';
 import { StudioView } from './components/StudioView';
 import { SettingsView } from './components/SettingsView';
 import { RightInspectorPanel } from './components/RightInspectorPanel';
@@ -29,7 +31,16 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { useTabSwipeNavigation } from './hooks/useTabSwipeNavigation';
 
 const NoctyShell: React.FC = () => {
-  const { activeView, setActiveView, isZenMode, currentTrack, ambientPalette, toasts } = usePlayer();
+  const {
+    activeView,
+    setActiveView,
+    isZenMode,
+    currentTrack,
+    ambientPalette,
+    toasts,
+    sleepTimerMode,
+  } = usePlayer();
+  const { setActiveCoverUrlForGuard, setSleepTimerAutoSleepActive } = usePerformance();
   const { primary, secondary, gradientIntensity } = ambientPalette;
   const mainScrollRef = useRef<HTMLElement | null>(null);
   const { touchHandlers, contentStyle } = useTabSwipeNavigation({
@@ -39,8 +50,43 @@ const NoctyShell: React.FC = () => {
     scrollContainerRef: mainScrollRef,
   });
 
+  useEffect(() => {
+    if (mainScrollRef.current) {
+      mainScrollRef.current.scrollTop = 0;
+    }
+  }, [activeView]);
+
+  useEffect(() => {
+    setActiveCoverUrlForGuard(currentTrack?.coverUrl);
+  }, [currentTrack?.coverUrl, setActiveCoverUrlForGuard]);
+
+  useEffect(() => {
+    setSleepTimerAutoSleepActive(sleepTimerMode !== 'off');
+  }, [sleepTimerMode, setSleepTimerAutoSleepActive]);
+
   return (
-    <div className="relative z-10 h-screen w-screen overflow-hidden bg-transparent text-[#111318] dark:text-[#F5F5F7] flex flex-col">
+    <div className="relative z-10 h-[100dvh] w-screen overflow-hidden bg-transparent text-[#111318] dark:text-[#F5F5F7] flex flex-col">
+      {/* Global SVG Edge Refraction Filter for Apple iOS 26 Liquid Glass Focus Elements */}
+      <svg className="hidden" aria-hidden="true">
+        <defs>
+          <filter id="nocty-liquid-refraction" x="-10%" y="-10%" width="120%" height="120%">
+            <feTurbulence
+              type="fractalNoise"
+              baseFrequency="0.015"
+              numOctaves="2"
+              result="noise"
+            />
+            <feDisplacementMap
+              in="SourceGraphic"
+              in2="noise"
+              scale="5"
+              xChannelSelector="R"
+              yChannelSelector="G"
+            />
+          </filter>
+        </defs>
+      </svg>
+
       {/* Minimal Top Bar */}
       <div className="relative z-10 shrink-0">
         <TopBar />
@@ -55,7 +101,7 @@ const NoctyShell: React.FC = () => {
         <main
           ref={mainScrollRef}
           {...touchHandlers}
-          className="nocty-scroll-container relative flex-1 min-w-0 h-full rounded-t-[28px] lg:rounded-[24px] bg-white/[0.025] border border-b-0 lg:border-b border-white/[0.08] overflow-y-auto overflow-x-hidden touch-pan-y scroll-pt-8"
+          className="nocty-scroll-container relative flex-1 min-w-0 h-full rounded-t-[28px] lg:rounded-[24px] bg-white/45 dark:bg-white/[0.025] border border-b-0 lg:border-b border-white/80 dark:border-white/[0.08] overflow-y-auto overflow-x-hidden touch-pan-y scroll-pt-8"
         >
           {/* Quiet Artwork-Only Ambient Depth (zero hardcoded purple/neon fallbacks) */}
           {currentTrack && (
@@ -74,7 +120,7 @@ const NoctyShell: React.FC = () => {
 
           <div
             style={contentStyle}
-            className="relative z-10 max-w-[1360px] mx-auto px-4 sm:px-7 pt-4 sm:pt-7 pb-0 lg:pb-24"
+            className="relative z-10 max-w-[1360px] mx-auto px-4 sm:px-7 pt-3 sm:pt-7 pb-0 lg:pb-28"
           >
             <div key={activeView} className="ios-tab-enter">
               {activeView === 'home' && <HomeView />}
@@ -85,6 +131,7 @@ const NoctyShell: React.FC = () => {
               {activeView === 'playlist' && <CollectionView mode="playlist" />}
               {activeView === 'library' && <LibraryView />}
               {activeView === 'settings' && <SettingsView />}
+              {activeView === 'performance' && <PerformanceView />}
             </div>
           </div>
         </main>
@@ -129,7 +176,7 @@ const NoctyShell: React.FC = () => {
           {toasts.map((toast) => (
             <div
               key={toast.id}
-              className="ios-liquid-glass ios-drawer-enter px-4 py-2.5 rounded-xl text-xs font-medium text-white shadow-2xl"
+              className="tahoe-modal-glass ios-drawer-enter px-4 py-2.5 rounded-2xl border border-white/80 dark:border-white/30 text-xs font-medium text-white"
             >
               {toast.text}
             </div>
@@ -144,11 +191,13 @@ export default function App() {
   return (
     <ErrorBoundary>
       <SettingsProvider>
-        <NetworkModeProvider>
-          <PlayerProvider>
-            <NoctyShell />
-          </PlayerProvider>
-        </NetworkModeProvider>
+        <PerformanceProvider>
+          <NetworkModeProvider>
+            <PlayerProvider>
+              <NoctyShell />
+            </PlayerProvider>
+          </NetworkModeProvider>
+        </PerformanceProvider>
       </SettingsProvider>
     </ErrorBoundary>
   );

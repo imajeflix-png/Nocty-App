@@ -158,13 +158,13 @@ export const MobileNavBar: React.FC = () => {
 
   return (
     <>
-      {/* Backdrop & Expanded Unified Search Results Sheet (Mobile Search Orb) */}
+      {/* Backdrop & Expanded Unified Search Results Sheet (Zero blur for 60fps Android WebView) */}
       {isSearchExpanded && (
         <>
           <div
             aria-hidden="true"
             onClick={() => setIsSearchExpanded(false)}
-            className="fixed inset-0 z-[47] bg-black/50 backdrop-blur-[3px] lg:hidden"
+            className="fixed inset-0 z-[47] bg-black/60 lg:hidden"
           />
 
           <section
@@ -201,7 +201,7 @@ export const MobileNavBar: React.FC = () => {
                             key={term}
                             type="button"
                             onClick={() => applyQuickQuery(term)}
-                            className="px-3.5 py-2 rounded-full bg-white/[0.10] hover:bg-white/[0.18] border border-white/[0.16] text-xs font-medium text-white transition-colors whitespace-nowrap"
+                            className="px-3.5 py-2 rounded-full bg-white/[0.10] hover:bg-white/[0.18] border border-white/[0.16] text-xs font-medium text-white active:scale-[0.96] transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] whitespace-nowrap"
                           >
                             {term}
                           </button>
@@ -221,7 +221,7 @@ export const MobileNavBar: React.FC = () => {
                             applyQuickQuery(artist);
                             recordRecentSearch(artist);
                           }}
-                          className="px-3.5 py-2 rounded-full bg-white/[0.08] hover:bg-white/[0.16] border border-white/[0.14] text-xs font-medium text-white/90 transition-colors whitespace-nowrap"
+                          className="px-3.5 py-2 rounded-full bg-white/[0.08] hover:bg-white/[0.16] border border-white/[0.14] text-xs font-medium text-white/90 active:scale-[0.96] transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] whitespace-nowrap"
                         >
                           {artist}
                         </button>
@@ -262,120 +262,105 @@ export const MobileNavBar: React.FC = () => {
         </>
       )}
 
-      {/* Dual Floating Bottom Dock: Left 4-Tab Pill + Right Circular Search Orb */}
-      <div className="fixed bottom-4 left-4 right-4 z-50 lg:hidden flex items-center gap-2.5 pointer-events-none">
-        {/* Left: Primary 4-Tab iOS 26 Liquid Glass Pill */}
-        <nav
-          aria-label="Navigasi seluler"
-          aria-hidden={isSearchExpanded}
-          style={{
-            transitionTimingFunction: 'cubic-bezier(0.32, 0.72, 0, 1)',
-          }}
-          className={`on-artwork ios-liquid-glass-crystal h-14 rounded-full overflow-hidden transition-all duration-300 ${
-            isSearchExpanded
-              ? 'w-0 flex-[0_0_0px] opacity-0 px-0 py-0 border-0 pointer-events-none scale-95'
-              : 'flex-1 min-w-0 px-1.5 py-1.5 opacity-100 scale-100 pointer-events-auto'
-          }`}
-        >
-          <div className="relative z-10 grid grid-cols-4 gap-1 h-full">
-            {/* GPU-composited sliding clear glossy Liquid Glass lens (no nested backdrop-blur) */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-y-0 left-0 w-1/4 px-0.5 ios-spring-transform"
-              style={{
-                transform: `translate3d(${activeIndex * 100}%, 0, 0)`,
-              }}
+      {/* GlassEffectContainer: Apple iOS 26 Liquid Glass Bottom Dock + Search Orb */}
+      <div className="fixed bottom-4 left-4 right-4 z-50 lg:hidden h-14 pointer-events-none">
+        {!isSearchExpanded ? (
+          <div className="ios-island-enter flex items-center gap-2.5 h-full w-full">
+            {/* Floating Element 1: Primary 4-Tab .glassEffect(.regular.interactive(), in: .capsule) */}
+            <nav
+              aria-label="Navigasi seluler"
+              className="ios26-glass-dock pointer-events-auto flex-1 min-w-0 h-14 px-1.5 py-1.5 rounded-full"
             >
-              <div className="w-full h-full rounded-full bg-white/[0.16] border border-white/[0.32] shadow-[inset_0_1px_1px_rgba(255,255,255,0.5),0_4px_14px_rgba(0,0,0,0.35)]" />
-            </div>
-
-            {tabs.map((tab) => {
-              const Icon = tab.icon;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  tabIndex={isSearchExpanded ? -1 : 0}
-                  onClick={tab.onClick}
-                  aria-current={tab.active ? 'page' : undefined}
-                  className={`relative z-10 flex flex-col items-center justify-center gap-0.5 h-full rounded-full transition-transform duration-200 active:scale-95 min-w-0 ${
-                    tab.active ? 'text-white' : 'text-white/60 hover:text-white'
-                  }`}
+              <div className="relative z-10 grid grid-cols-4 gap-1 h-full">
+                {/* Focus Element 1: Morphing 3D Refractive Tab Lens (SVG edge refraction + scale-[1.06]) */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 left-0 w-1/4 px-0.5 ios-spring-transform"
+                  style={{
+                    transform: `translate3d(${activeIndex * 100}%, 0, 0)`,
+                  }}
                 >
-                  <Icon className="w-[18px] h-[18px] shrink-0" strokeWidth={tab.active ? 2.15 : 1.75} />
-                  <span className="text-[11px] font-medium leading-tight tracking-tight truncate max-w-full px-1">
-                    {tab.label}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </nav>
+                  <div className="tahoe-tab-lens w-full h-full rounded-full scale-[1.06] ios-spring-transform" />
+                </div>
 
-        {/* Right: Separate Glass Search Orb that morphs smoothly into full-width Search Bar */}
-        <div
-          style={{
-            transitionTimingFunction: 'cubic-bezier(0.32, 0.72, 0, 1)',
-          }}
-          className={`on-artwork ios-liquid-glass-crystal pointer-events-auto h-14 rounded-full flex items-center transition-all duration-300 ${
-            isSearchExpanded
-              ? 'flex-1 w-full px-4 gap-2.5'
-              : 'w-14 shrink-0 justify-center'
-          }`}
-        >
-          {isSearchExpanded ? (
-            <>
-              <Search className="w-4 h-4 text-white/75 shrink-0" strokeWidth={2} />
-              <input
-                ref={searchInputRef}
-                type="search"
-                value={localInput}
-                onChange={(e) => setLocalInput(e.target.value)}
-                onFocus={() => setIsMobileSearchFocused(true)}
-                onBlur={() => setIsMobileSearchFocused(false)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    skipNextDebounceRef.current = true;
-                    setSearchQuery(localInput);
-                    if (localInput.trim()) {
-                      recordRecentSearch(localInput);
-                    }
-                    e.currentTarget.blur();
-                  }
-                }}
-                autoComplete="off"
-                autoCorrect="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                enterKeyHint="search"
-                placeholder="Cari lagu, artis, atau MV..."
-                aria-label="Cari lagu, artis, atau MV"
-                className="relative z-10 flex-1 min-w-0 bg-transparent text-sm text-white placeholder-white/50 focus:outline-none [&::-webkit-search-cancel-button]:hidden"
-              />
-              {isSearching && trimmedQuery && (
-                <Loader2 className="relative z-10 w-4 h-4 text-white/75 animate-spin shrink-0" strokeWidth={2} />
-              )}
-              <button
-                type="button"
-                onClick={closeSearchOrb}
-                aria-label="Tutup pencarian"
-                className="relative z-10 w-8 h-8 rounded-full bg-white/[0.14] hover:bg-white/[0.22] flex items-center justify-center text-white transition-colors shrink-0 active:scale-95"
-              >
-                <X className="w-4 h-4" strokeWidth={2} />
-              </button>
-            </>
-          ) : (
+                {tabs.map((tab) => {
+                  const Icon = tab.icon;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={tab.onClick}
+                      aria-current={tab.active ? 'page' : undefined}
+                      className={`group relative z-10 flex flex-col items-center justify-center gap-0.5 h-full rounded-full transition-transform duration-200 ease-[cubic-bezier(0.2,0.8,0.2,1)] active:scale-[0.95] hover:scale-[1.03] hover:shadow-[inset_0_1px_1px_rgba(255,255,255,0.55)] active:shadow-[inset_0_1px_1.5px_rgba(255,255,255,0.75)] min-w-0 ${
+                        tab.active
+                          ? 'scale-[1.06] text-[#007AFF] dark:text-white'
+                          : 'text-white/65 hover:text-white'
+                      }`}
+                    >
+                      <Icon className="w-[18px] h-[18px] shrink-0" strokeWidth={tab.active ? 2.2 : 1.75} />
+                      <span className="text-[11px] font-medium leading-tight tracking-tight truncate max-w-full px-1">
+                        {tab.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </nav>
+
+            {/* Focus Element 2: Interactive Circular Search Orb (SVG edge refraction + specular shimmer) */}
             <button
               type="button"
               onClick={openSearchOrb}
               aria-label="Buka pencarian"
-              className="relative z-10 w-full h-full rounded-full flex items-center justify-center text-white active:scale-95 transition-transform"
+              className="ios26-search-orb pointer-events-auto w-14 h-14 shrink-0 rounded-full flex items-center justify-center text-white active:scale-[0.95] hover:scale-[1.03]"
             >
               <Search className="w-5 h-5" strokeWidth={2} />
             </button>
-          )}
-        </div>
+          </div>
+        ) : (
+          /* Expanded Morphing Search Capsule (no SVG filter on bar to preserve 60fps 2-element limit) */
+          <div className="ios26-glass-dock ios-island-enter pointer-events-auto h-14 w-full px-4 gap-2.5 rounded-full flex items-center">
+            <Search className="w-4 h-4 text-white/80 shrink-0" strokeWidth={2} />
+            <input
+              ref={searchInputRef}
+              type="search"
+              value={localInput}
+              onChange={(e) => setLocalInput(e.target.value)}
+              onFocus={() => setIsMobileSearchFocused(true)}
+              onBlur={() => setIsMobileSearchFocused(false)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  skipNextDebounceRef.current = true;
+                  setSearchQuery(localInput);
+                  if (localInput.trim()) {
+                    recordRecentSearch(localInput);
+                  }
+                  e.currentTarget.blur();
+                }
+              }}
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              enterKeyHint="search"
+              placeholder="Cari lagu, artis, atau MV..."
+              aria-label="Cari lagu, artis, atau MV"
+              className="relative z-10 flex-1 min-w-0 bg-transparent text-sm text-white placeholder-[#111318]/45 dark:placeholder-white/55 focus:outline-none [&::-webkit-search-cancel-button]:hidden"
+            />
+            {isSearching && trimmedQuery && (
+              <Loader2 className="relative z-10 w-4 h-4 text-white/80 animate-spin shrink-0" strokeWidth={2} />
+            )}
+            <button
+              type="button"
+              onClick={closeSearchOrb}
+              aria-label="Tutup pencarian"
+              className="relative z-10 w-8 h-8 rounded-full bg-black/[0.08] dark:bg-white/[0.16] hover:bg-black/[0.14] dark:hover:bg-white/[0.24] flex items-center justify-center text-white transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] shrink-0 active:scale-[0.96]"
+            >
+              <X className="w-4 h-4" strokeWidth={2} />
+            </button>
+          </div>
+        )}
       </div>
     </>
   );

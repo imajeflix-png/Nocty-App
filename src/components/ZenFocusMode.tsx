@@ -1,22 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft,
   Check,
   ChevronDown,
-  Clock,
   Disc3,
   Film,
-  Gauge,
   Heart,
-  HeartHandshake,
   Image as ImageIcon,
-  Link2,
   ListOrdered,
   Loader2,
   MoreHorizontal,
   Pause,
   Play,
-  Receipt,
   RefreshCw,
   Repeat,
   Repeat1,
@@ -32,9 +26,9 @@ import { loadYouTubeIframeApi, usePlayer } from '../context/PlayerContext';
 import { formatDuration } from '../utils/audioUtils';
 import { triggerHaptic } from '../utils/haptics';
 import { AppleEmoji } from './AppleEmoji';
+import { ControlPanelModal } from './ControlPanelModal';
 import { CoverArt } from './CoverArt';
 import { EqualizerBars } from './EqualizerBars';
-import { IosLiquidGlassSwitchTrack } from './IosLiquidGlassSwitch';
 import { LyricsLayoutMode, SyncedLyricsList } from './SyncedLyricsList';
 
 type FocusViewMode = 'cover' | 'vinyl' | 'mv';
@@ -48,22 +42,6 @@ const FOCUS_VIEW_MODES: Array<{
   { id: 'vinyl', label: 'Vinyl', icon: Disc3 },
   { id: 'mv', label: 'Official MV', icon: Film },
 ];
-
-type ControlCenterView = 'grid' | 'sleep' | 'speed';
-
-const SLEEP_PRESETS = [5, 10, 15, 30, 45, 60];
-const SPEED_PRESETS = [0.75, 0.9, 1, 1.1, 1.25, 1.5];
-
-function formatSleepCountdown(totalSeconds: number): string {
-  const safe = Math.max(0, Math.floor(totalSeconds));
-  const hrs = Math.floor(safe / 3600);
-  const mins = Math.floor((safe % 3600) / 60);
-  const secs = safe % 60;
-  if (hrs > 0) {
-    return `${hrs}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-  }
-  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-}
 
 export const ZenFocusMode: React.FC = () => {
   const { mode: networkMode, isAppInBackground } = useNetworkMode();
@@ -89,16 +67,7 @@ export const ZenFocusMode: React.FC = () => {
     isResolvingAmbientVideo,
     setIsFocusMvActive,
     isAmbientVideoEnabled,
-    toggleAmbientVideo,
-    sleepTimerRemaining,
-    sleepTimerMode,
-    setSleepTimerMinutes,
-    setSleepTimerEndOfTrack,
-    cancelSleepTimer,
     playbackRate,
-    setPlaybackRate,
-    preservesPitch,
-    togglePreservesPitch,
     playTrack,
     togglePlayPause,
     playNext,
@@ -112,8 +81,6 @@ export const ZenFocusMode: React.FC = () => {
     removeFromQueue,
     clearUpcomingQueue,
     setIsStudioSheetOpen,
-    setIsTwinModalOpen,
-    setIsSlipModalOpen,
     resolvedTheme,
     isDynamicThemeSync,
     pushToast,
@@ -124,7 +91,6 @@ export const ZenFocusMode: React.FC = () => {
   const [isQueueOpen, setIsQueueOpen] = useState(false);
   const [isMvPickerOpen, setIsMvPickerOpen] = useState(false);
   const [isControlCenterOpen, setIsControlCenterOpen] = useState(false);
-  const [controlCenterView, setControlCenterView] = useState<ControlCenterView>('grid');
   const [linkCopiedFeedback, setLinkCopiedFeedback] = useState(false);
   const [mvEmbedFailed, setMvEmbedFailed] = useState(false);
   const [focusViewMode, setFocusViewMode] = useState<FocusViewMode>('cover');
@@ -239,7 +205,6 @@ export const ZenFocusMode: React.FC = () => {
       setIsQueueOpen(false);
       setIsMvPickerOpen(false);
       setIsControlCenterOpen(false);
-      setControlCenterView('grid');
       setIsDraggingDown(false);
       setShowcaseDragX(0);
       setIsDraggingShowcase(false);
@@ -252,7 +217,6 @@ export const ZenFocusMode: React.FC = () => {
       if (e.key === 'Escape') {
         if (isControlCenterOpen) {
           setIsControlCenterOpen(false);
-          setControlCenterView('grid');
         } else if (isMvPickerOpen) {
           setIsMvPickerOpen(false);
         } else if (isQueueOpen) {
@@ -502,7 +466,6 @@ export const ZenFocusMode: React.FC = () => {
     0,
     FOCUS_VIEW_MODES.findIndex((m) => m.id === focusViewMode)
   );
-  const isSleepActive = sleepTimerMode !== 'off';
 
   const selectFocusMode = (nextMode: FocusViewMode) => {
     if (nextMode === focusViewMode) return;
@@ -691,14 +654,14 @@ export const ZenFocusMode: React.FC = () => {
       } ${
         isAmbientVideoShowing
           ? 'bg-[#08080A] on-artwork'
-          : 'bg-[#EEF1F6] dark:bg-[#08080A]'
+          : 'bg-[#F4F6FA] dark:bg-[#08080A]'
       }`}
     >
       {/* Internal Solid Base + Fullscreen Official Music Video OR Cover Ambient Glow */}
       <div
         aria-hidden="true"
         className={`pointer-events-none absolute inset-0 overflow-hidden ${
-          isAmbientVideoShowing ? 'bg-[#08080A]' : 'bg-[#F2F4F8] dark:bg-[#08080A]'
+          isAmbientVideoShowing ? 'bg-[#08080A]' : 'bg-[#F4F6FA] dark:bg-[#08080A]'
         }`}
       >
         {isAmbientVideoShowing && ambientVideoId ? (
@@ -804,7 +767,6 @@ export const ZenFocusMode: React.FC = () => {
             type="button"
             onClick={() => {
               triggerHaptic(12);
-              setControlCenterView('grid');
               setIsControlCenterOpen(true);
             }}
             aria-label="Panel Kontrol Cepat"
@@ -841,38 +803,47 @@ export const ZenFocusMode: React.FC = () => {
               }}
               className={`flex items-center ${!isDraggingShowcase ? 'ios-spring-transform' : ''}`}
             >
-              {/* Slide 0: Sampul */}
+              {/* Slide 0: Sampul (Tahoe 26 Soft Lighting + Static Cover Color Bleed) */}
               <div className="w-full shrink-0 flex items-center justify-center py-2">
                 <div className="relative">
                   <div
                     aria-hidden="true"
-                    className="ambient-aura-layer absolute -inset-5 top-4 rounded-3xl blur-3xl transition-all duration-1000"
+                    className="ambient-aura-layer pointer-events-none absolute -inset-5 rounded-[34px] opacity-25 blur-2xl"
                     style={{
-                      opacity: Math.min(0.65, gradientIntensity * 1.1),
-                      background: `radial-gradient(circle, rgba(${primary.r}, ${primary.g}, ${primary.b}, 0.85), rgba(${secondary.r}, ${secondary.g}, ${secondary.b}, 0.6), transparent 72%)`,
+                      background: `radial-gradient(circle, rgba(${primary.r}, ${primary.g}, ${primary.b}, 0.95), rgba(${secondary.r}, ${secondary.g}, ${secondary.b}, 0.8), transparent 72%)`,
                     }}
                   />
-                  <CoverArt
-                    src={currentTrack?.coverUrl}
-                    alt={currentTrack?.title || 'Nocty'}
-                    sizeHint={networkMode === 'lite' ? 'sm' : 'lg'}
-                    className="relative w-56 h-56 sm:w-64 sm:h-64 lg:w-72 lg:h-72 shadow-[0_24px_60px_rgba(0,0,0,0.65)] ring-1 ring-white/15"
-                    roundedClass="rounded-[20px]"
-                  />
+                  <div className="relative rounded-[26px] border border-white/80 dark:border-white/30 shadow-[0_14px_34px_rgba(15,23,42,0.12)] dark:shadow-[0_18px_40px_rgba(0,0,0,0.32)] overflow-hidden">
+                    <CoverArt
+                      src={currentTrack?.coverUrl}
+                      alt={currentTrack?.title || 'Nocty'}
+                      sizeHint={networkMode === 'lite' ? 'sm' : 'lg'}
+                      className="w-56 h-56 sm:w-64 sm:h-64 lg:w-72 lg:h-72"
+                      roundedClass="rounded-[26px]"
+                    />
+                  </div>
                 </div>
               </div>
 
-              {/* Slide 1: Turntable Vinyl */}
+              {/* Slide 1: Turntable Vinyl (Tahoe 26 Soft Rim & Color Bleed) */}
               <div className="w-full shrink-0 flex items-center justify-center py-2">
-                <div className="on-artwork relative w-60 h-60 sm:w-72 sm:h-72 lg:w-80 lg:h-80 rounded-[20px] bg-gradient-to-br from-[#1C1D24] via-[#121318] to-[#0B0B0E] border border-white/15 shadow-[0_26px_65px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.18)] p-4 flex items-center justify-center overflow-hidden">
-                  {/* Ambient Turntable Subtle Glow */}
+                <div className="relative">
                   <div
                     aria-hidden="true"
-                    className="ambient-aura-layer pointer-events-none absolute -inset-4 blur-2xl opacity-35"
+                    className="ambient-aura-layer pointer-events-none absolute -inset-4 rounded-[34px] opacity-25 blur-2xl"
                     style={{
-                      background: `radial-gradient(circle at 35% 35%, rgba(${primary.r}, ${primary.g}, ${primary.b}, 0.75), transparent 65%)`,
+                      background: `radial-gradient(circle at 35% 35%, rgba(${primary.r}, ${primary.g}, ${primary.b}, 0.95), rgba(${secondary.r}, ${secondary.g}, ${secondary.b}, 0.75), transparent 72%)`,
                     }}
                   />
+                  <div className="on-artwork relative w-60 h-60 sm:w-72 sm:h-72 lg:w-80 lg:h-80 rounded-[26px] bg-gradient-to-br from-[#1C1D24] via-[#121318] to-[#0B0B0E] border border-white/30 shadow-[0_16px_38px_rgba(0,0,0,0.34),inset_0_1px_1px_rgba(255,255,255,0.28)] p-4 flex items-center justify-center overflow-hidden">
+                    {/* Ambient Turntable Subtle Glow */}
+                    <div
+                      aria-hidden="true"
+                      className="ambient-aura-layer pointer-events-none absolute -inset-4 blur-2xl opacity-25"
+                      style={{
+                        background: `radial-gradient(circle at 35% 35%, rgba(${primary.r}, ${primary.g}, ${primary.b}, 0.8), transparent 65%)`,
+                      }}
+                    />
 
                   {/* Metallic Platter Base */}
                   <div className="relative w-[86%] h-[86%] rounded-full bg-gradient-to-br from-white/10 to-black/70 p-1.5 shadow-[0_14px_34px_rgba(0,0,0,0.85)] ring-1 ring-white/10 flex items-center justify-center">
@@ -935,15 +906,16 @@ export const ZenFocusMode: React.FC = () => {
                     </div>
                   </div>
                 </div>
+                </div>
               </div>
 
               {/* Slide 2: Official MV */}
               <div className="w-full shrink-0 flex items-center justify-center py-2">
-                <div className="on-artwork relative w-60 h-60 sm:w-72 sm:h-72 lg:w-80 lg:h-80 rounded-[20px] overflow-hidden flex flex-col items-center justify-center p-5 text-center">
+                <div className="on-artwork relative w-60 h-60 sm:w-72 sm:h-72 lg:w-80 lg:h-80 rounded-[26px] overflow-hidden flex flex-col items-center justify-center p-5 text-center">
                   {isAmbientVideoShowing ? (
                     <div className="w-full h-full" />
                   ) : (
-                    <div className="ios-liquid-glass-dark w-full h-full rounded-[20px] flex flex-col items-center justify-center p-5">
+                    <div className="tahoe-modal-glass w-full h-full rounded-[26px] border border-white/30 flex flex-col items-center justify-center p-5">
                       {isResolvingAmbientVideo ? (
                         <div className="flex items-center gap-2 text-xs font-medium text-white/85">
                           <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={2.1} />
@@ -1187,11 +1159,11 @@ export const ZenFocusMode: React.FC = () => {
             </button>
           </div>
 
-          {/* 5. Open Synced Lyrics Box Directly Below (Lightweight Card vs Seamless Editorial Mode) */}
+          {/* 5. Open Synced Lyrics Box Directly Below (Tahoe Glass Card vs Seamless Editorial Mode) */}
           <div
             className={
               lyricsLayoutMode === 'glass'
-                ? 'w-full h-[360px] sm:h-[400px] rounded-[20px] bg-white/[0.05] border border-white/[0.12] overflow-hidden flex flex-col transition-all duration-300'
+                ? 'w-full h-[360px] sm:h-[400px] rounded-[26px] bg-white/75 dark:bg-white/[0.06] border border-white/80 dark:border-white/30 shadow-[0_8px_24px_rgba(15,23,42,0.06)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.22)] overflow-hidden flex flex-col transition-all duration-300'
                 : 'w-full h-[380px] sm:h-[420px] bg-transparent border-0 shadow-none overflow-hidden flex flex-col transition-all duration-300'
             }
           >
@@ -1205,402 +1177,42 @@ export const ZenFocusMode: React.FC = () => {
         </div>
       </div>
 
-      {/* iOS Control Center Glass Drawer (opened via ••• button) */}
-      {isControlCenterOpen && (
-        <div
-          className="fixed inset-0 z-40 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/55 backdrop-blur-sm"
-          onClick={() => {
-            setIsControlCenterOpen(false);
-            setControlCenterView('grid');
-          }}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Panel Kontrol Cepat Now Playing"
-            onClick={(e) => e.stopPropagation()}
-            className="ios-liquid-glass ios-drawer-enter relative w-full sm:max-w-[440px] rounded-t-[30px] sm:rounded-[30px] p-5 pb-7 overflow-hidden"
-          >
-            {/* Grab Handle on mobile */}
-            <div className="sm:hidden w-10 h-1 rounded-full bg-white/30 mx-auto mb-3.5" />
-
-            {/* Header */}
-            <div className="relative z-10 flex items-center justify-between gap-3 mb-4">
-              <div className="flex items-center gap-2.5 min-w-0">
-                {controlCenterView !== 'grid' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic(12);
-                      setControlCenterView('grid');
-                    }}
-                    aria-label="Kembali ke Panel Kontrol"
-                    className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/16 flex items-center justify-center text-white transition-colors shrink-0"
-                  >
-                    <ArrowLeft className="w-4 h-4" strokeWidth={2} />
-                  </button>
-                )}
-                <div className="min-w-0">
-                  <h2 className="font-display text-base font-bold text-white truncate">
-                    {controlCenterView === 'sleep'
-                      ? 'Sleep Timer'
-                      : controlCenterView === 'speed'
-                        ? 'Kecepatan & Nada'
-                        : 'Pusat Kontrol'}
-                  </h2>
-                  <p className="text-xs text-white/60 truncate">
-                    {currentTrack ? `${currentTrack.title} · ${currentTrack.artist}` : 'Nocty Audio'}
-                  </p>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setIsControlCenterOpen(false);
-                  setControlCenterView('grid');
-                }}
-                aria-label="Tutup panel kontrol"
-                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/18 flex items-center justify-center text-white/80 hover:text-white transition-colors shrink-0"
-              >
-                <X className="w-4 h-4" strokeWidth={2} />
-              </button>
-            </div>
-
-            {/* Subview 1: 2x3 Symmetrical Control Center Glass Tile Grid */}
-            {controlCenterView === 'grid' && (
-              <div className="relative z-10 grid grid-cols-2 sm:grid-cols-3 gap-3">
-                {/* 1. Mode Video/MV */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic(12);
-                    toggleAmbientVideo();
-                    if (!isAmbientVideoEnabled && focusViewMode !== 'mv') {
-                      setFocusViewMode('mv');
-                    }
-                  }}
-                  className={`min-h-[104px] p-3.5 rounded-[22px] border flex flex-col justify-between text-left transition-transform active:scale-[0.97] ${
-                    isAmbientVideoEnabled
-                      ? 'bg-white text-[#0B0B0D] border-white/40 shadow-lg'
-                      : 'bg-white/[0.08] hover:bg-white/[0.14] border-white/[0.16] text-white'
-                  }`}
-                >
-                  <span
-                    className={`w-9 h-9 rounded-xl flex items-center justify-center ${
-                      isAmbientVideoEnabled ? 'bg-black/10' : 'bg-white/12'
-                    }`}
-                  >
-                    <Film className="w-4 h-4" strokeWidth={2} />
-                  </span>
-                  <div className="pt-2">
-                    <p className="text-xs font-semibold leading-tight">Mode Video / MV</p>
-                    <p
-                      className={`text-[11px] mt-0.5 leading-tight ${
-                        isAmbientVideoEnabled ? 'opacity-70' : 'text-white/55'
-                      }`}
-                    >
-                      {isAmbientVideoEnabled ? 'Aktif' : 'Nonaktif'}
-                    </p>
-                  </div>
-                </button>
-
-                {/* 2. Sleep Timer */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic(12);
-                    setControlCenterView('sleep');
-                  }}
-                  className={`min-h-[104px] p-3.5 rounded-[22px] border flex flex-col justify-between text-left transition-transform active:scale-[0.97] ${
-                    isSleepActive
-                      ? 'bg-white text-[#0B0B0D] border-white/40 shadow-lg'
-                      : 'bg-white/[0.08] hover:bg-white/[0.14] border-white/[0.16] text-white'
-                  }`}
-                >
-                  <span
-                    className={`w-9 h-9 rounded-xl flex items-center justify-center ${
-                      isSleepActive ? 'bg-black/10' : 'bg-white/12'
-                    }`}
-                  >
-                    <Clock className="w-4 h-4" strokeWidth={2} />
-                  </span>
-                  <div className="pt-2">
-                    <p className="text-xs font-semibold leading-tight">Sleep Timer</p>
-                    <p
-                      className={`font-mono-tabular text-[11px] mt-0.5 leading-tight ${
-                        isSleepActive ? 'opacity-75 font-semibold' : 'text-white/55'
-                      }`}
-                    >
-                      {sleepTimerMode === 'countdown' && sleepTimerRemaining !== null
-                        ? formatSleepCountdown(sleepTimerRemaining)
-                        : sleepTimerMode === 'end_of_track'
-                          ? 'Akhir lagu'
-                          : 'Mati'}
-                    </p>
-                  </div>
-                </button>
-
-                {/* 3. Atur Kecepatan / Nada */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic(12);
-                    setControlCenterView('speed');
-                  }}
-                  className={`min-h-[104px] p-3.5 rounded-[22px] border flex flex-col justify-between text-left transition-transform active:scale-[0.97] ${
-                    playbackRate !== 1 || !preservesPitch
-                      ? 'bg-white text-[#0B0B0D] border-white/40 shadow-lg'
-                      : 'bg-white/[0.08] hover:bg-white/[0.14] border-white/[0.16] text-white'
-                  }`}
-                >
-                  <span
-                    className={`w-9 h-9 rounded-xl flex items-center justify-center ${
-                      playbackRate !== 1 || !preservesPitch ? 'bg-black/10' : 'bg-white/12'
-                    }`}
-                  >
-                    <Gauge className="w-4 h-4" strokeWidth={2} />
-                  </span>
-                  <div className="pt-2">
-                    <p className="text-xs font-semibold leading-tight">Kecepatan &amp; Nada</p>
-                    <p
-                      className={`font-mono-tabular text-[11px] mt-0.5 leading-tight ${
-                        playbackRate !== 1 || !preservesPitch ? 'opacity-75 font-semibold' : 'text-white/55'
-                      }`}
-                    >
-                      {playbackRate}x · {preservesPitch ? 'Normal' : 'Vinyl'}
-                    </p>
-                  </div>
-                </button>
-
-                {/* 4. Nocty Twin */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic(12);
-                    setIsControlCenterOpen(false);
-                    setIsTwinModalOpen(true);
-                  }}
-                  className="min-h-[104px] p-3.5 rounded-[22px] border bg-white/[0.08] hover:bg-white/[0.14] border-white/[0.16] text-white flex flex-col justify-between text-left transition-transform active:scale-[0.97]"
-                >
-                  <span className="w-9 h-9 rounded-xl bg-white/12 flex items-center justify-center">
-                    <HeartHandshake className="w-4 h-4" strokeWidth={2} />
-                  </span>
-                  <div className="pt-2">
-                    <p className="text-xs font-semibold leading-tight">Nocty Twin</p>
-                    <p className="text-[11px] text-white/55 mt-0.5 leading-tight">
-                      Dengar bareng
-                    </p>
-                  </div>
-                </button>
-
-                {/* 5. Cetak Slip Nocty */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic(12);
-                    setIsControlCenterOpen(false);
-                    setIsSlipModalOpen(true);
-                  }}
-                  className="min-h-[104px] p-3.5 rounded-[22px] border bg-white/[0.08] hover:bg-white/[0.14] border-white/[0.16] text-white flex flex-col justify-between text-left transition-transform active:scale-[0.97]"
-                >
-                  <span className="w-9 h-9 rounded-xl bg-white/12 flex items-center justify-center">
-                    <Receipt className="w-4 h-4" strokeWidth={2} />
-                  </span>
-                  <div className="pt-2">
-                    <p className="text-xs font-semibold leading-tight">Cetak Slip Nocty</p>
-                    <p className="text-[11px] text-white/55 mt-0.5 leading-tight">
-                      Struk 9:16
-                    </p>
-                  </div>
-                </button>
-
-                {/* 6. Salin Tautan */}
-                <button
-                  type="button"
-                  onClick={handleCopyTrackLink}
-                  className={`min-h-[104px] p-3.5 rounded-[22px] border flex flex-col justify-between text-left transition-transform active:scale-[0.97] ${
-                    linkCopiedFeedback
-                      ? 'bg-white text-[#0B0B0D] border-white/40 shadow-lg'
-                      : 'bg-white/[0.08] hover:bg-white/[0.14] border-white/[0.16] text-white'
-                  }`}
-                >
-                  <span
-                    className={`w-9 h-9 rounded-xl flex items-center justify-center ${
-                      linkCopiedFeedback ? 'bg-black/10' : 'bg-white/12'
-                    }`}
-                  >
-                    {linkCopiedFeedback ? (
-                      <Check className="w-4 h-4" strokeWidth={2.3} />
-                    ) : (
-                      <Link2 className="w-4 h-4" strokeWidth={2} />
-                    )}
-                  </span>
-                  <div className="pt-2">
-                    <p className="text-xs font-semibold leading-tight">Salin Tautan</p>
-                    <p
-                      className={`text-[11px] mt-0.5 leading-tight ${
-                        linkCopiedFeedback ? 'opacity-75 font-semibold' : 'text-white/55'
-                      }`}
-                    >
-                      {linkCopiedFeedback ? 'Tersalin!' : 'Bagikan lagu'}
-                    </p>
-                  </div>
-                </button>
-
-                {currentTrack?.sourceType !== 'local' && networkMode === 'normal' && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        triggerHaptic(12);
-                        setIsControlCenterOpen(false);
-                        setIsMvPickerOpen(true);
-                      }}
-                      className="col-span-2 sm:col-span-3 rounded-[20px] border bg-white/[0.08] hover:bg-white/[0.14] border-white/[0.16] text-white px-4 py-3 flex items-center justify-between gap-3 text-left transition-transform active:scale-[0.98]"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <span className="w-8 h-8 rounded-xl bg-white/12 flex items-center justify-center shrink-0">
-                          <RefreshCw className="w-4 h-4" strokeWidth={2} />
-                        </span>
-                        <div className="min-w-0">
-                          <p className="text-xs font-semibold leading-tight">Ganti Sumber MV</p>
-                          <p className="text-[11px] text-white/55 truncate mt-0.5">
-                            {ambientVideoCandidates.length > 0
-                              ? `${ambientVideoCandidates.length} video klip tersedia`
-                              : 'Cari ulang sumber video klip resmi'}
-                          </p>
-                        </div>
-                      </div>
-                    </button>
-                  )}
-              </div>
-            )}
-
-            {/* Subview 2: Sleep Timer Presets */}
-            {controlCenterView === 'sleep' && (
-              <div className="relative z-10 space-y-3">
-                {isSleepActive && (
-                  <div className="rounded-2xl bg-white/[0.09] border border-white/[0.12] px-4 py-3 flex items-center justify-between gap-3">
-                    <div>
-                      <p className="text-[11px] text-white/60">Timer berjalan</p>
-                      <p className="font-mono-tabular text-base font-bold text-white">
-                        {sleepTimerMode === 'countdown' && sleepTimerRemaining !== null
-                          ? formatSleepCountdown(sleepTimerRemaining)
-                          : 'Akhir lagu ini'}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        triggerHaptic(12);
-                        cancelSleepTimer();
-                      }}
-                      className="px-3.5 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-xs font-semibold text-white transition-colors"
-                    >
-                      Matikan
-                    </button>
-                  </div>
-                )}
-
-                <div className="grid grid-cols-3 gap-2.5">
-                  {SLEEP_PRESETS.map((mins) => (
-                    <button
-                      key={mins}
-                      type="button"
-                      onClick={() => {
-                        triggerHaptic(12);
-                        setSleepTimerMinutes(mins);
-                        setControlCenterView('grid');
-                      }}
-                      className="py-3 px-2 rounded-2xl bg-white/[0.08] hover:bg-white/[0.16] border border-white/[0.14] text-xs font-semibold text-white active:scale-[0.97] transition-transform"
-                    >
-                      <span className="font-mono-tabular">{mins}</span> menit
-                    </button>
-                  ))}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic(12);
-                    setSleepTimerEndOfTrack();
-                    setControlCenterView('grid');
-                  }}
-                  className={`w-full py-3 px-4 rounded-2xl flex items-center justify-between text-xs font-semibold transition-colors ${
-                    sleepTimerMode === 'end_of_track'
-                      ? 'bg-white text-[#0B0B0D]'
-                      : 'bg-white/[0.08] hover:bg-white/[0.15] border border-white/[0.14] text-white'
-                  }`}
-                >
-                  <span>Berhenti di akhir lagu ini</span>
-                  {sleepTimerMode === 'end_of_track' && <Check className="w-4 h-4" strokeWidth={2.4} />}
-                </button>
-              </div>
-            )}
-
-            {/* Subview 3: Speed & Pitch Adjustment */}
-            {controlCenterView === 'speed' && (
-              <div className="relative z-10 space-y-3.5">
-                <div className="grid grid-cols-3 gap-2.5">
-                  {SPEED_PRESETS.map((rate) => {
-                    const active = Math.abs(playbackRate - rate) < 0.01;
-                    return (
-                      <button
-                        key={rate}
-                        type="button"
-                        onClick={() => {
-                          triggerHaptic(12);
-                          setPlaybackRate(rate);
-                        }}
-                        className={`py-3 px-2 rounded-2xl border text-xs font-semibold font-mono-tabular active:scale-[0.97] transition-transform ${
-                          active
-                            ? 'bg-white text-[#0B0B0D] border-white/40 shadow-md'
-                            : 'bg-white/[0.08] hover:bg-white/[0.15] border-white/[0.14] text-white'
-                        }`}
-                      >
-                        {rate === 1 ? '1.0x Normal' : `${rate}x`}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic(12);
-                    togglePreservesPitch();
-                  }}
-                  className="w-full rounded-2xl bg-white/[0.08] hover:bg-white/[0.13] border border-white/[0.14] px-4 py-3 flex items-center justify-between gap-3 text-left transition-colors"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-semibold text-white">Kunci Nada (Pitch Lock)</p>
-                    <p className="text-[11px] text-white/60 mt-0.5 leading-snug">
-                      {preservesPitch
-                        ? 'Aktif — nada tetap sama saat kecepatan diubah'
-                        : 'Mati — nada turun/naik ala piringan hitam (MP3/Stream)'}
-                    </p>
-                  </div>
-                  <IosLiquidGlassSwitchTrack checked={preservesPitch} size="compact" />
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+      {/* Modal Panel Kontrol Now Playing (iOS 26 Liquid Glass + EQ 5-Band + Sleep Timer + Aksi Cepat) */}
+      <ControlPanelModal
+        isOpen={isControlCenterOpen}
+        onClose={() => setIsControlCenterOpen(false)}
+        onOpenMvPicker={() => setIsMvPickerOpen(true)}
+        onFocusMvMode={() => {
+          if (focusViewMode !== 'mv') {
+            setFocusViewMode('mv');
+          }
+        }}
+        linkCopiedFeedback={linkCopiedFeedback}
+        onCopyTrackLink={handleCopyTrackLink}
+      />
 
       {/* Queue Overlay (opened via Antrean button) */}
       {isQueueOpen && (
         <div
-          className="fixed inset-0 z-30 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/65 backdrop-blur-sm"
+          className="fixed inset-0 z-30 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/35 dark:bg-black/45"
           onClick={() => setIsQueueOpen(false)}
         >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Antrean Pemutaran"
-            onClick={(e) => e.stopPropagation()}
-            className="ios-liquid-glass ios-drawer-enter relative w-full sm:max-w-lg h-[78vh] sm:h-[74vh] rounded-t-3xl sm:rounded-3xl overflow-hidden flex flex-col"
-          >
+          <div className="relative w-full sm:max-w-lg" onClick={(e) => e.stopPropagation()}>
+            {currentTrack && (
+              <div
+                aria-hidden="true"
+                className="ambient-aura-layer pointer-events-none absolute -inset-3 rounded-[34px] opacity-25 blur-2xl"
+                style={{
+                  background: `radial-gradient(circle at 25% 25%, rgba(${primary.r}, ${primary.g}, ${primary.b}, 0.95), rgba(${secondary.r}, ${secondary.g}, ${secondary.b}, 0.8), transparent 74%)`,
+                }}
+              />
+            )}
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Antrean Pemutaran"
+              className="tahoe-modal-glass ios-drawer-enter relative w-full h-[78vh] sm:h-[74vh] rounded-t-[26px] sm:rounded-[26px] border border-white/80 dark:border-white/30 overflow-hidden flex flex-col"
+            >
             <div className="flex flex-col gap-2 px-5 py-3.5 border-b border-white/[0.08] shrink-0">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
@@ -1716,6 +1328,7 @@ export const ZenFocusMode: React.FC = () => {
                 })
               )}
             </div>
+            </div>
           </div>
         </div>
       )}
@@ -1723,16 +1336,25 @@ export const ZenFocusMode: React.FC = () => {
       {/* MV Source Picker Overlay (opened via 'Ganti Sumber MV') */}
       {isMvPickerOpen && (
         <div
-          className="fixed inset-0 z-30 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/65 backdrop-blur-sm"
+          className="fixed inset-0 z-30 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/35 dark:bg-black/45"
           onClick={() => setIsMvPickerOpen(false)}
         >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Pilih Sumber Official MV"
-            onClick={(e) => e.stopPropagation()}
-            className="ios-liquid-glass ios-drawer-enter relative w-full sm:max-w-md max-h-[72vh] rounded-t-3xl sm:rounded-3xl overflow-hidden flex flex-col"
-          >
+          <div className="relative w-full sm:max-w-md" onClick={(e) => e.stopPropagation()}>
+            {currentTrack && (
+              <div
+                aria-hidden="true"
+                className="ambient-aura-layer pointer-events-none absolute -inset-3 rounded-[34px] opacity-25 blur-2xl"
+                style={{
+                  background: `radial-gradient(circle at 25% 25%, rgba(${primary.r}, ${primary.g}, ${primary.b}, 0.95), rgba(${secondary.r}, ${secondary.g}, ${secondary.b}, 0.8), transparent 74%)`,
+                }}
+              />
+            )}
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Pilih Sumber Official MV"
+              className="tahoe-modal-glass ios-drawer-enter relative w-full max-h-[72vh] rounded-t-[26px] sm:rounded-[26px] border border-white/80 dark:border-white/30 overflow-hidden flex flex-col"
+            >
             <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-white/[0.08] shrink-0">
               <div>
                 <h2 className="font-display text-base font-semibold text-white">
@@ -1810,6 +1432,7 @@ export const ZenFocusMode: React.FC = () => {
                   );
                 })
               )}
+            </div>
             </div>
           </div>
         </div>

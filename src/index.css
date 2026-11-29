@@ -18,96 +18,203 @@
 }
 
 html.light {
-  --bg-canvas: #eef1f6;
+  --bg-canvas: #f4f6fa;
   --text-primary: #111318;
-  --glass-surface: rgba(255, 255, 255, 0.72);
-  --glass-surface-hover: rgba(255, 255, 255, 0.88);
-  --glass-border: rgba(15, 23, 42, 0.1);
+  --glass-surface: rgba(255, 255, 255, 0.82);
+  --glass-surface-hover: rgba(255, 255, 255, 0.94);
+  --glass-border: rgba(255, 255, 255, 0.85);
 }
 
 @layer components {
-  /* Lightweight Apple iOS 26 Liquid Glass (zero SVG fractalNoise, GPU-friendly blur <= 16px) */
-  .ios-liquid-glass {
+  /* Calibrated Tahoe 26 & iOS 26 Liquid Glass: soft optical rim lighting without harsh dark shadows */
+  .ios-clear-glass {
     position: relative;
     isolation: isolate;
-    background: linear-gradient(
-      180deg,
-      rgba(255, 255, 255, 0.09) 0%,
-      rgba(255, 255, 255, 0.04) 100%
-    );
-    -webkit-backdrop-filter: blur(14px) saturate(150%);
-    backdrop-filter: blur(14px) saturate(150%);
-    border: 1px solid rgba(255, 255, 255, 0.18);
+    background: rgba(20, 21, 26, 0.72);
+    -webkit-backdrop-filter: blur(24px) saturate(155%);
+    backdrop-filter: blur(24px) saturate(155%);
+    border: 1px solid rgba(255, 255, 255, 0.3);
     box-shadow:
-      inset 0 1px 1px 0 rgba(255, 255, 255, 0.32),
-      inset 0 -1px 1px 0 rgba(255, 255, 255, 0.05),
-      0 14px 34px -8px rgba(0, 0, 0, 0.48);
+      inset 0 1px 1px rgba(255, 255, 255, 0.38),
+      0 12px 32px rgba(0, 0, 0, 0.28);
+  }
+
+  html.light .ios-clear-glass {
+    background: rgba(255, 255, 255, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.8);
+    box-shadow:
+      inset 0 1px 1px rgba(255, 255, 255, 0.95),
+      0 8px 24px rgba(15, 23, 42, 0.06);
+  }
+
+  /* Apple iOS 26 GlassEffectContainer Capsule Dock */
+  .ios26-glass-dock {
+    position: relative;
+    isolation: isolate;
+    background: rgba(255, 255, 255, 0.1);
+    -webkit-backdrop-filter: blur(24px) saturate(180%);
+    backdrop-filter: blur(24px) saturate(180%);
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    box-shadow:
+      inset 0 1px 1px rgba(255, 255, 255, 0.55),
+      inset 0 -1px 2px rgba(0, 0, 0, 0.25),
+      0 12px 32px rgba(0, 0, 0, 0.45);
+  }
+
+  html.light .ios26-glass-dock {
+    background: rgba(255, 255, 255, 0.75);
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    box-shadow:
+      inset 0 1px 1px rgba(255, 255, 255, 0.92),
+      inset 0 -1px 2px rgba(15, 23, 42, 0.06),
+      0 12px 32px rgba(15, 23, 42, 0.08);
+  }
+
+  /* Focus Element 1: 3D Refractive Tab Lens with SVG Edge Refraction & automatic fallback */
+  .tahoe-tab-lens {
+    position: relative;
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.14);
+    -webkit-backdrop-filter: blur(18px) saturate(180%);
+    backdrop-filter: blur(18px) saturate(180%);
+    backdrop-filter: blur(18px) saturate(180%) url(#nocty-liquid-refraction);
+    border: 1px solid rgba(255, 255, 255, 0.48);
+    box-shadow:
+      inset 0 2px 2px rgba(255, 255, 255, 0.75),
+      inset 0 -2px 3px rgba(255, 255, 255, 0.3),
+      0 6px 16px rgba(0, 0, 0, 0.22);
+  }
+
+  .tahoe-tab-lens::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.32) 0%,
+      transparent 42%,
+      rgba(125, 211, 252, 0.14) 76%,
+      rgba(244, 114, 182, 0.12) 100%
+    );
+  }
+
+  html.light .tahoe-tab-lens {
+    background: rgba(255, 255, 255, 0.85);
+    border: 1px solid rgba(255, 255, 255, 0.88);
+    box-shadow:
+      inset 0 2px 2px rgba(255, 255, 255, 0.96),
+      inset 0 -2px 3px rgba(148, 163, 184, 0.18),
+      0 6px 16px rgba(15, 23, 42, 0.08);
+  }
+
+  /* Focus Element 2: Interactive Circular Search Orb with SVG Edge Refraction & Specular Rim */
+  .ios26-search-orb {
+    position: relative;
+    isolation: isolate;
+    background: rgba(255, 255, 255, 0.1);
+    -webkit-backdrop-filter: blur(18px) saturate(180%);
+    backdrop-filter: blur(18px) saturate(180%);
+    backdrop-filter: blur(18px) saturate(180%) url(#nocty-liquid-refraction);
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    box-shadow:
+      inset 0 1px 1px rgba(255, 255, 255, 0.55),
+      inset 0 -1px 2px rgba(0, 0, 0, 0.25),
+      0 12px 32px rgba(0, 0, 0, 0.45);
+    transition:
+      transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      border-color 200ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      box-shadow 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .ios26-search-orb:hover,
+  .ios26-search-orb:active {
+    border-color: rgba(255, 255, 255, 0.62);
+    box-shadow:
+      inset 0 2px 2px rgba(255, 255, 255, 0.88),
+      inset 0 -2px 3px rgba(255, 255, 255, 0.28),
+      0 14px 36px rgba(0, 0, 0, 0.5);
+  }
+
+  html.light .ios26-search-orb {
+    background: rgba(255, 255, 255, 0.75);
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    box-shadow:
+      inset 0 1px 1px rgba(255, 255, 255, 0.94),
+      inset 0 -1px 2px rgba(15, 23, 42, 0.06),
+      0 12px 32px rgba(15, 23, 42, 0.08);
+  }
+
+  html.light .ios26-search-orb:hover,
+  html.light .ios26-search-orb:active {
+    border-color: rgba(255, 255, 255, 0.95);
+    box-shadow:
+      inset 0 2px 2px rgba(255, 255, 255, 1),
+      inset 0 -2px 3px rgba(148, 163, 184, 0.16),
+      0 14px 34px rgba(15, 23, 42, 0.12);
+  }
+
+  /* Tahoe 26 Modal & Confirmation Card Glass (soft lighting, no harsh dark shadows) */
+  .tahoe-modal-glass {
+    position: relative;
+    isolation: isolate;
+    background: rgba(22, 23, 28, 0.82);
+    -webkit-backdrop-filter: blur(22px) saturate(150%);
+    backdrop-filter: blur(22px) saturate(150%);
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    box-shadow:
+      inset 0 1px 1px rgba(255, 255, 255, 0.34),
+      0 14px 36px rgba(0, 0, 0, 0.28);
+  }
+
+  html.light .tahoe-modal-glass {
+    background: rgba(255, 255, 255, 0.88);
+    border: 1px solid rgba(255, 255, 255, 0.8);
+    box-shadow:
+      inset 0 1px 1px rgba(255, 255, 255, 0.96),
+      0 8px 24px rgba(15, 23, 42, 0.06);
+  }
+
+  /* Zero-blur lightweight solid surfaces for cards, panels, modals & scroll items (60fps Android WebView) */
+  .ios-liquid-glass {
+    position: relative;
+    background-color: #141417;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 10px 26px -8px rgba(0, 0, 0, 0.32);
   }
 
   .ios-liquid-glass-dark {
     position: relative;
-    isolation: isolate;
-    background: linear-gradient(
-      180deg,
-      rgba(22, 22, 28, 0.84) 0%,
-      rgba(12, 12, 16, 0.76) 100%
-    );
-    -webkit-backdrop-filter: blur(14px) saturate(150%);
-    backdrop-filter: blur(14px) saturate(150%);
-    border: 1px solid rgba(255, 255, 255, 0.18);
-    box-shadow:
-      inset 0 1px 1px 0 rgba(255, 255, 255, 0.32),
-      inset 0 -1px 1px 0 rgba(255, 255, 255, 0.05),
-      0 14px 34px -8px rgba(0, 0, 0, 0.48);
+    background-color: #141417;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    box-shadow: 0 14px 32px -10px rgba(0, 0, 0, 0.38);
   }
 
   html.light .ios-liquid-glass {
-    background: linear-gradient(
-      180deg,
-      rgba(255, 255, 255, 0.82) 0%,
-      rgba(246, 248, 252, 0.68) 100%
-    );
+    background-color: rgba(255, 255, 255, 0.9);
     border: 1px solid rgba(255, 255, 255, 0.85);
-    box-shadow:
-      inset 0 1px 1.5px 0 rgba(255, 255, 255, 0.96),
-      inset 0 -1px 1px 0 rgba(15, 23, 42, 0.06),
-      0 14px 34px -10px rgba(15, 23, 42, 0.12);
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
   }
 
   .ios-liquid-glass-crystal {
     position: relative;
-    isolation: isolate;
-    background: rgba(20, 20, 24, 0.72);
-    -webkit-backdrop-filter: blur(16px) saturate(165%);
-    backdrop-filter: blur(16px) saturate(165%);
-    border: 1px solid rgba(255, 255, 255, 0.22);
-    box-shadow:
-      inset 0 1px 1px 0 rgba(255, 255, 255, 0.28),
-      inset 0 -1px 1px 0 rgba(255, 255, 255, 0.06),
-      0 16px 36px -10px rgba(0, 0, 0, 0.52);
+    background-color: #16161a;
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    box-shadow: 0 14px 32px -10px rgba(0, 0, 0, 0.36);
   }
 
   html.light .ios-liquid-glass-crystal {
-    background: rgba(24, 24, 27, 0.74);
+    background-color: #18181c;
     border: 1px solid rgba(255, 255, 255, 0.26);
-    box-shadow:
-      inset 0 1px 1px 0 rgba(255, 255, 255, 0.35),
-      inset 0 -1px 1px 0 rgba(255, 255, 255, 0.08),
-      0 16px 36px -10px rgba(15, 23, 42, 0.24);
+    box-shadow: 0 14px 32px -10px rgba(15, 23, 42, 0.18);
   }
 
   html.light .on-artwork.ios-liquid-glass,
   html.light .on-artwork .ios-liquid-glass {
-    background: linear-gradient(
-      180deg,
-      rgba(24, 24, 30, 0.78) 0%,
-      rgba(14, 14, 18, 0.68) 100%
-    );
-    border: 1px solid rgba(255, 255, 255, 0.18);
-    box-shadow:
-      inset 0 1px 1px 0 rgba(255, 255, 255, 0.32),
-      inset 0 -1px 1px 0 rgba(255, 255, 255, 0.05),
-      0 14px 34px -8px rgba(0, 0, 0, 0.48);
+    background-color: #141417;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    box-shadow: 0 12px 28px -8px rgba(0, 0, 0, 0.34);
   }
 
   /* 60fps Mobile/WebView scroll container utility */
@@ -167,19 +274,19 @@ html.light ::-webkit-scrollbar-thumb:hover {
   background: rgba(15, 23, 42, 0.32);
 }
 
-/* Apple Light Glassmorphism: legible contrast across panels, cards, modals, and controls */
+/* Apple Light Glassmorphism: Serene Frosted White & Pastel Glass (#F4F6FA) */
 html.light .bg-\[\#08080A\],
 html.light .bg-\[\#0B0B0D\] {
-  background-color: #f2f4f8;
+  background-color: #f4f6fa;
 }
 html.light .bg-\[\#08080A\]\/80,
 html.light .bg-\[\#0B0B0D\]\/45,
 html.light .bg-white\/\[0\.04\] {
-  background-color: rgba(255, 255, 255, 0.65);
-  box-shadow: 0 12px 40px rgba(15, 23, 42, 0.05);
+  background-color: rgba(255, 255, 255, 0.72);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
 }
 html.light .bg-\[\#0B0B0D\]\/80 {
-  background-color: rgba(246, 248, 252, 0.88);
+  background-color: rgba(244, 246, 250, 0.9);
 }
 html.light .bg-\[\#121215\]\/80,
 html.light .bg-\[\#121216\]\/75,
@@ -191,11 +298,14 @@ html.light .bg-\[\#141418\]\/90,
 html.light .bg-\[\#16161B\]\/90,
 html.light .bg-\[\#18181D\]\/85,
 html.light .bg-\[\#18181D\]\/92 {
-  background-color: rgba(255, 255, 255, 0.88);
-  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.14);
+  background-color: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
 }
 html.light .bg-\[\#141418\] {
-  background-color: #e5e9f0;
+  background-color: #e8ecf4;
+}
+html.light .bg-\[\#141417\] {
+  background-color: rgba(255, 255, 255, 0.9);
 }
 
 /* Translucent surfaces & interactive glass pills */
@@ -387,6 +497,7 @@ html.light .focus\:border-white\/30:focus {
   border-color: rgba(15, 23, 42, 0.32);
 }
 html.light .divide-white\/\[0\.06\] > :not(:last-child),
+html.light .divide-white\/\[0\.07\] > :not(:last-child),
 html.light .divide-white\/\[0\.08\] > :not(:last-child) {
   border-color: rgba(15, 23, 42, 0.08);
 }
@@ -718,21 +829,21 @@ html.light .on-artwork.bg-black\/35 {
 
 .island-spring {
   transition-property: transform, opacity;
-  transition-duration: 420ms;
-  transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+  transition-duration: 260ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* 60fps iOS Spring Physics GPU Compositor Transitions (cubic-bezier(0.32, 0.72, 0, 1)) */
+/* 60fps GPU-Only Compositor Transitions (transform + opacity only, 220ms-300ms) */
 .ios-spring-transform {
   transition-property: transform, opacity;
-  transition-duration: 420ms;
-  transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+  transition-duration: 260ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @keyframes iosTabEnter {
   from {
     opacity: 0;
-    transform: translate3d(0, 10px, 0) scale(0.992);
+    transform: translate3d(0, 8px, 0) scale(0.99);
   }
   to {
     opacity: 1;
@@ -741,13 +852,13 @@ html.light .on-artwork.bg-black\/35 {
 }
 
 .ios-tab-enter {
-  animation: iosTabEnter 400ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  animation: iosTabEnter 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes iosIslandExpandEnter {
   from {
     opacity: 0;
-    transform: translate3d(0, -10px, 0) scale(0.84);
+    transform: translate3d(0, -8px, 0) scale(0.94);
   }
   to {
     opacity: 1;
@@ -756,13 +867,13 @@ html.light .on-artwork.bg-black\/35 {
 }
 
 .ios-island-enter {
-  animation: iosIslandExpandEnter 420ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  animation: iosIslandExpandEnter 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes iosDrawerEnter {
   from {
     opacity: 0;
-    transform: translate3d(0, 28px, 0) scale(0.97);
+    transform: translate3d(0, 18px, 0) scale(0.975);
   }
   to {
     opacity: 1;
@@ -771,7 +882,7 @@ html.light .on-artwork.bg-black\/35 {
 }
 
 .ios-drawer-enter {
-  animation: iosDrawerEnter 400ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  animation: iosDrawerEnter 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* Slow breathing ambient light orbs for iOS 26 Liquid Glass refraction */
@@ -822,18 +933,106 @@ html.lite-mode .animate-orb-pulse {
   animation: none !important;
 }
 
-html.lite-mode [class*="backdrop-blur"]:not([data-dynamic-island]),
-html.lite-mode .ios-liquid-glass:not([data-dynamic-island]) {
-  -webkit-backdrop-filter: blur(8px) saturate(135%) !important;
-  backdrop-filter: blur(8px) saturate(135%) !important;
+html.lite-mode .ios-clear-glass,
+html.lite-mode .ios26-glass-dock,
+html.lite-mode .tahoe-modal-glass,
+html.lite-mode .tahoe-tab-lens,
+html.lite-mode .ios26-search-orb {
+  -webkit-backdrop-filter: blur(10px) saturate(130%) !important;
+  backdrop-filter: blur(10px) saturate(130%) !important;
 }
 
 html.lite-mode .ios-liquid-glass::after {
   display: none !important;
 }
 
-html.lite-mode [data-dynamic-island] {
-  -webkit-backdrop-filter: blur(12px) saturate(160%) !important;
-  backdrop-filter: blur(12px) saturate(160%) !important;
+/* ============================================================================
+ * Nocty Performance & Graphics Engine (10 Real-Time DOM Dataset Flags + GPU Freeze)
+ * ============================================================================ */
+
+/* 1. Efek kaca Liquid Glass OFF -> crisp zero-blur solid glass */
+html[data-perf-liquid-glass="off"] .ios-clear-glass,
+html[data-perf-liquid-glass="off"] .ios26-glass-dock,
+html[data-perf-liquid-glass="off"] .tahoe-modal-glass,
+html[data-perf-liquid-glass="off"] .ios26-search-orb,
+html[data-perf-liquid-glass="off"] .tahoe-tab-lens {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  background: rgba(20, 20, 24, 0.96) !important;
 }
+
+html.light[data-perf-liquid-glass="off"] .ios-clear-glass,
+html.light[data-perf-liquid-glass="off"] .ios26-glass-dock,
+html.light[data-perf-liquid-glass="off"] .tahoe-modal-glass,
+html.light[data-perf-liquid-glass="off"] .ios26-search-orb,
+html.light[data-perf-liquid-glass="off"] .tahoe-tab-lens {
+  background: rgba(255, 255, 255, 0.96) !important;
+}
+
+/* 2. Lensa kaca & kilau tepi OFF -> disable SVG edge refraction & caustic rim sheen */
+html[data-perf-glass-lens="off"] .tahoe-tab-lens,
+html[data-perf-glass-lens="off"] .ios26-search-orb {
+  -webkit-backdrop-filter: blur(12px) saturate(135%) !important;
+  backdrop-filter: blur(12px) saturate(135%) !important;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.25) !important;
+}
+
+html[data-perf-glass-lens="off"] .tahoe-tab-lens::before {
+  display: none !important;
+}
+
+/* 3. Blur baris lirik OFF -> crisp unblurred inactive lyrics */
+html[data-perf-lyrics-blur="off"] .nocty-lyric-blur {
+  filter: none !important;
+}
+
+/* 4. Pendaran warna sampul OFF -> hide ambient cover color bleed */
+html[data-perf-cover-glow="off"] .ambient-aura-layer {
+  display: none !important;
+}
+
+/* 5. Sampul animasi OFF -> pause vinyl rotation & ambient orb motion */
+html[data-perf-animated-covers="off"] .animate-disc-spin,
+html[data-perf-animated-covers="off"] .animate-orb-pulse,
+html[data-perf-animated-covers="off"] .animate-float-pulse {
+  animation: none !important;
+}
+
+/* 6. Animasi pegas halus OFF -> instant transitions */
+html[data-perf-spring="off"] .ios-spring-transform,
+html[data-perf-spring="off"] .island-spring,
+html[data-perf-spring="off"] .ios-tab-enter,
+html[data-perf-spring="off"] .ios-island-enter,
+html[data-perf-spring="off"] .ios-drawer-enter {
+  animation: none !important;
+  transition-duration: 0ms !important;
+}
+
+/* 7. Refresh rate tinggi OFF -> calm scrolling */
+html[data-perf-high-fps="off"] .nocty-scroll-container {
+  scroll-behavior: auto !important;
+}
+
+/* 8. Audio visualizer OFF -> freeze/flatten equalizer indicator bars */
+html[data-perf-visualizer="off"] .eq-bar-1,
+html[data-perf-visualizer="off"] .eq-bar-2,
+html[data-perf-visualizer="off"] .eq-bar-3,
+html[data-perf-visualizer="off"] .eq-bar-4 {
+  animation: none !important;
+  transform: scaleY(0.35) !important;
+  opacity: 0.45 !important;
+}
+
+/* Auto-Freeze GPU in background (document.hidden === true) without interrupting audio/lyrics */
+html[data-app-background="true"] .eq-bar-1,
+html[data-app-background="true"] .eq-bar-2,
+html[data-app-background="true"] .eq-bar-3,
+html[data-app-background="true"] .eq-bar-4,
+html[data-app-background="true"] .animate-disc-spin,
+html[data-app-background="true"] .animate-orb-pulse,
+html[data-app-background="true"] .animate-island-marquee,
+html[data-app-background="true"] .animate-float-pulse {
+  animation-play-state: paused !important;
+}
+
 

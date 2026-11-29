@@ -31,7 +31,7 @@ export const PermissionOnboardingModal: React.FC = () => {
     requestStorageAccess,
     syncBrowserPermissions,
   } = useSettings();
-  const { pushToast } = usePlayer();
+  const { pushToast, ambientPalette, currentTrack } = usePlayer();
 
   const [isOpen, setIsOpen] = useState(false);
   const [isRunning, setIsRunning] = useState(false);
@@ -56,6 +56,8 @@ export const PermissionOnboardingModal: React.FC = () => {
   }, []);
 
   if (!isOpen) return null;
+
+  const { primary, secondary } = ambientPalette;
 
   const markCompleted = () => {
     try {
@@ -156,9 +158,19 @@ export const PermissionOnboardingModal: React.FC = () => {
       role="dialog"
       aria-modal="true"
       aria-label="Onboarding Perizinan Nocty Android"
-      className="fixed inset-0 z-[85] flex items-center justify-center p-4 bg-black/75 backdrop-blur-md"
+      className="fixed inset-0 z-[85] flex items-center justify-center p-4 bg-black/35 dark:bg-black/45"
     >
-      <div className="ios-liquid-glass-dark ios-drawer-enter relative w-full max-w-md max-h-[92vh] overflow-y-auto nocty-scroll-container rounded-[28px] p-5 sm:p-6 space-y-5 shadow-2xl">
+      <div className="relative w-full max-w-md">
+        {currentTrack && (
+          <div
+            aria-hidden="true"
+            className="ambient-aura-layer pointer-events-none absolute -inset-3 rounded-[34px] opacity-25 blur-2xl"
+            style={{
+              background: `radial-gradient(circle at 25% 25%, rgba(${primary.r}, ${primary.g}, ${primary.b}, 0.95), rgba(${secondary.r}, ${secondary.g}, ${secondary.b}, 0.8), transparent 74%)`,
+            }}
+          />
+        )}
+        <div className="tahoe-modal-glass ios-drawer-enter relative w-full max-h-[92vh] overflow-y-auto nocty-scroll-container rounded-[26px] border border-white/80 dark:border-white/30 p-5 sm:p-6 space-y-5">
         {/* Header */}
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -275,6 +287,7 @@ export const PermissionOnboardingModal: React.FC = () => {
           >
             Nanti Saja (Atur di Pengaturan)
           </button>
+        </div>
         </div>
       </div>
     </div>

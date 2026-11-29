@@ -24,6 +24,9 @@ export interface Track {
   lyrics: LyricLine[];
   plainLyrics?: string;
   lyricsStatus?: 'idle' | 'loading' | 'loaded' | 'empty' | 'error';
+  localFilePath?: string;
+  localFileSize?: number;
+  storageEngine?: 'capacitor-filesystem' | 'indexeddb';
   createdAt: number;
 }
 
@@ -45,7 +48,8 @@ export type NavView =
   | 'playlist'
   | 'library'
   | 'local'
-  | 'settings';
+  | 'settings'
+  | 'performance';
 
 export type RightPanelTab = 'queue' | 'lyrics' | null;
 

@@ -1,5 +1,13 @@
 import { LoopMode, Playlist, Track } from '../types/music';
 import { DEFAULT_COVER_URL } from '../data/moods';
+import {
+  NativeAudioStorageStats,
+  deleteAudioTrackFromNativeFs,
+  getNativeAudioStorageStats,
+  isNativeFilesystemAvailable,
+  loadAudioTracksFromNativeFs,
+  saveAudioTrackToNativeFs,
+} from './capacitorAudioStorage';
 
 const DB_NAME = 'nocty-audio-db';
 const DB_VERSION = 1;
@@ -62,7 +70,7 @@ function openAudioDb(): Promise<IDBDatabase> {
   });
 }
 
-export async function saveLocalTrackToDb(track: Track, blob: Blob): Promise<void> {
+async function saveTrackRecordToIndexedDb(track: Track, blob: Blob): Promise<Track> {
   const db = await openAudioDb();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
@@ -80,7 +88,11 @@ export async function saveLocalTrackToDb(track: Track, blob: Blob): Promise<void
     store.put(record);
     tx.oncomplete = () => {
       db.close();
-      resolve();
+      resolve({
+        ...track,
+        localFileSize: blob.size,
+        storageEngine: 'indexeddb',
+      });
     };
     tx.onerror = () => {
       db.close();
@@ -89,7 +101,7 @@ export async function saveLocalTrackToDb(track: Track, blob: Blob): Promise<void
   });
 }
 
-export async function getAllLocalTracksFromDb(): Promise<Track[]> {
+async function readAllRecordsFromIndexedDb(): Promise<StoredLocalTrackRecord[]> {
   try {
     const db = await openAudioDb();
     return await new Promise((resolve, reject) => {
@@ -98,23 +110,8 @@ export async function getAllLocalTracksFromDb(): Promise<Track[]> {
       const req = store.getAll();
       req.onsuccess = () => {
         const rows = (req.result || []) as StoredLocalTrackRecord[];
-        const tracks: Track[] = rows
-          .map((row) => ({
-            id: row.id,
-            title: row.title,
-            artist: row.artist,
-            album: row.album,
-            duration: row.duration,
-            coverUrl: row.coverUrl || DEFAULT_COVER_URL,
-            audioUrl: URL.createObjectURL(row.blob),
-            sourceType: 'local' as const,
-            lyrics: [],
-            lyricsStatus: 'idle' as const,
-            createdAt: row.createdAt,
-          }))
-          .sort((a, b) => b.createdAt - a.createdAt);
         db.close();
-        resolve(tracks);
+        resolve(rows);
       };
       req.onerror = () => {
         db.close();
@@ -126,7 +123,7 @@ export async function getAllLocalTracksFromDb(): Promise<Track[]> {
   }
 }
 
-export async function deleteLocalTrackFromDb(trackId: string): Promise<void> {
+async function deleteRecordFromIndexedDb(trackId: string): Promise<void> {
   try {
     const db = await openAudioDb();
     await new Promise<void>((resolve, reject) => {
@@ -144,6 +141,119 @@ export async function deleteLocalTrackFromDb(trackId: string): Promise<void> {
   } catch {
     // Ignore cleanup errors silently
   }
+}
+
+export async function saveLocalTrackToDb(track: Track, blob: Blob): Promise<Track> {
+  if (isNativeFilesystemAvailable()) {
+    try {
+      return await saveAudioTrackToNativeFs(track, blob);
+    } catch {
+      // Fallback to IndexedDB if native Filesystem write fails
+    }
+  }
+  return saveTrackRecordToIndexedDb(track, blob);
+}
+
+export async function getAllLocalTracksFromDb(): Promise<Track[]> {
+  const nativeTracks = isNativeFilesystemAvailable()
+    ? await loadAudioTracksFromNativeFs()
+    : [];
+
+  const idbRows = await readAllRecordsFromIndexedDb();
+
+  if (isNativeFilesystemAvailable() && idbRows.length > 0) {
+    const existingIds = new Set(nativeTracks.map((t) => t.id));
+    for (const row of idbRows) {
+      if (existingIds.has(row.id)) {
+        await deleteRecordFromIndexedDb(row.id);
+        continue;
+      }
+      try {
+        const baseTrack: Track = {
+          id: row.id,
+          title: row.title,
+          artist: row.artist,
+          album: row.album || 'Lagu Lokal',
+          duration: row.duration,
+          coverUrl: row.coverUrl || DEFAULT_COVER_URL,
+          sourceType: 'local',
+          lyrics: [],
+          lyricsStatus: 'idle',
+          createdAt: row.createdAt,
+        };
+        const migrated = await saveAudioTrackToNativeFs(baseTrack, row.blob);
+        nativeTracks.push(migrated);
+        await deleteRecordFromIndexedDb(row.id);
+      } catch {
+        // Keep unmigrated IndexedDB track playable via Blob URL below
+        nativeTracks.push({
+          id: row.id,
+          title: row.title,
+          artist: row.artist,
+          album: row.album,
+          duration: row.duration,
+          coverUrl: row.coverUrl || DEFAULT_COVER_URL,
+          audioUrl: URL.createObjectURL(row.blob),
+          sourceType: 'local',
+          lyrics: [],
+          lyricsStatus: 'idle',
+          localFileSize: row.blob.size,
+          storageEngine: 'indexeddb',
+          createdAt: row.createdAt,
+        });
+      }
+    }
+    return nativeTracks.sort((a, b) => b.createdAt - a.createdAt);
+  }
+
+  if (isNativeFilesystemAvailable()) {
+    return nativeTracks;
+  }
+
+  return idbRows
+    .map((row) => ({
+      id: row.id,
+      title: row.title,
+      artist: row.artist,
+      album: row.album,
+      duration: row.duration,
+      coverUrl: row.coverUrl || DEFAULT_COVER_URL,
+      audioUrl: URL.createObjectURL(row.blob),
+      sourceType: 'local' as const,
+      lyrics: [],
+      lyricsStatus: 'idle' as const,
+      localFileSize: row.blob.size,
+      storageEngine: 'indexeddb' as const,
+      createdAt: row.createdAt,
+    }))
+    .sort((a, b) => b.createdAt - a.createdAt);
+}
+
+export async function deleteLocalTrackFromDb(trackId: string): Promise<void> {
+  if (isNativeFilesystemAvailable()) {
+    await deleteAudioTrackFromNativeFs(trackId);
+  }
+  await deleteRecordFromIndexedDb(trackId);
+}
+
+export async function getLocalAudioStorageSummary(): Promise<NativeAudioStorageStats> {
+  if (isNativeFilesystemAvailable()) {
+    const nativeStats = await getNativeAudioStorageStats();
+    const idbRows = await readAllRecordsFromIndexedDb();
+    const idbBytes = idbRows.reduce((sum, row) => sum + (row.blob?.size || 0), 0);
+    return {
+      totalBytes: nativeStats.totalBytes + idbBytes,
+      trackCount: nativeStats.trackCount + idbRows.length,
+      engine: 'capacitor-filesystem',
+    };
+  }
+
+  const idbRows = await readAllRecordsFromIndexedDb();
+  return {
+    totalBytes: idbRows.reduce((sum, row) => sum + (row.blob?.size || 0), 0),
+    trackCount: idbRows.length,
+    engine: 'indexeddb',
+  };
 }
 
 export function extractLocalFileDuration(file: File): Promise<number> {

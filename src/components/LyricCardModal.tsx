@@ -185,12 +185,12 @@ export const LyricCardModal: React.FC = () => {
       className="fixed inset-0 z-[70] flex items-center justify-center p-4"
     >
       <div
-        className="fixed inset-0 bg-black/78 backdrop-blur-md"
+        className="fixed inset-0 bg-black/78"
         onClick={() => setIsLyricCardOpen(false)}
         aria-hidden="true"
       />
 
-      <div className="relative z-10 w-full max-w-3xl max-h-[92vh] flex flex-col rounded-2xl bg-[#121216]/90 backdrop-blur-md border border-white/[0.12] shadow-2xl overflow-hidden">
+      <div className="relative z-10 w-full max-w-3xl max-h-[92vh] flex flex-col rounded-2xl bg-[#141417] border border-white/[0.12] shadow-2xl overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-white/[0.08] shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -231,7 +231,7 @@ export const LyricCardModal: React.FC = () => {
               <Loader2 className="w-6 h-6 text-white/70 animate-spin" />
             )}
             {isRendering && previewDataUrl && (
-              <div className="on-artwork absolute inset-0 bg-black/35 backdrop-blur-[2px] flex items-center justify-center">
+              <div className="on-artwork absolute inset-0 bg-black/45 flex items-center justify-center">
                 <Loader2 className="w-5 h-5 text-white animate-spin" />
               </div>
             )}

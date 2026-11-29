@@ -1,11 +1,7 @@
 import { Track } from '../types/music';
 import { detectTrackMood } from './audioUtils';
 
-export type SlipTemplateId =
-  | 'denim-patches'
-  | 'gingham-clip'
-  | 'editorial-basket'
-  | 'nocturnal-aura';
+export type SlipTemplateId = 'nocturnal-aura' | 'slip-struk' | 'denim-gingham';
 
 export interface SlipSafeZone {
   topPct: number;
@@ -20,7 +16,7 @@ export interface SlipSafeZone {
 
 export interface SlipTemplateConfig {
   id: SlipTemplateId;
-  kind: 'image' | 'glass-aura';
+  kind: 'glass-aura' | 'image' | 'denim-gingham';
   name: string;
   subtitle: string;
   vibeSummary: string;
@@ -31,32 +27,31 @@ export interface SlipTemplateConfig {
 }
 
 export const SLIP_TEMPLATES: Record<SlipTemplateId, SlipTemplateConfig> = {
-  'denim-patches': {
-    id: 'denim-patches',
-    kind: 'image',
-    name: 'Denim Patches',
-    subtitle: 'Upbeat · Pop · Hip-Hop',
-    vibeSummary: 'Upbeat, Pop, Hip-Hop & Indie Enerjik',
-    imageUrl: '/slip-templates/denim-patches.webp',
-    maxTracks: 3,
-    barcodeHeightPx: 34,
+  'nocturnal-aura': {
+    id: 'nocturnal-aura',
+    kind: 'glass-aura',
+    name: 'Nocturnal Aura',
+    subtitle: 'Gradasi Gelap · Sampul Besar',
+    vibeSummary: 'Gradasi gelap atmosferik dengan sampul album besar, daftar lagu & durasi dengar',
+    maxTracks: 5,
+    barcodeHeightPx: 40,
     safeZone: {
-      topPct: 33.5,
-      leftPct: 23,
-      widthPct: 54,
-      heightPct: 26.5,
+      topPct: 5,
+      leftPct: 7,
+      widthPct: 86,
+      heightPct: 90,
       rotateDeg: 0,
-      padXPx: 8,
-      padRightPx: 8,
-      padYPx: 3,
+      padXPx: 16,
+      padRightPx: 16,
+      padYPx: 16,
     },
   },
-  'gingham-clip': {
-    id: 'gingham-clip',
+  'slip-struk': {
+    id: 'slip-struk',
     kind: 'image',
-    name: 'Gingham Clip',
-    subtitle: 'Rock · Alternatif · Indie',
-    vibeSummary: 'Rock, Alternatif, Indie Tegas & Acoustic Santai',
+    name: 'Slip Struk Mingguan',
+    subtitle: 'Struk Kasir · Code 128',
+    vibeSummary: 'Gaya struk kasir retro dengan barcode Code 128 yang bisa di-scan',
     imageUrl: '/slip-templates/gingham-clip.webp',
     maxTracks: 6,
     barcodeHeightPx: 40,
@@ -71,55 +66,34 @@ export const SLIP_TEMPLATES: Record<SlipTemplateId, SlipTemplateConfig> = {
       padYPx: 4,
     },
   },
-  'editorial-basket': {
-    id: 'editorial-basket',
-    kind: 'image',
-    name: 'Editorial Basket',
-    subtitle: 'Galau · Lo-Fi · Chill',
-    vibeSummary: 'Galau, Lo-Fi, Chill, Study/Focus & Ballad',
-    imageUrl: '/slip-templates/editorial-basket.webp',
+  'denim-gingham': {
+    id: 'denim-gingham',
+    kind: 'denim-gingham',
+    name: 'Denim & Gingham',
+    subtitle: 'Serif · Denim Frame',
+    vibeSummary: 'Tipografi serif di atas kertas gingham berbingkai biru denim dengan stempel versi',
     maxTracks: 4,
-    barcodeHeightPx: 38,
+    barcodeHeightPx: 36,
     safeZone: {
-      topPct: 35.5,
-      leftPct: 21.5,
-      widthPct: 57,
-      heightPct: 33,
-      rotateDeg: 2.5,
-      padXPx: 9,
-      padRightPx: 9,
-      padYPx: 3,
-    },
-  },
-  'nocturnal-aura': {
-    id: 'nocturnal-aura',
-    kind: 'glass-aura',
-    name: 'Nocturnal Aura',
-    subtitle: 'Dark Glass · Mood Aura',
-    vibeSummary: 'Dark Apple Liquid Glass dengan Pendaran Aura Sesuai Mood',
-    maxTracks: 5,
-    barcodeHeightPx: 40,
-    safeZone: {
-      topPct: 5,
-      leftPct: 7,
-      widthPct: 86,
-      heightPct: 90,
-      rotateDeg: 0,
-      padXPx: 16,
-      padRightPx: 16,
-      padYPx: 16,
+      topPct: 10,
+      leftPct: 8,
+      widthPct: 84,
+      heightPct: 80,
+      rotateDeg: -1,
+      padXPx: 14,
+      padRightPx: 14,
+      padYPx: 14,
     },
   },
 };
 
 export const SLIP_TEMPLATE_LIST: SlipTemplateConfig[] = [
-  SLIP_TEMPLATES['denim-patches'],
-  SLIP_TEMPLATES['gingham-clip'],
-  SLIP_TEMPLATES['editorial-basket'],
   SLIP_TEMPLATES['nocturnal-aura'],
+  SLIP_TEMPLATES['slip-struk'],
+  SLIP_TEMPLATES['denim-gingham'],
 ];
 
-const GINGHAM_ROCK_ALT_INDIE_ARTISTS = [
+const RECEIPT_ROCK_ALT_INDIE_ARTISTS = [
   '.feast',
   'feast',
   'hindia',
@@ -136,7 +110,6 @@ const GINGHAM_ROCK_ALT_INDIE_ARTISTS = [
   'jason ranti',
   'fiersa besari',
   'danilla',
-  'dialogue',
   'arctic monkeys',
   'radiohead',
   'nirvana',
@@ -153,7 +126,7 @@ const GINGHAM_ROCK_ALT_INDIE_ARTISTS = [
   'fleetwood mac',
 ];
 
-const GINGHAM_ROCK_ALT_KEYWORDS = [
+const RECEIPT_KEYWORDS = [
   'rock',
   'alternatif',
   'alternative',
@@ -167,18 +140,13 @@ const GINGHAM_ROCK_ALT_KEYWORDS = [
   'peradaban',
   'nina',
   'rumah ke rumah',
-  'berita kehilangan',
-  'tarian penghancur raya',
   'minggu',
-  'kritik',
-  'marching',
 ];
 
-const DENIM_UPBEAT_ARTISTS = [
+const DENIM_EDITORIAL_ARTISTS = [
   'newjeans',
   'bts',
   'blackpink',
-  'bigbang',
   'twice',
   'the weeknd',
   'bruno mars',
@@ -187,56 +155,15 @@ const DENIM_UPBEAT_ARTISTS = [
   'harry styles',
   'sabrina carpenter',
   'charli xcx',
-  'kendrick lamar',
-  'drake',
-  'travis scott',
-  'tyler, the creator',
+  'taylor swift',
+  'lana del rey',
+  'niki',
   'rich brian',
-  'warren hue',
-  'ramengvrl',
-  'tuan tigabelas',
+  'tulus',
+  'raisa',
+  'isiana',
   'maliq',
-  'ran',
   'hivi',
-  'weird genius',
-];
-
-const DENIM_UPBEAT_KEYWORDS = [
-  'pop',
-  'hip-hop',
-  'hip hop',
-  'rap',
-  'dance',
-  'disco',
-  'funk',
-  'remix',
-  'party',
-  'upbeat',
-  'groovy',
-  'hype',
-  'enerjik',
-  'club',
-];
-
-const EDITORIAL_GALAU_LOFI_KEYWORDS = [
-  'galau',
-  'lofi',
-  'lo-fi',
-  'chill',
-  'study',
-  'focus',
-  'ballad',
-  'sedih',
-  'rain',
-  'hujan',
-  'piano',
-  'sleep',
-  'midnight',
-  'rindu',
-  'sepi',
-  'sial',
-  'tak ingin usai',
-  'untungnya',
 ];
 
 const NOCTURNAL_AURA_KEYWORDS = [
@@ -251,8 +178,12 @@ const NOCTURNAL_AURA_KEYWORDS = [
   'moonlight',
   'velvet',
   'night',
+  'midnight',
   'bintang',
   'bulan',
+  'galau',
+  'lofi',
+  'lo-fi',
 ];
 
 export interface VibeMatchResult {
@@ -263,65 +194,44 @@ export interface VibeMatchResult {
 export function detectSlipTemplateForTrack(track: Track | null | undefined): VibeMatchResult {
   if (!track) {
     return {
-      templateId: 'editorial-basket',
-      reason: 'Default suasana Chill & Editorial',
+      templateId: 'nocturnal-aura',
+      reason: 'Default gradasi gelap & sampul besar',
     };
   }
 
   const haystack = `${track.title} ${track.artist} ${track.album || ''}`.toLowerCase();
 
-  // 1. Check Gingham Clip (Rock / Alternatif / Indie Tegas / Acoustic Santai)
-  if (
-    GINGHAM_ROCK_ALT_INDIE_ARTISTS.some((a) => haystack.includes(a)) ||
-    GINGHAM_ROCK_ALT_KEYWORDS.some((kw) => haystack.includes(kw))
-  ) {
-    return {
-      templateId: 'gingham-clip',
-      reason: 'Cocok untuk Rock, Alternatif & Indie Tegas',
-    };
-  }
-
-  // 2. Check Nocturnal Aura (Dark Glassmorphism / Dreamy / Late Night Aura)
   if (NOCTURNAL_AURA_KEYWORDS.some((kw) => haystack.includes(kw))) {
     return {
       templateId: 'nocturnal-aura',
-      reason: 'Cocok untuk Dark Glass & Soft Hearted Dreamer',
+      reason: 'Cocok untuk Dark Glass & Late Night Aura',
     };
   }
 
-  // 3. Check Denim Patches (Upbeat / Pop / Hip-Hop / Indie Enerjik)
+  if (
+    RECEIPT_ROCK_ALT_INDIE_ARTISTS.some((a) => haystack.includes(a)) ||
+    RECEIPT_KEYWORDS.some((kw) => haystack.includes(kw))
+  ) {
+    return {
+      templateId: 'slip-struk',
+      reason: 'Cocok untuk gaya Struk Kasir Retro',
+    };
+  }
+
   const mood = detectTrackMood(track);
   if (
-    DENIM_UPBEAT_ARTISTS.some((a) => haystack.includes(a)) ||
-    DENIM_UPBEAT_KEYWORDS.some((kw) => haystack.includes(kw)) ||
-    mood.mood === 'upbeat'
-  ) {
-    return {
-      templateId: 'denim-patches',
-      reason: 'Cocok untuk Upbeat, Pop & Hip-Hop Enerjik',
-    };
-  }
-
-  // 4. Check Editorial Basket (Galau / Lo-Fi / Chill / Study / Ballad)
-  if (
-    EDITORIAL_GALAU_LOFI_KEYWORDS.some((kw) => haystack.includes(kw)) ||
-    mood.mood === 'melancholic' ||
-    mood.mood === 'chill' ||
+    DENIM_EDITORIAL_ARTISTS.some((a) => haystack.includes(a)) ||
+    mood.mood === 'upbeat' ||
     mood.mood === 'focus'
   ) {
-    const reasonMap: Record<'melancholic' | 'chill' | 'focus', string> = {
-      melancholic: 'Cocok untuk Galau & Ballad',
-      chill: 'Cocok untuk Chill & Late Night',
-      focus: 'Cocok untuk Lo-Fi & Study/Focus',
-    };
     return {
-      templateId: 'editorial-basket',
-      reason: reasonMap[mood.mood],
+      templateId: 'denim-gingham',
+      reason: 'Cocok untuk Denim & Gingham Editorial',
     };
   }
 
   return {
-    templateId: 'editorial-basket',
-    reason: 'Cocok untuk Chill & Editorial',
+    templateId: 'nocturnal-aura',
+    reason: 'Cocok untuk Nocturnal Aura',
   };
 }

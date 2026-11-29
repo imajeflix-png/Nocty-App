@@ -69,7 +69,7 @@ export const CollectionView: React.FC<CollectionViewProps> = ({ mode }) => {
     mode === 'liked'
       ? 'Koleksi Favorit'
       : mode === 'local'
-        ? 'Penyimpanan Browser Permanen'
+        ? 'Penyimpanan Lokal Permanen'
         : 'Playlist Pribadi';
 
   return (

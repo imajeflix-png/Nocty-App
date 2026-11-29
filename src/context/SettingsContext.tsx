@@ -9,10 +9,17 @@ import React, {
 import { setHapticFeedbackEnabledState, triggerHaptic } from '../utils/haptics';
 import { setAdaptiveNetworkModeEnabledState } from '../utils/networkTelemetry';
 import {
+  APP_VERSION,
+  NoctyReleaseUpdate,
+  UpdateCheckResult,
+  checkForNoctyUpdates,
+} from '../services/updateService';
+import {
   ensureNoctyNativeBridgeRegistered,
   isNativeAndroidRuntime,
   openNativeAppSettings,
   openNativeOverlaySettings,
+  requestAllNativePermissions,
   requestNativeBackgroundAudioPermission,
   requestNativeCameraPermission,
   requestNativeNotificationPermission,
@@ -122,6 +129,7 @@ interface SettingsContextValue {
   requestStorageAccess: (
     opts?: PermissionRequestOptions
   ) => Promise<{ permission: BrowserPermissionState }>;
+  requestAllPermissions: () => Promise<void>;
   toggleMediaNotifications: () => Promise<{ permission: BrowserPermissionState }>;
   toggleBackgroundPlayback: () => Promise<void>;
   toggleGalleryStorage: () => Promise<void>;
@@ -134,6 +142,9 @@ interface SettingsContextValue {
   openSystemSettings: () => Promise<'opened' | 'web-fallback'>;
   openOverlayPermissionSettings: () => Promise<'opened' | 'web-fallback'>;
   clearAppCache: () => Promise<number>;
+  availableUpdate: NoctyReleaseUpdate | null;
+  isCheckingUpdate: boolean;
+  checkForUpdates: () => Promise<UpdateCheckResult>;
 }
 
 const SettingsContext = createContext<SettingsContextValue | null>(null);
@@ -170,6 +181,30 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const [cacheSizeBytes, setCacheSizeBytes] = useState<number>(0);
   const [isClearingCache, setIsClearingCache] = useState(false);
+  const [availableUpdate, setAvailableUpdate] = useState<NoctyReleaseUpdate | null>(null);
+  const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
+
+  const checkForUpdates = useCallback(async (): Promise<UpdateCheckResult> => {
+    setIsCheckingUpdate(true);
+    try {
+      const result = await checkForNoctyUpdates(APP_VERSION);
+      if (result.hasUpdate && result.update) {
+        setAvailableUpdate(result.update);
+      } else if (!result.error) {
+        setAvailableUpdate(null);
+      }
+      return result;
+    } finally {
+      setIsCheckingUpdate(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void checkForUpdates();
+    }, 3000);
+    return () => window.clearTimeout(timer);
+  }, [checkForUpdates]);
 
   const updateSettings = useCallback(
     (updater: (prev: AppSettingsState) => AppSettingsState) => {
@@ -595,6 +630,39 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     []
   );
 
+  const requestAllPermissions = useCallback(async () => {
+    if (isNativeAndroidRuntime()) {
+      ensureNoctyNativeBridgeRegistered();
+      if (window.NoctyNative?.requestAllPermissions) {
+        await Promise.resolve(window.NoctyNative.requestAllPermissions());
+      } else {
+        await requestAllNativePermissions();
+      }
+      await syncBrowserPermissions();
+      const latest = await syncNativePermissions();
+      updateSettings((prev) => ({
+        ...prev,
+        mediaNotificationsEnabled: latest.notifications === 'granted',
+        backgroundPlaybackEnabled: true,
+        galleryStorageEnabled: latest.storage !== 'denied',
+        cameraScannerEnabled: latest.camera === 'granted',
+        dynamicIslandEnabled: true,
+      }));
+      return;
+    }
+
+    await requestNotificationAccess({ openSettingsIfDenied: false });
+    await requestBackgroundAudioAccess({ openSettingsIfDenied: false });
+    await requestStorageAccess({ openSettingsIfDenied: false });
+    await syncBrowserPermissions();
+  }, [
+    requestBackgroundAudioAccess,
+    requestNotificationAccess,
+    requestStorageAccess,
+    syncBrowserPermissions,
+    updateSettings,
+  ]);
+
   const clearAppCache = useCallback(async (): Promise<number> => {
     setIsClearingCache(true);
     const prevBytes = cacheSizeBytes;
@@ -634,6 +702,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       requestNotificationAccess,
       requestBackgroundAudioAccess,
       requestStorageAccess,
+      requestAllPermissions,
       toggleMediaNotifications,
       toggleBackgroundPlayback,
       toggleGalleryStorage,
@@ -646,15 +715,22 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       openSystemSettings,
       openOverlayPermissionSettings,
       clearAppCache,
+      availableUpdate,
+      isCheckingUpdate,
+      checkForUpdates,
     }),
     [
+      availableUpdate,
       cacheSizeBytes,
+      checkForUpdates,
       clearAppCache,
+      isCheckingUpdate,
       isClearingCache,
       openOverlayPermissionSettings,
       openSystemSettings,
       permissions,
       refreshCacheEstimate,
+      requestAllPermissions,
       requestBackgroundAudioAccess,
       requestNotificationAccess,
       requestStorageAccess,

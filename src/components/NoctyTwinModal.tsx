@@ -230,7 +230,7 @@ export const NoctyTwinModal: React.FC = () => {
       className="fixed inset-0 z-[72] flex items-center justify-center p-4"
     >
       <div
-        className="fixed inset-0 bg-black/78 backdrop-blur-md"
+        className="fixed inset-0 bg-black/78"
         onClick={() => setIsTwinModalOpen(false)}
         aria-hidden="true"
       />
@@ -251,7 +251,7 @@ export const NoctyTwinModal: React.FC = () => {
         ))}
       </div>
 
-      <div className="relative z-10 w-full max-w-lg max-h-[92vh] flex flex-col rounded-3xl bg-[#121216]/92 backdrop-blur-md border border-white/[0.13] shadow-[0_32px_90px_rgba(0,0,0,0.8)] overflow-hidden">
+      <div className="relative z-10 w-full max-w-lg max-h-[92vh] flex flex-col rounded-3xl bg-[#141417] border border-white/[0.13] shadow-[0_32px_90px_rgba(0,0,0,0.8)] overflow-hidden">
         {/* Ambient Dual Glow */}
         <div
           aria-hidden="true"
@@ -450,7 +450,7 @@ export const NoctyTwinModal: React.FC = () => {
 
       {/* 9:16 Twin Music Receipt Export Preview */}
       {isReceiptOpen && (
-        <div className="fixed inset-0 z-20 flex items-center justify-center p-4 bg-black/82 backdrop-blur-md">
+        <div className="fixed inset-0 z-20 flex items-center justify-center p-4 bg-black/82">
           <div className="relative w-full max-w-sm rounded-3xl bg-[#121216]/95 border border-white/[0.14] p-5 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between">
               <div>

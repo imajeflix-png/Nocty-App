@@ -56,6 +56,10 @@ export interface NoctyNativeInterface {
     | Promise<Partial<NativePermissionsSnapshot> | string>
     | Partial<NativePermissionsSnapshot>
     | string;
+  requestAllPermissions?: () =>
+    | Promise<Partial<NativePermissionsSnapshot> | string>
+    | Partial<NativePermissionsSnapshot>
+    | string;
   updatePlaybackState?: (payload: NativePlaybackPayload | string) => Promise<void> | void;
   hidePlaybackOverlay?: () => Promise<void> | void;
 }
@@ -449,6 +453,43 @@ export async function hideNativePlaybackOverlay(): Promise<void> {
   }
 }
 
+export async function requestAllNativePermissions(): Promise<NativePermissionsSnapshot> {
+  if (externalNativeRef?.requestAllPermissions) {
+    try {
+      const raw = await Promise.resolve(externalNativeRef.requestAllPermissions());
+      const parsed =
+        typeof raw === 'string' ? (JSON.parse(raw) as Partial<NativePermissionsSnapshot>) : raw;
+      const synced = await syncNativePermissions();
+      return {
+        notifications: normalizePermissionResult(parsed?.notifications, synced.notifications),
+        batteryOptimization: normalizePermissionResult(
+          parsed?.batteryOptimization,
+          synced.batteryOptimization
+        ),
+        storage: normalizePermissionResult(parsed?.storage, synced.storage),
+        camera: normalizePermissionResult(parsed?.camera, synced.camera),
+        overlay: normalizePermissionResult(parsed?.overlay, synced.overlay),
+      };
+    } catch {
+      // Fall through to sequential requests
+    }
+  }
+
+  const notifications = await requestNativeNotificationPermission();
+  const batteryOptimization = await requestNativeBackgroundAudioPermission();
+  const storage = await requestNativeStoragePermission();
+  const camera = await requestNativeCameraPermission();
+  const overlay = await requestNativeOverlayPermission();
+
+  return {
+    notifications,
+    batteryOptimization,
+    storage,
+    camera,
+    overlay,
+  };
+}
+
 /**
  * Exposes window.NoctyNative on Capacitor Android builds so callers can always invoke
  * window.NoctyNative?.updatePlaybackState(...) or permission helpers consistently.
@@ -465,6 +506,7 @@ export function ensureNoctyNativeBridgeRegistered(): void {
     requestStoragePermission: requestNativeStoragePermission,
     requestCameraPermission: requestNativeCameraPermission,
     requestOverlayPermission: requestNativeOverlayPermission,
+    requestAllPermissions: requestAllNativePermissions,
     openAppSettings: async () => {
       await openNativeAppSettings();
     },

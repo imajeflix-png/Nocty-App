@@ -15,7 +15,7 @@ export interface SlipStroke {
   id: string;
   color: ScribbleColor;
   points: SlipPoint[];
-  widthNorm: number; // normalized relative to stage width (e.g. 0.0065)
+  widthNorm: number; // normalized relative to stage width
 }
 
 export interface SlipStickerOption {
@@ -50,6 +50,8 @@ export interface SlipPlacedSticker {
 export interface SlipRenderParams {
   templateId: SlipTemplateId;
   tracks: Track[];
+  featuredCoverUrl?: string;
+  versionTag?: string;
   orderCode: string;
   dateLabel: string;
   barcodePayload: string;
@@ -64,7 +66,6 @@ export interface SlipRenderParams {
 
 export interface SlipRenderResult {
   blob: Blob;
-  dataUrl: string;
 }
 
 export const SLIP_EXPORT_WIDTH = 1080;
@@ -73,6 +74,7 @@ export const SLIP_EXPORT_HEIGHT = 1920;
 const RECEIPT_FONT_STACK = '"Courier Prime", "JetBrains Mono", ui-monospace, monospace';
 const DISPLAY_FONT_STACK = '"Plus Jakarta Sans", Inter, system-ui, sans-serif';
 const SANS_FONT_STACK = '"DM Sans", Inter, system-ui, sans-serif';
+const SERIF_FONT_STACK = '"Playfair Display", Georgia, "Times New Roman", serif';
 
 function drawRoundedRectPath(
   ctx: CanvasRenderingContext2D,
@@ -92,14 +94,58 @@ function drawRoundedRectPath(
   ctx.closePath();
 }
 
-function loadTemplateImage(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
+async function loadCorsSafeImage(src?: string): Promise<HTMLImageElement | null> {
+  if (!src) return null;
+
+  const direct = await new Promise<HTMLImageElement | null>((resolve) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error(`Gagal memuat template ${src}`));
+    img.onerror = () => resolve(null);
     img.src = src;
   });
+  if (direct) return direct;
+
+  try {
+    const resp = await fetch(src, { mode: 'cors' });
+    if (!resp.ok) return null;
+    const blob = await resp.blob();
+    const objUrl = URL.createObjectURL(blob);
+    const img = await new Promise<HTMLImageElement | null>((resolve) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => resolve(null);
+      el.src = objUrl;
+    });
+    URL.revokeObjectURL(objUrl);
+    return img;
+  } catch {
+    return null;
+  }
+}
+
+function drawCoverFitImage(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  dx: number,
+  dy: number,
+  dw: number,
+  dh: number
+) {
+  const imgRatio = img.width / img.height;
+  const targetRatio = dw / dh;
+  let sx = 0;
+  let sy = 0;
+  let sw = img.width;
+  let sh = img.height;
+  if (imgRatio > targetRatio) {
+    sw = img.height * targetRatio;
+    sx = (img.width - sw) / 2;
+  } else if (imgRatio < targetRatio) {
+    sh = img.width / targetRatio;
+    sy = (img.height - sh) / 2;
+  }
+  ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
 }
 
 function fitTextWithEllipsis(
@@ -124,6 +170,10 @@ export function formatSlipDate(date: Date = new Date()): string {
   return `${dd} ${mm} ${yyyy}`;
 }
 
+/**
+ * Template 1: Nocturnal Aura
+ * Atmospheric dark gradient + large album cover + track list & listening durations + Code 128 barcode
+ */
 async function renderNocturnalAuraBase(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -137,7 +187,6 @@ async function renderNocturnalAuraBase(
     0
   );
 
-  // 1. Deep Obsidian Dark Glassmorphism Backdrop with Mood-Matched Radial Aura Glow
   const p = params.auraPrimaryRgb ?? { r: 168, g: 85, b: 247 };
   const s = params.auraSecondaryRgb ?? { r: 244, g: 63, b: 94 };
 
@@ -145,28 +194,28 @@ async function renderNocturnalAuraBase(
   ctx.fillRect(0, 0, width, height);
 
   const primaryGlow = ctx.createRadialGradient(
-    width * 0.22,
-    height * 0.2,
+    width * 0.24,
+    height * 0.22,
     40,
-    width * 0.22,
-    height * 0.2,
-    width * 0.92
+    width * 0.24,
+    height * 0.22,
+    width * 0.95
   );
-  primaryGlow.addColorStop(0, `rgba(${p.r}, ${p.g}, ${p.b}, 0.62)`);
+  primaryGlow.addColorStop(0, `rgba(${p.r}, ${p.g}, ${p.b}, 0.68)`);
   primaryGlow.addColorStop(0.5, `rgba(${p.r}, ${p.g}, ${p.b}, 0.22)`);
   primaryGlow.addColorStop(1, 'rgba(11, 11, 13, 0)');
   ctx.fillStyle = primaryGlow;
   ctx.fillRect(0, 0, width, height);
 
   const secondaryGlow = ctx.createRadialGradient(
-    width * 0.82,
+    width * 0.8,
     height * 0.72,
     40,
-    width * 0.82,
+    width * 0.8,
     height * 0.72,
-    width * 0.88
+    width * 0.9
   );
-  secondaryGlow.addColorStop(0, `rgba(${s.r}, ${s.g}, ${s.b}, 0.54)`);
+  secondaryGlow.addColorStop(0, `rgba(${s.r}, ${s.g}, ${s.b}, 0.56)`);
   secondaryGlow.addColorStop(0.52, `rgba(${s.r}, ${s.g}, ${s.b}, 0.18)`);
   secondaryGlow.addColorStop(1, 'rgba(11, 11, 13, 0)');
   ctx.fillStyle = secondaryGlow;
@@ -175,13 +224,13 @@ async function renderNocturnalAuraBase(
   const vignette = ctx.createLinearGradient(0, 0, 0, height);
   vignette.addColorStop(0, 'rgba(11, 11, 13, 0.25)');
   vignette.addColorStop(0.5, 'rgba(11, 11, 13, 0.12)');
-  vignette.addColorStop(1, 'rgba(11, 11, 13, 0.65)');
+  vignette.addColorStop(1, 'rgba(11, 11, 13, 0.68)');
   ctx.fillStyle = vignette;
   ctx.fillRect(0, 0, width, height);
 
   const drawGlassBox = (x: number, y: number, w: number, h: number, r: number) => {
     ctx.save();
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.42)';
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
     ctx.shadowBlur = 36;
     ctx.shadowOffsetY = 16;
     drawRoundedRectPath(ctx, x, y, w, h, r);
@@ -194,88 +243,129 @@ async function renderNocturnalAuraBase(
 
     ctx.save();
     drawRoundedRectPath(ctx, x, y, w, h, r);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.20)';
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    // Subtle specular top rim highlight
     ctx.beginPath();
     ctx.moveTo(x + r, y + 1.5);
     ctx.lineTo(x + w - r, y + 1.5);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.30)';
     ctx.lineWidth = 1.5;
     ctx.stroke();
     ctx.restore();
   };
 
-  // 2. Header Eyebrow & Aura Title ("Soft Hearted Dreamer")
-  const sparkleImg = await loadAppleEmojiCanvasImage('2728');
-  const eyebrowText = `NOCTURNAL AURA · ORDER #${params.orderCode}`;
-  ctx.font = `600 24px ${DISPLAY_FONT_STACK}`;
-  const eyebrowW = ctx.measureText(eyebrowText).width;
-  const ebStartX = width / 2 - (28 + 12 + eyebrowW) / 2;
+  // Top Header
+  const coverSrc = params.featuredCoverUrl || visibleTracks[0]?.coverUrl;
+  const [sparkleImg, coverImg] = await Promise.all([
+    loadAppleEmojiCanvasImage('2728'),
+    loadCorsSafeImage(coverSrc),
+  ]);
 
-  drawAppleEmojiOnCanvas(ctx, sparkleImg, '2728', ebStartX, 128, 28);
+  const eyebrowText = `NOCTURNAL AURA · ORDER #${params.orderCode}`;
+  ctx.font = `600 23px ${DISPLAY_FONT_STACK}`;
+  const eyebrowW = ctx.measureText(eyebrowText).width;
+  const ebStartX = width / 2 - (26 + 12 + eyebrowW) / 2;
+  drawAppleEmojiOnCanvas(ctx, sparkleImg, '2728', ebStartX, 92, 26);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.74)';
-  ctx.fillText(eyebrowText, ebStartX + 40, 130);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
+  ctx.fillText(eyebrowText, ebStartX + 38, 94);
 
   const auraTitle = (params.auraTitle || 'Soft Hearted Dreamer').trim();
   ctx.textAlign = 'center';
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = `800 64px ${DISPLAY_FONT_STACK}`;
-  ctx.fillText(fitTextWithEllipsis(ctx, auraTitle, width - 140), width / 2, 194);
+  ctx.font = `800 56px ${DISPLAY_FONT_STACK}`;
+  ctx.fillText(fitTextWithEllipsis(ctx, auraTitle, width - 140), width / 2, 146);
 
   const auraSub =
     (params.auraSubtitle || `${params.dateLabel} · LATE NIGHT LISTENER`).toUpperCase();
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.66)';
-  ctx.font = `500 24px ${RECEIPT_FONT_STACK}`;
-  ctx.fillText(fitTextWithEllipsis(ctx, auraSub, width - 160), width / 2, 286);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.68)';
+  ctx.font = `500 22px ${RECEIPT_FONT_STACK}`;
+  ctx.fillText(fitTextWithEllipsis(ctx, auraSub, width - 160), width / 2, 224);
 
-  // 3. Main Apple Liquid Glass Slip Card (Tracks + Durations)
+  // Large Rounded Album Cover Showcase
+  const coverSize = 310;
+  const coverX = Math.round((width - coverSize) / 2);
+  const coverY = 278;
+
+  ctx.save();
+  ctx.shadowColor = `rgba(${p.r}, ${p.g}, ${p.b}, 0.45)`;
+  ctx.shadowBlur = 46;
+  ctx.shadowOffsetY = 18;
+  drawRoundedRectPath(ctx, coverX, coverY, coverSize, coverSize, 36);
+  ctx.fillStyle = '#141418';
+  ctx.fill();
+  ctx.restore();
+
+  ctx.save();
+  drawRoundedRectPath(ctx, coverX, coverY, coverSize, coverSize, 36);
+  ctx.clip();
+  if (coverImg) {
+    drawCoverFitImage(ctx, coverImg, coverX, coverY, coverSize, coverSize);
+  } else {
+    const fbGrad = ctx.createLinearGradient(coverX, coverY, coverX + coverSize, coverY + coverSize);
+    fbGrad.addColorStop(0, `rgb(${p.r}, ${p.g}, ${p.b})`);
+    fbGrad.addColorStop(1, `rgb(${s.r}, ${s.g}, ${s.b})`);
+    ctx.fillStyle = fbGrad;
+    ctx.fillRect(coverX, coverY, coverSize, coverSize);
+  }
+  ctx.restore();
+
+  ctx.save();
+  drawRoundedRectPath(ctx, coverX, coverY, coverSize, coverSize, 36);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+  ctx.restore();
+
+  // Main Glass Card (Tracks + Durations)
   const sidePad = 84;
   const cardX = sidePad;
   const cardW = width - sidePad * 2;
-  const cardY = 380;
-  const cardH = 1040;
-  drawGlassBox(cardX, cardY, cardW, cardH, 48);
+  const cardY = 626;
+  const cardH = 824;
+  drawGlassBox(cardX, cardY, cardW, cardH, 44);
 
-  const innerLeft = cardX + 48;
-  const innerRight = cardX + cardW - 48;
+  const innerLeft = cardX + 46;
+  const innerRight = cardX + cardW - 46;
   const innerW = innerRight - innerLeft;
 
   ctx.textBaseline = 'top';
   ctx.textAlign = 'left';
   ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
-  ctx.font = `700 24px ${RECEIPT_FONT_STACK}`;
-  ctx.fillText('NO   TRACK / ARTIST', innerLeft, cardY + 42);
+  ctx.font = `700 22px ${RECEIPT_FONT_STACK}`;
+  ctx.fillText('NO   TRACK / ARTIST', innerLeft, cardY + 36);
   ctx.textAlign = 'right';
-  ctx.fillText('TIME', innerRight, cardY + 42);
+  ctx.fillText('DURASI', innerRight, cardY + 36);
 
   ctx.save();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
-  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
+  ctx.lineWidth = 2.5;
   ctx.setLineDash([12, 8]);
   ctx.beginPath();
-  ctx.moveTo(innerLeft, cardY + 84);
-  ctx.lineTo(innerRight, cardY + 84);
+  ctx.moveTo(innerLeft, cardY + 76);
+  ctx.lineTo(innerRight, cardY + 76);
   ctx.stroke();
   ctx.restore();
 
-  const rowsTop = cardY + 108;
-  const summaryLineY = cardY + cardH - 102;
+  const rowsTop = cardY + 100;
+  const summaryLineY = cardY + cardH - 94;
   const availableH = Math.max(120, summaryLineY - 14 - rowsTop);
   const count = Math.max(1, visibleTracks.length);
-  const itemBlockH = 60; // 32px title + 2px gap + 24px artist
-  const denseGap = Math.min(26, Math.max(12, Math.floor((availableH - count * itemBlockH) / Math.max(1, count))));
+  const itemBlockH = 58;
+  const denseGap = Math.min(
+    30,
+    Math.max(12, Math.floor((availableH - count * itemBlockH) / Math.max(1, count)))
+  );
   const rowStep = itemBlockH + denseGap;
 
   if (visibleTracks.length === 0) {
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
-    ctx.font = `600 28px ${SANS_FONT_STACK}`;
-    ctx.fillText('BELUM ADA LAGU DIPILIH', width / 2, rowsTop + availableH / 2 - 16);
+    ctx.font = `600 26px ${SANS_FONT_STACK}`;
+    ctx.fillText('BELUM ADA LAGU DIPILIH', width / 2, rowsTop + availableH / 2 - 14);
   } else {
     for (let i = 0; i < visibleTracks.length; i++) {
       const t = visibleTracks[i];
@@ -291,36 +381,32 @@ async function renderNocturnalAuraBase(
         ctx.stroke();
       }
 
-      // Track index
       ctx.textAlign = 'left';
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = `800 32px ${RECEIPT_FONT_STACK}`;
+      ctx.font = `800 30px ${RECEIPT_FONT_STACK}`;
       ctx.fillText(String(i + 1).padStart(2, '0'), innerLeft, ry);
 
-      // Duration
       ctx.textAlign = 'right';
       ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
-      ctx.font = `700 26px ${RECEIPT_FONT_STACK}`;
+      ctx.font = `700 24px ${RECEIPT_FONT_STACK}`;
       ctx.fillText(formatDuration(t.duration || 0), innerRight, ry + 3);
 
-      // Title & Artist
-      const textX = innerLeft + 58;
-      const textMaxW = innerW - 58 - 108;
+      const textX = innerLeft + 56;
+      const textMaxW = innerW - 56 - 104;
       ctx.textAlign = 'left';
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = `800 32px ${DISPLAY_FONT_STACK}`;
+      ctx.font = `800 30px ${DISPLAY_FONT_STACK}`;
       ctx.fillText(fitTextWithEllipsis(ctx, t.title.toUpperCase(), textMaxW), textX, ry);
 
       ctx.fillStyle = 'rgba(255, 255, 255, 0.74)';
-      ctx.font = `600 24px ${SANS_FONT_STACK}`;
+      ctx.font = `600 22px ${SANS_FONT_STACK}`;
       ctx.fillText(fitTextWithEllipsis(ctx, t.artist, textMaxW), textX, ry + 34);
     }
   }
 
-  // Card bottom summary full-width dashed divider
   ctx.save();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
-  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
+  ctx.lineWidth = 2.5;
   ctx.setLineDash([12, 8]);
   ctx.beginPath();
   ctx.moveTo(innerLeft, summaryLineY);
@@ -330,21 +416,21 @@ async function renderNocturnalAuraBase(
 
   ctx.textBaseline = 'top';
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = `700 25px ${RECEIPT_FONT_STACK}`;
+  ctx.font = `700 24px ${RECEIPT_FONT_STACK}`;
   ctx.textAlign = 'left';
-  ctx.fillText(`ITEM COUNT: ${visibleTracks.length}`, innerLeft, summaryLineY + 26);
+  ctx.fillText(`TOTAL LAGU: ${visibleTracks.length}`, innerLeft, summaryLineY + 24);
   ctx.textAlign = 'right';
-  ctx.fillText(`TOTAL: ${formatDuration(totalSeconds)}`, innerRight, summaryLineY + 26);
+  ctx.fillText(`DURASI: ${formatDuration(totalSeconds)}`, innerRight, summaryLineY + 24);
 
-  // 4. Crisp White Code 128 Barcode inside Dark Liquid Glass Dock at bottom (85% card width, 80px tall)
-  const barcodeCardY = 1468;
-  const barcodeCardH = 290;
-  drawGlassBox(cardX, barcodeCardY, cardW, barcodeCardH, 42);
+  // Code 128 Barcode Dock
+  const barcodeCardY = 1484;
+  const barcodeCardH = 266;
+  drawGlassBox(cardX, barcodeCardY, cardW, barcodeCardH, 40);
 
-  const barcodeDrawW = Math.round(cardW * 0.85);
+  const barcodeDrawW = Math.round(cardW * 0.84);
   const barcodeDrawH = template.barcodeHeightPx * 2;
   const barcodeDrawX = cardX + Math.round((cardW - barcodeDrawW) / 2);
-  const barcodeDrawY = barcodeCardY + 62;
+  const barcodeDrawY = barcodeCardY + 52;
   drawCode128ToCanvas(
     ctx,
     params.barcodePayload,
@@ -361,26 +447,628 @@ async function renderNocturnalAuraBase(
   ctx.font = `700 20px ${RECEIPT_FONT_STACK}`;
   ctx.fillText(params.serialCode, width / 2, barcodeDrawY + barcodeDrawH + 18);
 
-  // Subtle Nocty watermark
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
-  ctx.font = `600 24px ${DISPLAY_FONT_STACK}`;
-  ctx.fillText('Nocty · Slip Nocty 9:16', width / 2, height - 108);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.54)';
+  ctx.font = `600 23px ${DISPLAY_FONT_STACK}`;
+  ctx.fillText(
+    `Nocty ${params.versionTag || 'v1.2.0'} · ${params.dateLabel}`,
+    width / 2,
+    height - 102
+  );
+}
+
+/**
+ * Procedural fallback for Slip Struk Mingguan if raster image asset fails to load
+ */
+function drawProceduralReceiptFallback(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number
+): { zoneX: number; zoneY: number; zoneW: number; zoneH: number; rotateDeg: number } {
+  ctx.fillStyle = '#EAE2D3';
+  ctx.fillRect(0, 0, width, height);
+
+  const cell = 54;
+  ctx.save();
+  for (let x = 0; x < width; x += cell * 2) {
+    ctx.fillStyle = 'rgba(130, 148, 175, 0.22)';
+    ctx.fillRect(x, 0, cell, height);
+  }
+  for (let y = 0; y < height; y += cell * 2) {
+    ctx.fillStyle = 'rgba(130, 148, 175, 0.22)';
+    ctx.fillRect(0, y, width, cell);
+  }
+  ctx.restore();
+
+  const zoneW = Math.round(width * 0.72);
+  const zoneH = Math.round(height * 0.52);
+  const zoneX = Math.round((width - zoneW) / 2);
+  const zoneY = Math.round((height - zoneH) / 2);
+  const rotateDeg = -1.5;
+
+  ctx.save();
+  ctx.translate(zoneX + zoneW / 2, zoneY + zoneH / 2);
+  ctx.rotate((rotateDeg * Math.PI) / 180);
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.32)';
+  ctx.shadowBlur = 42;
+  ctx.shadowOffsetY = 20;
+  ctx.fillStyle = '#FAF8F2';
+  ctx.fillRect(-zoneW / 2, -zoneH / 2, zoneW, zoneH);
+  ctx.restore();
+
+  return { zoneX, zoneY: zoneY + 34, zoneW, zoneH: zoneH - 54, rotateDeg };
+}
+
+/**
+ * Template 2: Slip Struk Mingguan
+ * Retro cash register receipt style with scannable Code 128 barcode
+ */
+async function renderSlipStrukBase(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  params: SlipRenderParams
+): Promise<void> {
+  const template = SLIP_TEMPLATES['slip-struk'];
+  const bgImg = await loadCorsSafeImage(template.imageUrl || '/slip-templates/gingham-clip.webp');
+
+  let zoneX: number;
+  let zoneY: number;
+  let zoneW: number;
+  let zoneH: number;
+  let rotateDeg: number;
+
+  if (bgImg) {
+    drawCoverFitImage(ctx, bgImg, 0, 0, width, height);
+    zoneX = (template.safeZone.leftPct / 100) * width;
+    zoneY = (template.safeZone.topPct / 100) * height;
+    zoneW = (template.safeZone.widthPct / 100) * width;
+    zoneH = (template.safeZone.heightPct / 100) * height;
+    rotateDeg = template.safeZone.rotateDeg;
+  } else {
+    const fb = drawProceduralReceiptFallback(ctx, width, height);
+    zoneX = fb.zoneX;
+    zoneY = fb.zoneY;
+    zoneW = fb.zoneW;
+    zoneH = fb.zoneH;
+    rotateDeg = fb.rotateDeg;
+  }
+
+  const visibleTracks = params.tracks.slice(0, template.maxTracks);
+  const totalSeconds = visibleTracks.reduce(
+    (sum, t) => sum + Math.max(0, Math.round(t.duration || 0)),
+    0
+  );
+
+  ctx.save();
+  ctx.translate(zoneX + zoneW / 2, zoneY + zoneH / 2);
+  ctx.rotate((rotateDeg * Math.PI) / 180);
+  ctx.translate(-zoneW / 2, -zoneH / 2);
+
+  ctx.beginPath();
+  ctx.rect(0, 0, zoneW, zoneH);
+  ctx.clip();
+
+  const padLeft = (template.safeZone.padXPx ?? 10) * 2;
+  const padRight = (template.safeZone.padRightPx ?? 10) * 2;
+  const padY = (template.safeZone.padYPx ?? 4) * 2;
+  const innerW = zoneW - padLeft - padRight;
+  const innerH = zoneH - padY * 2;
+  const left = padLeft;
+  const right = padLeft + innerW;
+  ctx.textBaseline = 'top';
+
+  const drawInkText = (
+    text: string,
+    x: number,
+    y: number,
+    color = '#111111',
+    bleedAlpha = 0.24
+  ) => {
+    ctx.save();
+    ctx.fillStyle = color;
+    ctx.shadowColor = `rgba(17, 17, 17, ${bleedAlpha})`;
+    ctx.shadowBlur = 1.8;
+    ctx.shadowOffsetX = 0.4;
+    ctx.shadowOffsetY = 0.4;
+    ctx.fillText(text, x, y);
+    ctx.restore();
+  };
+
+  const drawDashedLine = (yPos: number) => {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(26, 26, 26, 0.70)';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([12, 8]);
+    ctx.beginPath();
+    ctx.moveTo(left, yPos);
+    ctx.lineTo(right, yPos);
+    ctx.stroke();
+    ctx.restore();
+  };
+
+  const metaSize = 26;
+  const headerSize = 23;
+  const trackSize = 32;
+  const artistSize = 24;
+  const durationSize = 26;
+  const footerSize = 26;
+  const serialSize = 20;
+
+  let cursorY = padY;
+  ctx.font = `800 ${metaSize}px ${RECEIPT_FONT_STACK}`;
+  ctx.textAlign = 'left';
+  drawInkText(`ORDER #${params.orderCode}`, left, cursorY, '#111111');
+  ctx.textAlign = 'right';
+  drawInkText(params.dateLabel, right, cursorY, '#111111');
+  cursorY += Math.round(metaSize * 1.24);
+
+  const noColW = Math.round(trackSize * 1.62);
+  const timeColW = Math.round(durationSize * 3.55);
+  const trackColX = left + noColW;
+  const trackColMaxW = innerW - noColW - timeColW - 10;
+
+  ctx.font = `800 ${headerSize}px ${RECEIPT_FONT_STACK}`;
+  ctx.textAlign = 'left';
+  drawInkText('NO', left, cursorY, '#111111');
+  drawInkText('TRACK / ARTIST', trackColX, cursorY, '#111111');
+  ctx.textAlign = 'right';
+  drawInkText('TIME', right, cursorY, '#111111');
+  cursorY += Math.round(headerSize * 1.24);
+
+  drawDashedLine(cursorY);
+  cursorY += 10;
+
+  const barcodeHeight = template.barcodeHeightPx * 2;
+  const footerSummaryH = 8 + Math.round(footerSize * 1.26) + 8;
+  const barcodeBlockH = barcodeHeight + 6 + Math.round(serialSize * 1.15);
+  const reservedBottomH = footerSummaryH + barcodeBlockH + 4;
+  const availableRowsH = Math.max(70, padY + innerH - cursorY - reservedBottomH);
+  const rowCount = Math.max(1, visibleTracks.length);
+
+  const artistOffsetY = trackSize + 2;
+  const twoLineBlockH = artistOffsetY + artistSize;
+  const maxStepForRows = availableRowsH / rowCount;
+  const showTwoLineTrack = maxStepForRows >= twoLineBlockH + 2;
+  const tightStep = showTwoLineTrack
+    ? Math.min(twoLineBlockH + 15, maxStepForRows)
+    : Math.min(trackSize + 10, maxStepForRows);
+
+  if (visibleTracks.length === 0) {
+    ctx.font = `600 ${trackSize}px ${RECEIPT_FONT_STACK}`;
+    ctx.textAlign = 'center';
+    drawInkText(
+      'BELUM ADA LAGU DIPILIH',
+      left + innerW / 2,
+      cursorY + Math.max(12, availableRowsH / 2 - trackSize / 2),
+      '#111111'
+    );
+  } else {
+    for (let i = 0; i < visibleTracks.length; i++) {
+      const t = visibleTracks[i];
+      const rowY = cursorY + i * tightStep;
+
+      ctx.font = `800 ${trackSize}px ${RECEIPT_FONT_STACK}`;
+      ctx.textAlign = 'left';
+      drawInkText(String(i + 1).padStart(2, '0'), left, rowY, '#111111');
+
+      ctx.font = `800 ${durationSize}px ${RECEIPT_FONT_STACK}`;
+      ctx.textAlign = 'right';
+      drawInkText(
+        formatDuration(t.duration || 0),
+        right,
+        rowY + Math.round((trackSize - durationSize) / 2),
+        '#111111'
+      );
+
+      ctx.textAlign = 'left';
+      if (showTwoLineTrack) {
+        ctx.font = `800 ${trackSize}px ${RECEIPT_FONT_STACK}`;
+        drawInkText(
+          fitTextWithEllipsis(ctx, t.title.toUpperCase(), trackColMaxW),
+          trackColX,
+          rowY,
+          '#111111',
+          0.26
+        );
+
+        ctx.font = `600 ${artistSize}px ${RECEIPT_FONT_STACK}`;
+        drawInkText(
+          fitTextWithEllipsis(ctx, t.artist, trackColMaxW),
+          trackColX,
+          rowY + artistOffsetY,
+          '#333333',
+          0.14
+        );
+      } else {
+        ctx.font = `800 ${trackSize}px ${RECEIPT_FONT_STACK}`;
+        drawInkText(
+          fitTextWithEllipsis(ctx, `${t.title.toUpperCase()} - ${t.artist}`, trackColMaxW),
+          trackColX,
+          rowY,
+          '#111111'
+        );
+      }
+    }
+  }
+
+  const summaryStartY = padY + innerH - reservedBottomH;
+  drawDashedLine(summaryStartY);
+
+  const countTextY = summaryStartY + 8;
+  ctx.font = `800 ${footerSize}px ${RECEIPT_FONT_STACK}`;
+  ctx.textAlign = 'left';
+  drawInkText(`ITEM COUNT: ${visibleTracks.length}`, left, countTextY, '#111111');
+  ctx.textAlign = 'right';
+  drawInkText(`TOTAL: ${formatDuration(totalSeconds)}`, right, countTextY, '#111111');
+
+  const barcodeTopY = countTextY + Math.round(footerSize * 1.26) + 6;
+  const barcodeMaxW = Math.round(innerW * 0.85);
+  const barcodeX = left + Math.round((innerW - barcodeMaxW) / 2);
+
+  drawCode128ToCanvas(
+    ctx,
+    params.barcodePayload,
+    barcodeX,
+    barcodeTopY,
+    barcodeMaxW,
+    barcodeHeight,
+    '#111111'
+  );
+
+  ctx.font = `800 ${serialSize}px ${RECEIPT_FONT_STACK}`;
+  ctx.textAlign = 'center';
+  drawInkText(
+    params.serialCode,
+    left + innerW / 2,
+    barcodeTopY + barcodeHeight + 6,
+    '#111111',
+    0.16
+  );
+
+  ctx.restore();
+}
+
+/**
+ * Template 3: Denim & Gingham
+ * Editorial serif typography on checkered gingham paper inside a washed blue denim frame,
+ * rounded album cover, "Minggu Ini" track list, Code 128 barcode, and version & date stamp at bottom
+ */
+async function renderDenimGinghamBase(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  params: SlipRenderParams
+): Promise<void> {
+  const template = SLIP_TEMPLATES['denim-gingham'];
+  const visibleTracks = params.tracks.slice(0, template.maxTracks);
+  const totalSeconds = visibleTracks.reduce(
+    (sum, t) => sum + Math.max(0, Math.round(t.duration || 0)),
+    0
+  );
+  const featuredTrack = visibleTracks[0];
+  const coverImg = await loadCorsSafeImage(params.featuredCoverUrl || featuredTrack?.coverUrl);
+
+  // 1. Washed Blue Denim Frame Backdrop
+  const denimGrad = ctx.createLinearGradient(0, 0, width, height);
+  denimGrad.addColorStop(0, '#294370');
+  denimGrad.addColorStop(0.5, '#1B3157');
+  denimGrad.addColorStop(1, '#122240');
+  ctx.fillStyle = denimGrad;
+  ctx.fillRect(0, 0, width, height);
+
+  // Diagonal denim twill weave texture
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.036)';
+  ctx.lineWidth = 2;
+  for (let d = -height; d < width + height; d += 14) {
+    ctx.beginPath();
+    ctx.moveTo(d, 0);
+    ctx.lineTo(d + height * 0.45, height);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  const washHighlight = ctx.createRadialGradient(
+    width * 0.5,
+    height * 0.45,
+    50,
+    width * 0.5,
+    height * 0.45,
+    width * 0.85
+  );
+  washHighlight.addColorStop(0, 'rgba(116, 155, 224, 0.25)');
+  washHighlight.addColorStop(1, 'rgba(18, 34, 64, 0)');
+  ctx.fillStyle = washHighlight;
+  ctx.fillRect(0, 0, width, height);
+
+  // Stitched amber denim perimeter seam
+  ctx.save();
+  drawRoundedRectPath(ctx, 36, 36, width - 72, height - 72, 42);
+  ctx.strokeStyle = 'rgba(229, 179, 99, 0.62)';
+  ctx.lineWidth = 3.5;
+  ctx.setLineDash([16, 12]);
+  ctx.stroke();
+  ctx.restore();
+
+  // Top Denim Leather/Canvas Patch
+  ctx.save();
+  drawRoundedRectPath(ctx, width / 2 - 230, 88, 460, 52, 26);
+  ctx.fillStyle = 'rgba(249, 245, 236, 0.14)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(249, 245, 236, 0.36)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#FAF6EE';
+  ctx.font = `700 21px ${RECEIPT_FONT_STACK}`;
+  ctx.fillText(`NOCTY EDITION · ORDER #${params.orderCode}`, width / 2, 115);
+  ctx.restore();
+
+  // 2. Checkered Gingham Editorial Paper Card (slightly rotated -1deg)
+  const cardW = 910;
+  const cardH = 1510;
+  const cardY = 186;
+
+  ctx.save();
+  ctx.translate(width / 2, cardY + cardH / 2);
+  ctx.rotate((-1 * Math.PI) / 180);
+
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+  ctx.shadowBlur = 46;
+  ctx.shadowOffsetY = 20;
+  drawRoundedRectPath(ctx, -cardW / 2, -cardH / 2, cardW, cardH, 34);
+  ctx.fillStyle = '#FAF6EE';
+  ctx.fill();
+  ctx.restore();
+
+  ctx.save();
+  ctx.translate(width / 2, cardY + cardH / 2);
+  ctx.rotate((-1 * Math.PI) / 180);
+  drawRoundedRectPath(ctx, -cardW / 2, -cardH / 2, cardW, cardH, 34);
+  ctx.clip();
+
+  const cl = -cardW / 2;
+  const ct = -cardH / 2;
+
+  // Full Subtle Checkered Gingham Paper Pattern
+  ctx.fillStyle = '#FAF6EE';
+  ctx.fillRect(cl, ct, cardW, cardH);
+
+  const sq = 44;
+  ctx.save();
+  for (let x = cl; x < cl + cardW; x += sq * 2) {
+    ctx.fillStyle = 'rgba(59, 98, 158, 0.08)';
+    ctx.fillRect(x, ct, sq, cardH);
+  }
+  for (let y = ct; y < ct + cardH; y += sq * 2) {
+    ctx.fillStyle = 'rgba(59, 98, 158, 0.08)';
+    ctx.fillRect(cl, y, cardW, sq);
+  }
+  ctx.restore();
+
+  // Top & Bottom Accent Gingham Border Bands
+  const drawAccentGinghamBand = (by: number, bh: number) => {
+    ctx.save();
+    const cell = 24;
+    ctx.fillStyle = '#EFE9DC';
+    ctx.fillRect(cl, by, cardW, bh);
+    for (let x = cl; x < cl + cardW; x += cell * 2) {
+      ctx.fillStyle = 'rgba(43, 76, 126, 0.28)';
+      ctx.fillRect(x, by, cell, bh);
+    }
+    for (let y = by; y < by + bh; y += cell * 2) {
+      ctx.fillStyle = 'rgba(43, 76, 126, 0.28)';
+      ctx.fillRect(cl, y, cardW, cell);
+    }
+    ctx.restore();
+  };
+  drawAccentGinghamBand(ct, 52);
+  drawAccentGinghamBand(ct + cardH - 52, 52);
+
+  const innerPad = 56;
+  const left = cl + innerPad;
+  const right = cl + cardW - innerPad;
+  const innerW = right - left;
+
+  // Top Editorial Serif Headline
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#2B4C7E';
+  ctx.font = `700 22px ${RECEIPT_FONT_STACK}`;
+  ctx.fillText(`SLIP EDITORIAL · #${params.orderCode}`, left, ct + 84);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#5B6472';
+  ctx.fillText(params.dateLabel, right, ct + 84);
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#141B29';
+  ctx.font = `italic 700 66px ${SERIF_FONT_STACK}`;
+  ctx.fillText('Minggu Ini', left, ct + 124);
+
+  ctx.fillStyle = '#4B5563';
+  ctx.font = `400 26px ${SERIF_FONT_STACK}`;
+  ctx.fillText(
+    fitTextWithEllipsis(ctx, params.auraTitle || 'Catatan Nada & Pilihan Lagu', innerW),
+    left,
+    ct + 206
+  );
+
+  // Rounded Album Cover + Featured Track Showcase
+  const coverSize = 236;
+  const coverY = ct + 268;
+  ctx.save();
+  ctx.shadowColor = 'rgba(20, 27, 41, 0.22)';
+  ctx.shadowBlur = 24;
+  ctx.shadowOffsetY = 10;
+  drawRoundedRectPath(ctx, left, coverY, coverSize, coverSize, 32);
+  ctx.fillStyle = '#1B3157';
+  ctx.fill();
+  ctx.restore();
+
+  ctx.save();
+  drawRoundedRectPath(ctx, left, coverY, coverSize, coverSize, 32);
+  ctx.clip();
+  if (coverImg) {
+    drawCoverFitImage(ctx, coverImg, left, coverY, coverSize, coverSize);
+  } else {
+    ctx.fillStyle = '#2B4C7E';
+    ctx.fillRect(left, coverY, coverSize, coverSize);
+  }
+  ctx.restore();
+
+  ctx.save();
+  drawRoundedRectPath(ctx, left, coverY, coverSize, coverSize, 32);
+  ctx.strokeStyle = 'rgba(20, 27, 41, 0.16)';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+  ctx.restore();
+
+  const metaX = left + coverSize + 34;
+  const metaMaxW = right - metaX;
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#2B4C7E';
+  ctx.font = `700 20px ${RECEIPT_FONT_STACK}`;
+  ctx.fillText('SEDANG DISOROT', metaX, coverY + 26);
+
+  ctx.fillStyle = '#141B29';
+  ctx.font = `700 38px ${SERIF_FONT_STACK}`;
+  ctx.fillText(
+    fitTextWithEllipsis(ctx, featuredTrack?.title || 'Pilihan Nocty', metaMaxW),
+    metaX,
+    coverY + 64
+  );
+
+  ctx.fillStyle = '#4B5563';
+  ctx.font = `italic 500 28px ${SERIF_FONT_STACK}`;
+  ctx.fillText(
+    fitTextWithEllipsis(ctx, featuredTrack?.artist || 'Nocty Listener', metaMaxW),
+    metaX,
+    coverY + 118
+  );
+
+  ctx.fillStyle = '#2B4C7E';
+  ctx.font = `700 22px ${RECEIPT_FONT_STACK}`;
+  ctx.fillText(
+    `${visibleTracks.length} LAGU · ${formatDuration(totalSeconds)}`,
+    metaX,
+    coverY + 178
+  );
+
+  // Horizontal Serif Divider
+  const dividerY = coverY + coverSize + 38;
+  ctx.strokeStyle = 'rgba(43, 76, 126, 0.25)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(left, dividerY);
+  ctx.lineTo(right, dividerY);
+  ctx.stroke();
+
+  // Section Header: Daftar Lagu Minggu Ini
+  const listHeaderY = dividerY + 28;
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#141B29';
+  ctx.font = `700 32px ${SERIF_FONT_STACK}`;
+  ctx.fillText('Daftar Putar Minggu Ini', left, listHeaderY);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#2B4C7E';
+  ctx.font = `700 21px ${RECEIPT_FONT_STACK}`;
+  ctx.fillText('DURASI', right, listHeaderY + 8);
+
+  const listTop = listHeaderY + 64;
+  const rowStep = 132;
+
+  if (visibleTracks.length === 0) {
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#6B7280';
+    ctx.font = `600 26px ${SERIF_FONT_STACK}`;
+    ctx.fillText('Belum ada lagu dipilih', 0, listTop + 160);
+  } else {
+    for (let i = 0; i < visibleTracks.length; i++) {
+      const t = visibleTracks[i];
+      const ry = listTop + i * rowStep;
+
+      if (i > 0) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(20, 27, 41, 0.12)';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([8, 6]);
+        ctx.beginPath();
+        ctx.moveTo(left, ry - 18);
+        ctx.lineTo(right, ry - 18);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#2B4C7E';
+      ctx.font = `700 28px ${RECEIPT_FONT_STACK}`;
+      ctx.fillText(String(i + 1).padStart(2, '0'), left, ry + 6);
+
+      const textX = left + 56;
+      const textMaxW = innerW - 56 - 110;
+      ctx.fillStyle = '#141B29';
+      ctx.font = `700 34px ${SERIF_FONT_STACK}`;
+      ctx.fillText(fitTextWithEllipsis(ctx, t.title, textMaxW), textX, ry);
+
+      ctx.fillStyle = '#4B5563';
+      ctx.font = `italic 500 24px ${SERIF_FONT_STACK}`;
+      ctx.fillText(fitTextWithEllipsis(ctx, t.artist, textMaxW), textX, ry + 44);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#141B29';
+      ctx.font = `700 24px ${RECEIPT_FONT_STACK}`;
+      ctx.fillText(formatDuration(t.duration || 0), right, ry + 12);
+    }
+  }
+
+  // Bottom Code 128 Barcode & Stamp
+  const barcodeW = Math.round(innerW * 0.72);
+  const barcodeH = template.barcodeHeightPx * 2;
+  const barcodeY = ct + cardH - 252;
+  drawCode128ToCanvas(
+    ctx,
+    params.barcodePayload,
+    -barcodeW / 2,
+    barcodeY,
+    barcodeW,
+    barcodeH,
+    '#141B29'
+  );
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = '#141B29';
+  ctx.font = `700 19px ${RECEIPT_FONT_STACK}`;
+  ctx.fillText(params.serialCode, 0, barcodeY + barcodeH + 10);
+
+  // Version & Date Stamp inside Paper Footer
+  const stampText = `NOCTY ${params.versionTag || 'v1.2.0'} • ${params.dateLabel}`;
+  ctx.fillStyle = '#2B4C7E';
+  ctx.font = `italic 600 22px ${SERIF_FONT_STACK}`;
+  ctx.fillText(stampText, 0, barcodeY + barcodeH + 44);
+
+  ctx.restore();
+
+  // Denim Footer Watermark
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = 'rgba(250, 246, 238, 0.78)';
+  ctx.font = `600 24px ${SERIF_FONT_STACK}`;
+  ctx.fillText(
+    `Nocty Editorial • ${params.versionTag || 'v1.2.0'} · ${params.dateLabel}`,
+    width / 2,
+    height - 96
+  );
 }
 
 export async function renderSlipNoctyPng(params: SlipRenderParams): Promise<SlipRenderResult> {
-  const {
-    templateId,
-    tracks,
-    orderCode,
-    dateLabel,
-    barcodePayload,
-    serialCode,
-    strokes,
-    stickers,
-  } = params;
+  const { templateId, strokes, stickers } = params;
   const width = SLIP_EXPORT_WIDTH;
   const height = SLIP_EXPORT_HEIGHT;
-  const template = SLIP_TEMPLATES[templateId];
+  const template = SLIP_TEMPLATES[templateId] || SLIP_TEMPLATES['nocturnal-aura'];
 
   if (typeof document !== 'undefined' && document.fonts?.ready) {
     try {
@@ -400,222 +1088,13 @@ export async function renderSlipNoctyPng(params: SlipRenderParams): Promise<Slip
 
   if (template.kind === 'glass-aura') {
     await renderNocturnalAuraBase(ctx, width, height, params);
+  } else if (template.kind === 'denim-gingham') {
+    await renderDenimGinghamBase(ctx, width, height, params);
   } else {
-    // 1. Load & draw 9:16 WebP template artwork (cover fit)
-    const bgImg = await loadTemplateImage(template.imageUrl || '/slip-templates/editorial-basket.webp');
-    const imgRatio = bgImg.width / bgImg.height;
-    const targetRatio = width / height;
-    let sx = 0;
-    let sy = 0;
-    let sw = bgImg.width;
-    let sh = bgImg.height;
-    if (imgRatio > targetRatio) {
-      sw = bgImg.height * targetRatio;
-      sx = (bgImg.width - sw) / 2;
-    } else if (imgRatio < targetRatio) {
-      sh = bgImg.width / targetRatio;
-      sy = (bgImg.height - sh) / 2;
-    }
-    ctx.drawImage(bgImg, sx, sy, sw, sh, 0, 0, width, height);
-
-    // 2. Render thermal receipt typography + Code 128 barcode inside exact Safe-Zone
-    const { safeZone } = template;
-    const zoneW = (safeZone.widthPct / 100) * width;
-    const zoneH = (safeZone.heightPct / 100) * height;
-    const zoneX = (safeZone.leftPct / 100) * width;
-    const zoneY = (safeZone.topPct / 100) * height;
-
-    const visibleTracks = tracks.slice(0, template.maxTracks);
-    const totalSeconds = visibleTracks.reduce(
-      (sum, t) => sum + Math.max(0, Math.round(t.duration || 0)),
-      0
-    );
-
-    ctx.save();
-    ctx.translate(zoneX + zoneW / 2, zoneY + zoneH / 2);
-    ctx.rotate((safeZone.rotateDeg * Math.PI) / 180);
-    ctx.translate(-zoneW / 2, -zoneH / 2);
-
-    // Clip strictly inside Safe-Zone so text/barcode can never overflow paper bounds
-    ctx.beginPath();
-    ctx.rect(0, 0, zoneW, zoneH);
-    ctx.clip();
-
-    const padLeft = (safeZone.padXPx ?? 9) * 2;
-    const padRight = (safeZone.padRightPx ?? safeZone.padXPx ?? 9) * 2;
-    const padY = (safeZone.padYPx ?? 3) * 2;
-    const innerW = zoneW - padLeft - padRight;
-    const innerH = zoneH - padY * 2;
-    const left = padLeft;
-    const right = padLeft + innerW;
-
-    ctx.textBaseline = 'top';
-
-    const templateTypography =
-      templateId === 'denim-patches'
-        ? { meta: 24, header: 21, track: 28, artist: 22, duration: 24, footer: 24, serial: 20, gap: 10 }
-        : templateId === 'editorial-basket'
-          ? { meta: 25, header: 22, track: 30, artist: 23, duration: 25, footer: 25, serial: 20, gap: 13 }
-          : { meta: 26, header: 23, track: 32, artist: 24, duration: 26, footer: 26, serial: 20, gap: 15 };
-
-    const { meta: metaSize, header: headerSize, track: trackSize, artist: artistSize, duration: durationSize, footer: footerSize, serial: serialSize } =
-      templateTypography;
-
-    const drawInkText = (
-      text: string,
-      x: number,
-      y: number,
-      color: string,
-      bleedAlpha = 0.24
-    ) => {
-      ctx.save();
-      ctx.fillStyle = color;
-      ctx.shadowColor = `rgba(17, 17, 17, ${bleedAlpha})`;
-      ctx.shadowBlur = 1.8;
-      ctx.shadowOffsetX = 0.4;
-      ctx.shadowOffsetY = 0.4;
-      ctx.fillText(text, x, y);
-      ctx.restore();
-    };
-
-    let cursorY = padY;
-
-    // Order & Date row (24px–26px bold #111111)
-    ctx.font = `800 ${metaSize}px ${RECEIPT_FONT_STACK}`;
-    ctx.textAlign = 'left';
-    drawInkText(`ORDER #${orderCode}`, left, cursorY, '#111111');
-    ctx.textAlign = 'right';
-    drawInkText(dateLabel, right, cursorY, '#111111');
-    cursorY += Math.round(metaSize * 1.24);
-
-    // Column headers: NO | TRACK / ARTIST | TIME
-    const noColW = Math.round(trackSize * 1.62);
-    const timeColW = Math.round(durationSize * 3.55);
-    const trackColX = left + noColW;
-    const trackColMaxW = innerW - noColW - timeColW - 10;
-
-    ctx.font = `800 ${headerSize}px ${RECEIPT_FONT_STACK}`;
-    ctx.textAlign = 'left';
-    drawInkText('NO', left, cursorY, '#111111');
-    drawInkText('TRACK / ARTIST', trackColX, cursorY, '#111111');
-    ctx.textAlign = 'right';
-    drawInkText('TIME', right, cursorY, '#111111');
-    cursorY += Math.round(headerSize * 1.24);
-
-    const drawDashedLine = (yPos: number) => {
-      ctx.save();
-      ctx.strokeStyle = 'rgba(26, 26, 26, 0.70)';
-      ctx.lineWidth = 3;
-      ctx.setLineDash([12, 8]);
-      ctx.beginPath();
-      ctx.moveTo(left, yPos);
-      ctx.lineTo(right, yPos);
-      ctx.stroke();
-      ctx.restore();
-    };
-
-    drawDashedLine(cursorY);
-    cursorY += 10;
-
-    const barcodeHeight = template.barcodeHeightPx * 2; // 68px–80px at 1080x1920
-    const footerLineGap = 8;
-    const footerSummaryH = footerLineGap + Math.round(footerSize * 1.26) + 8;
-    const barcodeBlockH = barcodeHeight + 6 + Math.round(serialSize * 1.15);
-    const reservedBottomH = footerSummaryH + barcodeBlockH + 4;
-    const availableRowsH = Math.max(70, padY + innerH - cursorY - reservedBottomH);
-    const rowCount = Math.max(1, visibleTracks.length);
-
-    const artistOffsetY = trackSize + 2; // tight 2px gap between title and artist
-    const twoLineBlockH = artistOffsetY + artistSize;
-    const maxStepForRows = availableRowsH / rowCount;
-    const showTwoLineTrack = maxStepForRows >= twoLineBlockH + 2;
-    const tightStep = showTwoLineTrack
-      ? Math.min(twoLineBlockH + templateTypography.gap, maxStepForRows)
-      : Math.min(trackSize + 10, maxStepForRows);
-
-    if (visibleTracks.length === 0) {
-      ctx.font = `600 ${trackSize}px ${RECEIPT_FONT_STACK}`;
-      ctx.textAlign = 'center';
-      drawInkText(
-        'BELUM ADA LAGU DIPILIH',
-        left + innerW / 2,
-        cursorY + Math.max(12, availableRowsH / 2 - trackSize / 2),
-        '#111111'
-      );
-    } else {
-      for (let i = 0; i < visibleTracks.length; i++) {
-        const t = visibleTracks[i];
-        const rowY = cursorY + i * tightStep;
-
-        // Track index ("01")
-        ctx.font = `800 ${trackSize}px ${RECEIPT_FONT_STACK}`;
-        ctx.textAlign = 'left';
-        drawInkText(String(i + 1).padStart(2, '0'), left, rowY, '#111111');
-
-        // Duration ("3:56")
-        ctx.font = `800 ${durationSize}px ${RECEIPT_FONT_STACK}`;
-        ctx.textAlign = 'right';
-        drawInkText(formatDuration(t.duration || 0), right, rowY + Math.round((trackSize - durationSize) / 2), '#111111');
-
-        ctx.textAlign = 'left';
-        if (showTwoLineTrack) {
-          ctx.font = `800 ${trackSize}px ${RECEIPT_FONT_STACK}`;
-          drawInkText(
-            fitTextWithEllipsis(ctx, t.title.toUpperCase(), trackColMaxW),
-            trackColX,
-            rowY,
-            '#111111',
-            0.26
-          );
-
-          ctx.font = `600 ${artistSize}px ${RECEIPT_FONT_STACK}`;
-          drawInkText(
-            fitTextWithEllipsis(ctx, t.artist, trackColMaxW),
-            trackColX,
-            rowY + artistOffsetY,
-            '#333333',
-            0.14
-          );
-        } else {
-          ctx.font = `800 ${trackSize}px ${RECEIPT_FONT_STACK}`;
-          const combined = `${t.title.toUpperCase()} - ${t.artist}`;
-          drawInkText(fitTextWithEllipsis(ctx, combined, trackColMaxW), trackColX, rowY, '#111111');
-        }
-      }
-    }
-
-    const summaryStartY = padY + innerH - reservedBottomH;
-    drawDashedLine(summaryStartY);
-
-    const countTextY = summaryStartY + footerLineGap;
-    ctx.font = `800 ${footerSize}px ${RECEIPT_FONT_STACK}`;
-    ctx.textAlign = 'left';
-    drawInkText(`ITEM COUNT: ${visibleTracks.length}`, left, countTextY, '#111111');
-    ctx.textAlign = 'right';
-    drawInkText(`TOTAL: ${formatDuration(totalSeconds)}`, right, countTextY, '#111111');
-
-    const barcodeTopY = countTextY + Math.round(footerSize * 1.26) + 6;
-    const barcodeMaxW = Math.round(innerW * 0.85);
-    const barcodeX = left + Math.round((innerW - barcodeMaxW) / 2);
-
-    drawCode128ToCanvas(
-      ctx,
-      barcodePayload,
-      barcodeX,
-      barcodeTopY,
-      barcodeMaxW,
-      barcodeHeight,
-      '#111111'
-    );
-
-    ctx.font = `800 ${serialSize}px ${RECEIPT_FONT_STACK}`;
-    ctx.textAlign = 'center';
-    drawInkText(serialCode, left + innerW / 2, barcodeTopY + barcodeHeight + 6, '#111111', 0.16);
-
-    ctx.restore();
+    await renderSlipStrukBase(ctx, width, height, params);
   }
 
-  // 3. Draw marker scribbles over the 9:16 stage
+  // Draw marker scribbles over the 9:16 stage
   for (const stroke of strokes) {
     if (stroke.points.length === 0) continue;
     ctx.save();
@@ -646,7 +1125,7 @@ export async function renderSlipNoctyPng(params: SlipRenderParams): Promise<Slip
     ctx.restore();
   }
 
-  // 4. Draw placed mini stickers
+  // Draw placed mini stickers
   if (stickers.length > 0) {
     const uniqueUnifieds = Array.from(new Set(stickers.map((s) => s.unified)));
     const loadedImgs = await Promise.all(uniqueUnifieds.map((u) => loadAppleEmojiCanvasImage(u)));
@@ -662,7 +1141,6 @@ export async function renderSlipNoctyPng(params: SlipRenderParams): Promise<Slip
       ctx.translate(cx, cy);
       ctx.rotate((sticker.rotationDeg * Math.PI) / 180);
 
-      // Subtle tactile die-cut white sticker backing for authentic scrapbook sticker feel
       ctx.shadowColor = 'rgba(0, 0, 0, 0.28)';
       ctx.shadowBlur = 12;
       ctx.shadowOffsetY = 4;
@@ -688,6 +1166,9 @@ export async function renderSlipNoctyPng(params: SlipRenderParams): Promise<Slip
     }, 'image/png');
   });
 
-  const dataUrl = canvas.toDataURL('image/png');
-  return { blob, dataUrl };
+  // Immediately release 1080x1920 backing canvas memory
+  canvas.width = 0;
+  canvas.height = 0;
+
+  return { blob };
 }

@@ -278,7 +278,7 @@ export const RightInspectorPanel: React.FC = () => {
       {/* Tablet / Mobile Slide-Over Sheet */}
       <div className="fixed inset-0 z-[60] xl:hidden flex justify-end p-2.5">
         <div
-          className="fixed inset-0 bg-black/70 backdrop-blur-sm"
+          className="fixed inset-0 bg-black/70"
           onClick={() => setRightPanelTab(null)}
           aria-hidden="true"
         />

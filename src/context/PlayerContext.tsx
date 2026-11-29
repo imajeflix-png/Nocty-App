@@ -19,6 +19,12 @@ import {
 import { DEFAULT_COVER_URL, EMERGENCY_FALLBACK_TRACKS } from '../data/moods';
 import { triggerHaptic } from '../utils/haptics';
 import {
+  getSystemPreferredTheme,
+  loadSavedThemePreference,
+  subscribeToSystemThemeSync,
+  syncAndPersistThemeMode,
+} from '../services/systemThemeSync';
+import {
   ListeningHistoryEntry,
   addRecentSearch,
   clearRecentSearches as clearRecentSearchesStorage,
@@ -74,6 +80,10 @@ import {
   isNativeAndroidRuntime,
   pushNativePlaybackState,
 } from '../utils/noctyNativeBridge';
+import {
+  attachAudioElementToEqualizer,
+  resumeEqualizerAudioContext,
+} from '../services/audioEqualizerService';
 import { useNetworkMode } from './NetworkModeContext';
 import { useSettings } from './SettingsContext';
 
@@ -514,19 +524,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [listeningHistory, setListeningHistory] = useState<ListeningHistoryEntry[]>(() =>
     loadListeningHistory()
   );
-  const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
-    try {
-      const saved = localStorage.getItem('nocty_theme_mode');
-      if (saved === 'light' || saved === 'dark' || saved === 'system') return saved;
-    } catch {
-      // Ignore storage access error
-    }
-    return 'system';
-  });
-  const [osPrefersDark, setOsPrefersDark] = useState<boolean>(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return true;
-    return window.matchMedia('(prefers-color-scheme: dark)').matches;
-  });
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => loadSavedThemePreference());
+  const [osPrefersDark, setOsPrefersDark] = useState<boolean>(
+    () => getSystemPreferredTheme() === 'dark'
+  );
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   // Dual Audio Engine Pools (2 YouTube IFrame Decks + 2 HTML5 <audio> Elements for true overlapping cross-fade)
@@ -696,43 +697,19 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
   }, []);
 
-  // System Auto-Theme: listen for OS color-scheme changes & sync root classes
+  // System Auto-Theme: listen via Capacitor App plugin + OS prefers-color-scheme and sync theme_mode
   const resolvedTheme: ResolvedTheme =
     themeMode === 'system' ? (osPrefersDark ? 'dark' : 'light') : themeMode;
 
   useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return;
-    const media = window.matchMedia('(prefers-color-scheme: dark)');
-    const updatePref = (e?: MediaQueryListEvent) => {
-      setOsPrefersDark(e ? e.matches : media.matches);
-    };
-    updatePref();
-    if (typeof media.addEventListener === 'function') {
-      media.addEventListener('change', updatePref);
-      return () => media.removeEventListener('change', updatePref);
-    }
-    media.addListener(updatePref);
-    return () => media.removeListener(updatePref);
+    return subscribeToSystemThemeSync((systemTheme) => {
+      setOsPrefersDark(systemTheme === 'dark');
+    });
   }, []);
 
   useEffect(() => {
-    const root = document.documentElement;
-    root.classList.remove('light', 'dark');
-    root.classList.add(resolvedTheme);
-    root.style.colorScheme = resolvedTheme;
-    const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) {
-      metaTheme.setAttribute('content', resolvedTheme === 'dark' ? '#0B0B0D' : '#F2F4F8');
-    }
-  }, [resolvedTheme]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('nocty_theme_mode', themeMode);
-    } catch {
-      // Ignore storage error
-    }
-  }, [themeMode]);
+    syncAndPersistThemeMode(themeMode, resolvedTheme);
+  }, [themeMode, resolvedTheme]);
 
   useEffect(() => {
     try {
@@ -1874,6 +1851,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         try {
           applyHtml5SlotGain(nextSlot, fadeInMs > 0 ? 0.03 : 1);
           incomingAudio.src = track.audioUrl;
+          attachAudioElementToEqualizer(incomingAudio, track.audioUrl);
           incomingAudio.playbackRate = playbackRateRef.current;
           (incomingAudio as HTMLAudioElement & { preservesPitch?: boolean; mozPreservesPitch?: boolean; webkitPreservesPitch?: boolean }).preservesPitch = preservesPitchRef.current;
           (incomingAudio as HTMLAudioElement & { mozPreservesPitch?: boolean }).mozPreservesPitch = preservesPitchRef.current;
@@ -1882,6 +1860,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           if (safeStart > 0) {
             incomingAudio.currentTime = safeStart;
           }
+          resumeEqualizerAudioContext();
           await incomingAudio.play();
           if (safeStart > 0 && Math.abs(incomingAudio.currentTime - safeStart) > 1.2) {
             incomingAudio.currentTime = safeStart;
@@ -2017,6 +1996,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       try {
         applyHtml5SlotGain(nextSlot, fadeInMs > 0 ? 0.03 : 1);
         incomingAudio.src = srcUrl;
+        attachAudioElementToEqualizer(incomingAudio, srcUrl);
         incomingAudio.playbackRate = playbackRateRef.current;
         (incomingAudio as HTMLAudioElement & { preservesPitch?: boolean; mozPreservesPitch?: boolean; webkitPreservesPitch?: boolean }).preservesPitch = preservesPitchRef.current;
         (incomingAudio as HTMLAudioElement & { mozPreservesPitch?: boolean }).mozPreservesPitch = preservesPitchRef.current;
@@ -2025,6 +2005,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (safeStart > 0) {
           incomingAudio.currentTime = safeStart;
         }
+        resumeEqualizerAudioContext();
         await incomingAudio.play();
         if (safeStart > 0 && Math.abs(incomingAudio.currentTime - safeStart) > 1.2) {
           incomingAudio.currentTime = safeStart;
@@ -2943,6 +2924,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         audio.pause();
       } else if (audio.src) {
         setIsBuffering(true);
+        attachAudioElementToEqualizer(audio, audio.src);
+        resumeEqualizerAudioContext();
         audio.play().catch(() => startPlaybackForTrack(currentTrack));
       } else {
         startPlaybackForTrack(currentTrack);
@@ -3796,8 +3779,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           createdAt: Date.now(),
         };
 
-        await saveLocalTrackToDb(newTrack, file);
-        addedTracks.push(newTrack);
+        const persistedTrack = await saveLocalTrackToDb(newTrack, file);
+        addedTracks.push(persistedTrack);
       }
 
       registerTracks(addedTracks);
@@ -4178,12 +4161,12 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           />
         )}
         <div
-          className={`absolute inset-0 transition-all duration-700 ${
+          className={`absolute inset-0 transition-opacity duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
             showHomeAmbientVideo
               ? resolvedTheme === 'light'
-                ? 'bg-[#F2F4F8]/78 backdrop-blur-md'
-                : 'bg-[#08080A]/80 backdrop-blur-md'
-              : 'blur-3xl'
+                ? 'bg-[#F2F4F8]/88'
+                : 'bg-[#08080A]/88'
+              : ''
           }`}
           style={
             !showHomeAmbientVideo && currentTrack

@@ -73,23 +73,23 @@ export const NoctyStudioSheet: React.FC = () => {
       className="fixed inset-0 z-[65] flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
       <div
-        className="fixed inset-0 bg-black/65 backdrop-blur-md"
+        className="fixed inset-0 bg-black/35 dark:bg-black/45"
         onClick={() => setIsStudioSheetOpen(false)}
         aria-hidden="true"
       />
 
-      <div className="relative z-10 w-full sm:max-w-lg max-h-[88vh] flex flex-col rounded-t-[28px] sm:rounded-[28px] bg-[#141418]/90 backdrop-blur-2xl border border-white/[0.15] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.22),0_24px_70px_rgba(0,0,0,0.75)] overflow-hidden">
-        {/* Soft Cover-Adaptive Glow */}
+      <div className="relative z-10 w-full sm:max-w-lg">
         <div
           aria-hidden="true"
-          className="ambient-aura-layer pointer-events-none absolute -top-20 inset-x-0 h-48 blur-3xl opacity-35"
+          className="ambient-aura-layer pointer-events-none absolute -inset-3 rounded-[34px] opacity-25 blur-2xl"
           style={{
             background: `
-              radial-gradient(circle at 25% 30%, rgba(${primary.r}, ${primary.g}, ${primary.b}, 0.9) 0%, transparent 65%),
-              radial-gradient(circle at 75% 40%, rgba(${secondary.r}, ${secondary.g}, ${secondary.b}, 0.8) 0%, transparent 65%)
+              radial-gradient(circle at 25% 30%, rgba(${primary.r}, ${primary.g}, ${primary.b}, 0.95) 0%, transparent 65%),
+              radial-gradient(circle at 75% 40%, rgba(${secondary.r}, ${secondary.g}, ${secondary.b}, 0.85) 0%, transparent 65%)
             `,
           }}
         />
+        <div className="tahoe-modal-glass ios-drawer-enter relative w-full max-h-[88vh] flex flex-col rounded-t-[26px] sm:rounded-[26px] border border-white/80 dark:border-white/30 overflow-hidden">
 
         {/* Mobile Bottom Sheet Handle */}
         <div className="relative z-10 pt-2.5 pb-1 flex justify-center sm:hidden">
@@ -237,6 +237,7 @@ export const NoctyStudioSheet: React.FC = () => {
             </div>
           </div>
         </div>
+      </div>
       </div>
     </div>
   );

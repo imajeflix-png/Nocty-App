@@ -355,12 +355,12 @@ export const HomeView: React.FC = () => {
     : 'Pilihan Buatmu';
 
   return (
-    <div className="relative space-y-6 sm:space-y-7 pb-48 lg:pb-12">
+    <div className="relative space-y-6 sm:space-y-7 pt-4 lg:pt-0 pb-48 lg:pb-12">
       {/* Ambient Color Bleed Halus dari Sampul Lagu */}
       {currentTrack && (
         <div
           aria-hidden="true"
-          className="ambient-aura-layer pointer-events-none absolute -top-12 -inset-x-4 h-72 opacity-25 blur-3xl transition-all duration-1000"
+          className="ambient-aura-layer pointer-events-none absolute -top-12 -inset-x-4 h-72 opacity-25 transition-opacity duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
           style={{
             background: `
               radial-gradient(ellipse 65% 60% at 20% 25%, rgba(${primary.r}, ${primary.g}, ${primary.b}, 0.95) 0%, transparent 72%),
