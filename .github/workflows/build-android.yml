@@ -6,6 +6,9 @@ on:
       - main
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -44,7 +47,7 @@ jobs:
             echo "Menggunakan nocty.keystore permanen dari repositori..."
             cp assets/nocty.keystore android/app/keystore/nocty.keystore
           else
-            echo "Membuat nocty.keystore baru (unduh dari artifact untuk disimpan ke assets/nocty.keystore)..."
+            echo "Membuat nocty.keystore baru..."
             keytool -genkeypair -v -keystore android/app/keystore/nocty.keystore -alias nocty -keyalg RSA -keysize 2048 -validity 10000 -storepass nocty2026 -keypass nocty2026 -dname "CN=Nocty, OU=Studio, O=BikinKarya, L=Kendal, S=JawaTengah, C=ID"
           fi
 
@@ -609,14 +612,28 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug
 
+      - name: Rename APK for Release
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk Nocty-v1.2.${{ github.run_number }}.apk
+
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: app-debug
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: Nocty-v1.2.${{ github.run_number }}.apk
 
-      - name: Backup Keystore Artifact (Simpan ke assets/nocty.keystore)
-        uses: actions/upload-artifact@v4
+      - name: Publish GitHub Release with APK
+        uses: softprops/action-gh-release@v2
         with:
-          name: nocty-keystore-backup
-          path: android/app/keystore/nocty.keystore
+          tag_name: v1.2.${{ github.run_number }}
+          name: Nocty v1.2.${{ github.run_number }} (Liquid Glass Edition)
+          body: |
+            Rilis otomatis **Nocty v1.2.${{ github.run_number }}**:
+            - True iOS 26 Liquid Glass & Grouped Inset Settings
+            - Pemutaran Audio Latar Belakang, Notifikasi Layar Kunci & Dynamic Island Floating Overlay
+            - Dukungan In-Place Update (langsung timpa tanpa uninstall)
+          files: Nocty-v1.2.${{ github.run_number }}.apk
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
