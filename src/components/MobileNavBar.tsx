@@ -19,6 +19,10 @@ export const MobileNavBar: React.FC = () => {
     setActiveView,
     searchQuery,
     setSearchQuery,
+    isMobileSearchFocused,
+    setIsMobileSearchFocused,
+    setIsMobileSearchOrbOpen,
+    isMobileKeyboardOpen,
     searchResults,
     isSearching,
     recentSearches,
@@ -26,7 +30,26 @@ export const MobileNavBar: React.FC = () => {
   } = usePlayer();
 
   const [isSearchExpanded, setIsSearchExpanded] = useState(false);
+  const [localInput, setLocalInput] = useState(() => searchQuery);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const skipNextDebounceRef = useRef(false);
+
+  // One-way debounced sync from localInput -> global searchQuery (never overwrite localInput from searchQuery via effect)
+  useEffect(() => {
+    if (skipNextDebounceRef.current) {
+      skipNextDebounceRef.current = false;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setSearchQuery(localInput);
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [localInput, setSearchQuery]);
+
+  useEffect(() => {
+    setIsMobileSearchOrbOpen(isSearchExpanded);
+    return () => setIsMobileSearchOrbOpen(false);
+  }, [isSearchExpanded, setIsMobileSearchOrbOpen]);
 
   const isLibraryActive =
     activeView === 'library' ||
@@ -104,16 +127,34 @@ export const MobileNavBar: React.FC = () => {
 
   const openSearchOrb = () => {
     triggerHaptic(12);
+    skipNextDebounceRef.current = true;
+    setLocalInput(searchQuery);
     setIsSearchExpanded(true);
   };
 
   const closeSearchOrb = () => {
     triggerHaptic(10);
-    setIsSearchExpanded(false);
+    skipNextDebounceRef.current = true;
+    setLocalInput('');
     setSearchQuery('');
+    setIsMobileSearchFocused(false);
+    setIsSearchExpanded(false);
   };
 
-  const trimmedQuery = searchQuery.trim();
+  const applyQuickQuery = (term: string) => {
+    triggerHaptic(10);
+    skipNextDebounceRef.current = true;
+    setLocalInput(term);
+    setSearchQuery(term);
+  };
+
+  const trimmedQuery = localInput.trim() || searchQuery.trim();
+  const hideDockForKeyboard =
+    !isSearchExpanded && (isMobileSearchFocused || isMobileKeyboardOpen);
+
+  if (hideDockForKeyboard) {
+    return null;
+  }
 
   return (
     <>
@@ -148,7 +189,7 @@ export const MobileNavBar: React.FC = () => {
               )}
             </div>
 
-            <div className="relative z-10 flex-1 min-h-0 overflow-y-auto pt-3 space-y-4">
+            <div className="nocty-scroll-container relative z-10 flex-1 min-h-0 overflow-y-auto pt-3 space-y-4">
               {!trimmedQuery ? (
                 <>
                   {recentSearches.length > 0 && (
@@ -159,10 +200,7 @@ export const MobileNavBar: React.FC = () => {
                           <button
                             key={term}
                             type="button"
-                            onClick={() => {
-                              triggerHaptic(10);
-                              setSearchQuery(term);
-                            }}
+                            onClick={() => applyQuickQuery(term)}
                             className="px-3.5 py-2 rounded-full bg-white/[0.10] hover:bg-white/[0.18] border border-white/[0.16] text-xs font-medium text-white transition-colors whitespace-nowrap"
                           >
                             {term}
@@ -180,8 +218,7 @@ export const MobileNavBar: React.FC = () => {
                           key={artist}
                           type="button"
                           onClick={() => {
-                            triggerHaptic(10);
-                            setSearchQuery(artist);
+                            applyQuickQuery(artist);
                             recordRecentSearch(artist);
                           }}
                           className="px-3.5 py-2 rounded-full bg-white/[0.08] hover:bg-white/[0.16] border border-white/[0.14] text-xs font-medium text-white/90 transition-colors whitespace-nowrap"
@@ -241,16 +278,15 @@ export const MobileNavBar: React.FC = () => {
           }`}
         >
           <div className="relative z-10 grid grid-cols-4 gap-1 h-full">
-            {/* GPU-composited sliding clear glossy Liquid Glass lens */}
+            {/* GPU-composited sliding clear glossy Liquid Glass lens (no nested backdrop-blur) */}
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-y-0 left-0 w-1/4 px-0.5 ios-spring-transform"
               style={{
                 transform: `translate3d(${activeIndex * 100}%, 0, 0)`,
-                willChange: 'transform',
               }}
             >
-              <div className="w-full h-full rounded-full bg-white/[0.15] backdrop-blur-xl border border-white/[0.32] shadow-[inset_0_1px_1px_rgba(255,255,255,0.5),0_4px_16px_rgba(0,0,0,0.4)]" />
+              <div className="w-full h-full rounded-full bg-white/[0.16] border border-white/[0.32] shadow-[inset_0_1px_1px_rgba(255,255,255,0.5),0_4px_14px_rgba(0,0,0,0.35)]" />
             </div>
 
             {tabs.map((tab) => {
@@ -292,17 +328,30 @@ export const MobileNavBar: React.FC = () => {
               <Search className="w-4 h-4 text-white/75 shrink-0" strokeWidth={2} />
               <input
                 ref={searchInputRef}
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                type="search"
+                value={localInput}
+                onChange={(e) => setLocalInput(e.target.value)}
+                onFocus={() => setIsMobileSearchFocused(true)}
+                onBlur={() => setIsMobileSearchFocused(false)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' && searchQuery.trim()) {
-                    recordRecentSearch(searchQuery);
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    skipNextDebounceRef.current = true;
+                    setSearchQuery(localInput);
+                    if (localInput.trim()) {
+                      recordRecentSearch(localInput);
+                    }
+                    e.currentTarget.blur();
                   }
                 }}
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                enterKeyHint="search"
                 placeholder="Cari lagu, artis, atau MV..."
                 aria-label="Cari lagu, artis, atau MV"
-                className="relative z-10 flex-1 min-w-0 bg-transparent text-sm text-white placeholder-white/50 focus:outline-none"
+                className="relative z-10 flex-1 min-w-0 bg-transparent text-sm text-white placeholder-white/50 focus:outline-none [&::-webkit-search-cancel-button]:hidden"
               />
               {isSearching && trimmedQuery && (
                 <Loader2 className="relative z-10 w-4 h-4 text-white/75 animate-spin shrink-0" strokeWidth={2} />

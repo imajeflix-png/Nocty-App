@@ -26,6 +26,8 @@ export const ExploreView: React.FC = () => {
   const {
     searchQuery,
     setSearchQuery,
+    setIsMobileSearchFocused,
+    isMobileKeyboardOpen,
     onlineSearchResults,
     localSearchMatches,
     lyricLibraryMatches,
@@ -43,13 +45,50 @@ export const ExploreView: React.FC = () => {
     uploadLocalFiles,
   } = usePlayer();
 
+  const [localInput, setLocalInput] = useState(() => searchQuery);
   const [activeChannel, setActiveChannel] = useState<CuratedChannelId>('indonesia');
   const [channelTracks, setChannelTracks] = useState<Track[]>([]);
   const [isChannelLoading, setIsChannelLoading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const skipNextDebounceRef = useRef(false);
+  const prevKeyboardOpenRef = useRef(false);
+
+  // One-way debounced sync from localInput -> global searchQuery (never reverse-overwrite localInput while typing)
+  useEffect(() => {
+    if (skipNextDebounceRef.current) {
+      skipNextDebounceRef.current = false;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setSearchQuery(localInput);
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [localInput, setSearchQuery]);
+
+  // Reset mobile search focus state if Android keyboard closes via hardware Back button
+  useEffect(() => {
+    if (prevKeyboardOpenRef.current && !isMobileKeyboardOpen) {
+      setIsMobileSearchFocused(false);
+    }
+    prevKeyboardOpenRef.current = isMobileKeyboardOpen;
+  }, [isMobileKeyboardOpen, setIsMobileSearchFocused]);
+
+  useEffect(() => {
+    return () => {
+      setIsMobileSearchFocused(false);
+    };
+  }, [setIsMobileSearchFocused]);
+
+  const handleClearSearch = useCallback(() => {
+    skipNextDebounceRef.current = true;
+    setLocalInput('');
+    setSearchQuery('');
+  }, [setSearchQuery]);
 
   const handleSelectRecentSearch = useCallback(
     (term: string) => {
+      skipNextDebounceRef.current = true;
+      setLocalInput(term);
       setSearchQuery(term);
       recordRecentSearch(term);
     },
@@ -144,26 +183,40 @@ export const ExploreView: React.FC = () => {
           </p>
         </div>
 
-        {/* Unified True iOS Liquid Glass Search Pill (synced with Home) */}
-        <div className="ios-liquid-glass flex items-center gap-3 rounded-full h-11 px-4 focus-within:border-white/30 transition-all">
+        {/* Lightweight Search Pill (isolated localInput + Android IME safe flags) */}
+        <div className="flex items-center gap-3 rounded-full h-11 px-4 bg-white/[0.06] border border-white/[0.12] focus-within:border-white/30 transition-colors">
           <Search className="w-4 h-4 text-zinc-400 shrink-0" strokeWidth={1.9} />
           <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            type="search"
+            value={localInput}
+            onChange={(e) => setLocalInput(e.target.value)}
+            onFocus={() => setIsMobileSearchFocused(true)}
+            onBlur={() => setIsMobileSearchFocused(false)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
-                recordRecentSearch(searchQuery);
+                e.preventDefault();
+                skipNextDebounceRef.current = true;
+                setSearchQuery(localInput);
+                if (localInput.trim()) {
+                  recordRecentSearch(localInput);
+                }
+                e.currentTarget.blur();
               }
             }}
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            enterKeyHint="search"
             placeholder="Cari lagu, artis, atau MV..."
             aria-label="Cari lagu, artis, atau lirik"
-            className="flex-1 min-w-0 bg-transparent text-sm text-white placeholder-zinc-400 focus:outline-none"
+            className="flex-1 min-w-0 bg-transparent text-sm text-white placeholder-zinc-400 focus:outline-none [&::-webkit-search-cancel-button]:hidden"
           />
-          {searchQuery && (
+          {localInput && (
             <button
               type="button"
-              onClick={() => setSearchQuery('')}
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={handleClearSearch}
               aria-label="Bersihkan pencarian"
               className="w-7 h-7 rounded-full flex items-center justify-center text-white/55 hover:text-white shrink-0"
             >
@@ -181,13 +234,15 @@ export const ExploreView: React.FC = () => {
                 key={channel.id}
                 type="button"
                 onClick={() => {
-                  if (searchQuery.trim()) setSearchQuery('');
+                  if (localInput.trim() || searchQuery.trim()) {
+                    handleClearSearch();
+                  }
                   setActiveChannel(channel.id);
                 }}
                 className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors whitespace-nowrap ${
                   selected
                     ? 'bg-white text-[#0B0B0D]'
-                    : 'bg-white/[0.04] hover:bg-white/[0.08] backdrop-blur-2xl text-zinc-300 hover:text-white border border-white/[0.08]'
+                    : 'bg-white/[0.05] hover:bg-white/[0.09] text-zinc-300 hover:text-white border border-white/[0.10]'
                 }`}
               >
                 {channel.label}

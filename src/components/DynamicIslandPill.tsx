@@ -30,6 +30,15 @@ export const DynamicIslandPill: React.FC = () => {
     playPrev,
     seekTo,
     setIsTwinModalOpen,
+    rightPanelTab,
+    isSlipModalOpen,
+    isStudioSheetOpen,
+    isWeeklyAuraOpen,
+    isTwinModalOpen,
+    isLyricCardOpen,
+    isWhisperComposerOpen,
+    isCreatePlaylistOpen,
+    isMobileSearchOrbOpen,
   } = usePlayer();
   const { settings } = useSettings();
 
@@ -56,13 +65,25 @@ export const DynamicIslandPill: React.FC = () => {
     }, 320);
   };
 
-  // Automatically collapse when fullscreen Now Playing opens or active track resets
+  const isAnyBlockingOverlayOpen =
+    isZenMode ||
+    isWeeklyAuraOpen ||
+    isSlipModalOpen ||
+    isStudioSheetOpen ||
+    isTwinModalOpen ||
+    isLyricCardOpen ||
+    isWhisperComposerOpen ||
+    isCreatePlaylistOpen ||
+    rightPanelTab !== null ||
+    isMobileSearchOrbOpen;
+
+  // Automatically collapse when any fullscreen modal/drawer opens or active track resets
   useEffect(() => {
-    if (isZenMode || !currentTrack) {
+    if (isAnyBlockingOverlayOpen || !currentTrack) {
       setIsExpanded(false);
       setIsClosingExpanded(false);
     }
-  }, [isZenMode, currentTrack]);
+  }, [isAnyBlockingOverlayOpen, currentTrack]);
 
   // Collapse on Escape or pointerdown outside
   useEffect(() => {
@@ -98,8 +119,8 @@ export const DynamicIslandPill: React.FC = () => {
     };
   }, []);
 
-  // Always active on both Web & Android APK whenever enabled and a track is loaded outside ZenFocusMode
-  if (!settings.dynamicIslandEnabled || !currentTrack || isZenMode) {
+  // Always active on both Web & Android APK when enabled and no fullscreen modal/drawer is open
+  if (!settings.dynamicIslandEnabled || !currentTrack || isAnyBlockingOverlayOpen) {
     return null;
   }
 
@@ -179,9 +200,8 @@ export const DynamicIslandPill: React.FC = () => {
           aria-hidden="true"
           onClick={closeExpandedSmoothly}
           style={{
-            zIndex: 9998,
+            zIndex: 34,
             opacity: isClosingExpanded ? 0 : 1,
-            willChange: 'opacity',
           }}
           className="fixed inset-0 bg-black/25 ios-spring-transform"
         />
@@ -195,8 +215,7 @@ export const DynamicIslandPill: React.FC = () => {
           top: '16px',
           left: '50%',
           transform: 'translate3d(-50%, 0, 0)',
-          zIndex: 9999,
-          willChange: 'transform',
+          zIndex: 35,
         }}
         className="on-artwork select-none"
       >

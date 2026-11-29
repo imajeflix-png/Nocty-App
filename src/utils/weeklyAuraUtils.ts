@@ -24,6 +24,7 @@ export interface WeeklyAuraReport {
   uniqueTrackCount: number;
   totalPlays: number;
   totalSeconds: number;
+  totalMinutes: number;
   totalHours: number;
   remainingMinutes: number;
   formattedTotalTime: string;
@@ -35,6 +36,7 @@ export interface WeeklyAuraReport {
   auraNarrative: string;
   auraPalette: AmbientPalette;
   topTracks: WeeklyTopTrack[];
+  topFiveTracks: WeeklyTopTrack[];
   topArtists: WeeklyTopArtist[];
 }
 
@@ -100,9 +102,11 @@ export function analyzeWeeklyAura(history: ListeningHistoryEntry[]): WeeklyAuraR
     }
   }
 
-  const topTracks = Array.from(trackMap.values())
-    .sort((a, b) => b.playCount - a.playCount || b.totalSeconds - a.totalSeconds)
-    .slice(0, 3);
+  const sortedTracks = Array.from(trackMap.values()).sort(
+    (a, b) => b.playCount - a.playCount || b.totalSeconds - a.totalSeconds
+  );
+  const topTracks = sortedTracks.slice(0, 3);
+  const topFiveTracks = sortedTracks.slice(0, 5);
 
   const topArtists = Array.from(artistMap.values())
     .sort((a, b) => b.playCount - a.playCount || b.totalSeconds - a.totalSeconds)
@@ -238,6 +242,7 @@ export function analyzeWeeklyAura(history: ListeningHistoryEntry[]): WeeklyAuraR
     uniqueTrackCount: trackMap.size,
     totalPlays: weekEntries.length,
     totalSeconds,
+    totalMinutes,
     totalHours,
     remainingMinutes,
     formattedTotalTime,
@@ -249,6 +254,7 @@ export function analyzeWeeklyAura(history: ListeningHistoryEntry[]): WeeklyAuraR
     auraNarrative,
     auraPalette,
     topTracks,
+    topFiveTracks,
     topArtists,
   };
 }

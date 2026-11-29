@@ -10,8 +10,13 @@ import {
   X,
 } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
+import { triggerHaptic } from '../utils/haptics';
 import { analyzeWeeklyAura } from '../utils/weeklyAuraUtils';
-import { renderWeeklyAuraPosterPng } from '../utils/weeklyAuraCanvas';
+import {
+  WEEKLY_POSTER_TEMPLATES,
+  WeeklyPosterTemplateId,
+  renderWeeklyAuraPosterPng,
+} from '../utils/weeklyAuraCanvas';
 import { AppleEmoji } from './AppleEmoji';
 import { CoverArt } from './CoverArt';
 
@@ -27,6 +32,7 @@ export const WeeklyAuraModal: React.FC = () => {
   const report = useMemo(() => analyzeWeeklyAura(listeningHistory), [listeningHistory]);
 
   const [isExportOpen, setIsExportOpen] = useState(false);
+  const [selectedTemplate, setSelectedTemplate] = useState<WeeklyPosterTemplateId>('nocturnal-aura');
   const [isRenderingPoster, setIsRenderingPoster] = useState(false);
   const [posterDataUrl, setPosterDataUrl] = useState<string | null>(null);
   const [posterBlob, setPosterBlob] = useState<Blob | null>(null);
@@ -50,11 +56,10 @@ export const WeeklyAuraModal: React.FC = () => {
 
   const { primary, secondary } = report.auraPalette;
 
-  const handleOpenSharePoster = async () => {
-    setIsExportOpen(true);
+  const renderPosterWithTemplate = async (templateId: WeeklyPosterTemplateId) => {
     setIsRenderingPoster(true);
     try {
-      const { blob, dataUrl } = await renderWeeklyAuraPosterPng(report);
+      const { blob, dataUrl } = await renderWeeklyAuraPosterPng(report, templateId);
       setPosterBlob(blob);
       setPosterDataUrl(dataUrl);
     } catch {
@@ -65,12 +70,24 @@ export const WeeklyAuraModal: React.FC = () => {
     }
   };
 
+  const handleOpenSharePoster = async () => {
+    setIsExportOpen(true);
+    await renderPosterWithTemplate(selectedTemplate);
+  };
+
+  const handleSelectTemplate = async (templateId: WeeklyPosterTemplateId) => {
+    if (templateId === selectedTemplate && posterDataUrl) return;
+    triggerHaptic(10);
+    setSelectedTemplate(templateId);
+    await renderPosterWithTemplate(templateId);
+  };
+
   const handleDownloadPoster = () => {
     if (!posterBlob && !posterDataUrl) return;
     const url = posterBlob ? URL.createObjectURL(posterBlob) : posterDataUrl!;
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'nocty-weekly-aura.png';
+    a.download = `nocty-weekly-${selectedTemplate}.png`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -82,7 +99,9 @@ export const WeeklyAuraModal: React.FC = () => {
 
   const handleShareDirect = async () => {
     if (!posterBlob) return;
-    const file = new File([posterBlob], 'nocty-weekly-aura.png', { type: 'image/png' });
+    const file = new File([posterBlob], `nocty-weekly-${selectedTemplate}.png`, {
+      type: 'image/png',
+    });
 
     if (
       typeof navigator !== 'undefined' &&
@@ -130,7 +149,7 @@ export const WeeklyAuraModal: React.FC = () => {
       </div>
 
       {/* Header */}
-      <header className="relative z-10 flex items-center justify-between gap-3 px-4 sm:px-10 py-4 sm:py-5 shrink-0 border-b border-white/[0.06] bg-white/[0.02] backdrop-blur-md">
+      <header className="relative z-10 flex items-center justify-between gap-3 px-4 sm:px-10 py-4 sm:py-5 shrink-0 border-b border-white/[0.06] bg-[#0B0B0D]/95">
         <div className="flex items-center gap-2.5 min-w-0">
           <span className="w-8 h-8 rounded-full bg-white/10 border border-white/[0.12] flex items-center justify-center shrink-0">
             <AppleEmoji unified="2728" size={16} />
@@ -156,10 +175,10 @@ export const WeeklyAuraModal: React.FC = () => {
       </header>
 
       {/* Scrollable Body */}
-      <div className="relative z-10 flex-1 min-h-0 overflow-y-auto px-4 sm:px-8 py-6 sm:py-8">
+      <div className="nocty-scroll-container relative z-10 flex-1 min-h-0 overflow-y-auto px-4 sm:px-8 py-6 sm:py-8">
         <div className="max-w-3xl mx-auto">
           {!report.hasEnoughData ? (
-            <div className="rounded-3xl bg-white/[0.06] backdrop-blur-md border border-white/[0.12] p-6 sm:p-10 text-center space-y-5 shadow-2xl">
+            <div className="rounded-3xl bg-white/[0.05] border border-white/[0.12] p-6 sm:p-10 text-center space-y-5 shadow-2xl">
               <div className="w-14 h-14 mx-auto rounded-2xl bg-white/10 border border-white/[0.12] flex items-center justify-center">
                 <Music2 className="w-7 h-7 text-white/85" strokeWidth={1.7} />
               </div>
@@ -198,7 +217,7 @@ export const WeeklyAuraModal: React.FC = () => {
           ) : (
             <div className="space-y-5 pb-10">
               {/* Main Aura Title & Narrative Card */}
-              <section className="relative overflow-hidden rounded-3xl bg-white/[0.06] backdrop-blur-md border border-white/[0.12] p-6 sm:p-8 shadow-2xl">
+              <section className="relative overflow-hidden rounded-3xl bg-white/[0.05] border border-white/[0.12] p-6 sm:p-8 shadow-2xl">
                 <div
                   aria-hidden="true"
                   className="ambient-aura-layer pointer-events-none absolute -top-20 -right-16 w-72 h-72 rounded-full blur-3xl opacity-30"
@@ -231,7 +250,7 @@ export const WeeklyAuraModal: React.FC = () => {
 
               {/* Listening Time & Persona Grid */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="rounded-2xl bg-white/[0.05] backdrop-blur-md border border-white/[0.10] p-5 space-y-2">
+                <div className="rounded-2xl bg-white/[0.05] border border-white/[0.10] p-5 space-y-2">
                   <div className="flex items-center gap-2 text-xs font-medium text-white/60">
                     <Clock className="w-3.5 h-3.5" strokeWidth={1.85} />
                     <span>Total Waktu Dengar (7 Hari)</span>
@@ -244,7 +263,7 @@ export const WeeklyAuraModal: React.FC = () => {
                   </p>
                 </div>
 
-                <div className="rounded-2xl bg-white/[0.05] backdrop-blur-md border border-white/[0.10] p-5 space-y-2">
+                <div className="rounded-2xl bg-white/[0.05] border border-white/[0.10] p-5 space-y-2">
                   <div className="flex items-center gap-2 text-xs font-medium text-white/60">
                     <Sparkles className="w-3.5 h-3.5" strokeWidth={1.85} />
                     <span>Pola Jam Aktif (Listening Persona)</span>
@@ -261,7 +280,7 @@ export const WeeklyAuraModal: React.FC = () => {
               </div>
 
               {/* Top 3 Lagu & Artis Minggu Ini */}
-              <section className="rounded-3xl bg-white/[0.05] backdrop-blur-md border border-white/[0.10] p-5 sm:p-6 space-y-4">
+              <section className="rounded-3xl bg-white/[0.05] border border-white/[0.10] p-5 sm:p-6 space-y-4">
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="font-display text-base sm:text-lg font-semibold text-white">
                     Top 3 Lagu Minggu Ini
@@ -342,8 +361,8 @@ export const WeeklyAuraModal: React.FC = () => {
 
       {/* 9:16 Poster Export Sub-Modal */}
       {isExportOpen && (
-        <div className="fixed inset-0 z-20 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-          <div className="relative w-full max-w-sm rounded-3xl bg-[#121216]/95 border border-white/[0.14] p-5 space-y-4 shadow-2xl">
+        <div className="fixed inset-0 z-20 flex items-center justify-center p-4 bg-black/80">
+          <div className="nocty-scroll-container relative w-full max-w-sm max-h-[92vh] overflow-y-auto rounded-3xl bg-[#121216]/95 border border-white/[0.14] p-5 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="font-display text-base font-semibold text-white">
@@ -361,7 +380,7 @@ export const WeeklyAuraModal: React.FC = () => {
               </button>
             </div>
 
-            <div className="mx-auto w-[220px] aspect-[9/16] rounded-2xl overflow-hidden bg-black/50 border border-white/[0.12] flex items-center justify-center shadow-2xl">
+            <div className="mx-auto w-[216px] aspect-[9/16] rounded-2xl overflow-hidden bg-black/50 border border-white/[0.12] flex items-center justify-center shadow-2xl">
               {isRenderingPoster || !posterDataUrl ? (
                 <Loader2 className="w-6 h-6 text-white/75 animate-spin" />
               ) : (
@@ -371,6 +390,39 @@ export const WeeklyAuraModal: React.FC = () => {
                   className="w-full h-full object-cover"
                 />
               )}
+            </div>
+
+            {/* Template Switcher Pills above Bagikan Langsung */}
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-medium text-white/55 text-center">
+                Pilih Desain Poster
+              </p>
+              <div
+                role="radiogroup"
+                aria-label="Pilih desain poster Weekly Aura"
+                className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 justify-start sm:justify-center"
+              >
+                {WEEKLY_POSTER_TEMPLATES.map((tpl) => {
+                  const active = selectedTemplate === tpl.id;
+                  return (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      disabled={isRenderingPoster}
+                      onClick={() => void handleSelectTemplate(tpl.id)}
+                      className={`px-3 py-1.5 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 border transition-colors ${
+                        active
+                          ? 'bg-white text-[#0B0B0D] border-white shadow-sm'
+                          : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.12] text-white/80'
+                      }`}
+                    >
+                      {tpl.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             <div className="space-y-2">

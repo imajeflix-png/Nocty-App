@@ -173,7 +173,7 @@ const HorizontalTrackShelf: React.FC<HorizontalShelfProps> = ({
                     playTrack(track, tracks);
                   }
                 }}
-                className="ios-liquid-glass group w-[150px] sm:w-[176px] lg:w-[184px] shrink-0 snap-start cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/30 rounded-[20px] p-2 hover:bg-white/[0.07] transition-transform duration-200 active:scale-[0.98]"
+                className="group w-[150px] sm:w-[176px] lg:w-[184px] shrink-0 snap-start cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/30 rounded-[20px] p-2 bg-white/[0.05] hover:bg-white/[0.09] border border-white/[0.10] transition-transform duration-200 active:scale-[0.98]"
               >
                 <div className="relative aspect-square w-full rounded-[14px] overflow-hidden shadow-lg shadow-black/45">
                   <CoverArt
@@ -398,7 +398,7 @@ export const HomeView: React.FC = () => {
                     triggerHaptic(10);
                     playTrack(track, quickPicks);
                   }}
-                  className={`group flex items-center gap-2.5 sm:gap-3 p-1.5 pr-2.5 sm:pr-3 rounded-[18px] bg-white/[0.06] hover:bg-white/[0.11] backdrop-blur-xl border border-white/[0.12] shadow-[inset_0_1px_1px_rgba(255,255,255,0.2),0_8px_24px_-8px_rgba(0,0,0,0.45)] min-h-[58px] text-left transition-all duration-150 active:scale-[0.98] ${
+                  className={`group flex items-center gap-2.5 sm:gap-3 p-1.5 pr-2.5 sm:pr-3 rounded-[18px] bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.12] shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] min-h-[58px] text-left transition-all duration-150 active:scale-[0.98] ${
                     active ? 'ring-1 ring-white/30 bg-white/[0.10]' : ''
                   }`}
                 >
@@ -441,7 +441,7 @@ export const HomeView: React.FC = () => {
           triggerHaptic(10);
           setIsSlipModalOpen(true);
         }}
-        className="ios-liquid-glass relative z-10 w-full rounded-[18px] px-4 py-2.5 min-h-[46px] flex items-center justify-between gap-3 text-left transition-transform duration-150 active:scale-[0.99] hover:bg-white/[0.08]"
+        className="relative z-10 w-full rounded-[18px] px-4 py-2.5 min-h-[46px] flex items-center justify-between gap-3 text-left transition-transform duration-150 active:scale-[0.99] bg-white/[0.06] hover:bg-white/[0.10] border border-white/[0.12]"
       >
         <div className="flex items-center gap-2.5 min-w-0">
           <span className="shrink-0 flex items-center justify-center" aria-hidden="true">
@@ -482,7 +482,7 @@ export const HomeView: React.FC = () => {
                 className={`min-h-[40px] px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 transition-all duration-150 active:scale-[0.97] ${
                   selected
                     ? 'bg-white text-[#0B0B0D] shadow-[0_6px_20px_rgba(255,255,255,0.18)]'
-                    : 'ios-liquid-glass text-white/85 hover:text-white'
+                    : 'bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.12] text-white/85 hover:text-white'
                 }`}
               >
                 {pill.label}

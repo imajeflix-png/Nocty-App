@@ -150,7 +150,7 @@ export const RightInspectorPanel: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-2.5 space-y-1">
+            <div className="nocty-scroll-container flex-1 overflow-y-auto p-2.5 space-y-1">
               {queueTracks.length === 0 ? (
                 <div className="py-12 text-center px-4">
                   <p className="text-sm text-white/55">Antrean lagu masih kosong.</p>
@@ -276,7 +276,7 @@ export const RightInspectorPanel: React.FC = () => {
       <aside className="hidden xl:block w-[320px] 2xl:w-[340px] shrink-0 h-full pb-[94px]">{panelBody}</aside>
 
       {/* Tablet / Mobile Slide-Over Sheet */}
-      <div className="fixed inset-0 z-40 xl:hidden flex justify-end p-2.5">
+      <div className="fixed inset-0 z-[60] xl:hidden flex justify-end p-2.5">
         <div
           className="fixed inset-0 bg-black/70 backdrop-blur-sm"
           onClick={() => setRightPanelTab(null)}

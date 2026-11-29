@@ -62,6 +62,7 @@ import {
   extractCoverAmbientPalette,
   filterCleanOfficialTracks,
   generateSquircleArtworkDataUrl,
+  getPrimaryArtistKey,
   normalizeTypoSearchText,
   smartShuffleTracks,
 } from '../utils/audioUtils';
@@ -173,6 +174,11 @@ interface PlayerContextValue {
   setActiveView: (view: NavView) => void;
   searchQuery: string;
   setSearchQuery: (q: string) => void;
+  isMobileSearchFocused: boolean;
+  setIsMobileSearchFocused: (focused: boolean) => void;
+  isMobileSearchOrbOpen: boolean;
+  setIsMobileSearchOrbOpen: (open: boolean) => void;
+  isMobileKeyboardOpen: boolean;
   searchResults: Track[];
   onlineSearchResults: Track[];
   localSearchMatches: Array<{ track: Track; snippet?: string }>;
@@ -387,6 +393,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // Views & UI Panels — always launch on Home with Right Panel CLOSED
   const [activeView, setActiveView] = useState<NavView>('home');
   const [searchQuery, setSearchQuery] = useState('');
+  const [isMobileSearchFocused, setIsMobileSearchFocused] = useState(false);
+  const [isMobileSearchOrbOpen, setIsMobileSearchOrbOpen] = useState(false);
+  const [isMobileKeyboardOpen, setIsMobileKeyboardOpen] = useState(false);
   const [onlineSearchResults, setOnlineSearchResults] = useState<Track[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [recentSearches, setRecentSearches] = useState<string[]>(() => loadRecentSearches());
@@ -394,6 +403,56 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [rightPanelTab, setRightPanelTab] = useState<RightPanelTab>(null);
   const [isZenMode, setIsZenMode] = useState(false);
   const [isCreatePlaylistOpen, setIsCreatePlaylistOpen] = useState(false);
+
+  // Detect virtual soft keyboard on mobile WebView / mobile browsers (< lg)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let baselineWidth = window.innerWidth;
+    let maxMobileHeight = window.visualViewport
+      ? Math.max(window.innerHeight, window.visualViewport.height)
+      : window.innerHeight;
+
+    const checkKeyboardState = () => {
+      const width = window.innerWidth;
+      if (width >= 1024) {
+        setIsMobileKeyboardOpen(false);
+        return;
+      }
+      if (Math.abs(width - baselineWidth) > 50) {
+        baselineWidth = width;
+        maxMobileHeight = window.visualViewport
+          ? Math.max(window.innerHeight, window.visualViewport.height)
+          : window.innerHeight;
+      }
+      const currentH = window.visualViewport
+        ? Math.min(window.innerHeight, window.visualViewport.height)
+        : window.innerHeight;
+      if (currentH > maxMobileHeight) {
+        maxMobileHeight = currentH;
+      }
+      const heightDrop = maxMobileHeight - currentH;
+      const activeEl = document.activeElement;
+      const isInputActive =
+        activeEl instanceof HTMLInputElement ||
+        activeEl instanceof HTMLTextAreaElement ||
+        (activeEl instanceof HTMLElement && activeEl.isContentEditable);
+      setIsMobileKeyboardOpen(
+        heightDrop > 130 || (isInputActive && currentH < maxMobileHeight * 0.82)
+      );
+    };
+
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', checkKeyboardState);
+    window.addEventListener('resize', checkKeyboardState);
+    window.addEventListener('focusin', checkKeyboardState);
+    window.addEventListener('focusout', checkKeyboardState);
+    return () => {
+      vv?.removeEventListener('resize', checkKeyboardState);
+      window.removeEventListener('resize', checkKeyboardState);
+      window.removeEventListener('focusin', checkKeyboardState);
+      window.removeEventListener('focusout', checkKeyboardState);
+    };
+  }, []);
 
   // Library & Collections
   const [localTracks, setLocalTracks] = useState<Track[]>([]);
@@ -3008,6 +3067,130 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return;
       }
 
+      const buildClientSideMoodShuffle = (): {
+        profile: MoodSessionProfile;
+        matchedTrackIds: string[];
+      } => {
+        const anchorMood = detectTrackMood(anchorTrack).mood;
+        const anchorArtistKey = getPrimaryArtistKey(anchorTrack.artist);
+        const anchorAlbum = (anchorTrack.album || '').toLowerCase().trim();
+        const anchorDuration = anchorTrack.duration || 210;
+        const recentTrackIds = new Set(
+          listeningHistoryRef.current.slice(-6).map((entry) => entry.trackId)
+        );
+
+        const moodMetaMap: Record<
+          ReturnType<typeof detectTrackMood>['mood'],
+          Omit<MoodSessionProfile, 'matchedCount'>
+        > = {
+          melancholic: {
+            energy: 'low-medium',
+            tempoBpm: 84,
+            tempoLabel: 'Slow-Mid',
+            moodProfile: 'Melancholic & Deep',
+            summary: 'Alunan emosional dan reflektif yang selaras dengan nuansa lagu aktif.',
+          },
+          chill: {
+            energy: 'medium',
+            tempoBpm: 96,
+            tempoLabel: 'Mid-tempo Chill',
+            moodProfile: 'Late Night Chill',
+            summary: 'Ritme hangat dan santai untuk mengalirkan suasana sesi dengar saat ini.',
+          },
+          upbeat: {
+            energy: 'high',
+            tempoBpm: 122,
+            tempoLabel: 'Upbeat Groove',
+            moodProfile: 'Euphoria & Groove',
+            summary: 'Beat energik dan tempo dinamis yang seimbang dengan lagu yang sedang diputar.',
+          },
+          focus: {
+            energy: 'low',
+            tempoBpm: 78,
+            tempoLabel: 'Calm & Steady',
+            moodProfile: 'Deep Focus Flow',
+            summary: 'Komposisi tenang dengan tempo stabil untuk menjaga ritme fokus tanpa distraksi.',
+          },
+        };
+
+        const compatibleMoodPairs = new Set([
+          'chill::melancholic',
+          'melancholic::chill',
+          'chill::focus',
+          'focus::chill',
+          'melancholic::focus',
+          'focus::melancholic',
+        ]);
+
+        const scored = limitedCandidates
+          .filter((t) => t.id !== anchorTrack.id)
+          .map((track) => {
+            let score = Math.random() * 14;
+            const candMood = detectTrackMood(track).mood;
+            if (candMood === anchorMood) {
+              score += 55;
+            } else if (compatibleMoodPairs.has(`${anchorMood}::${candMood}`)) {
+              score += 22;
+            }
+
+            const candArtistKey = getPrimaryArtistKey(track.artist);
+            if (anchorArtistKey && candArtistKey === anchorArtistKey) {
+              score += 18;
+            }
+            if (anchorAlbum && (track.album || '').toLowerCase().trim() === anchorAlbum) {
+              score += 10;
+            }
+
+            const durDiff = Math.abs((track.duration || anchorDuration) - anchorDuration);
+            if (durDiff <= 45) score += 16;
+            else if (durDiff <= 90) score += 8;
+
+            if (!recentTrackIds.has(track.id)) {
+              score += 6;
+            }
+
+            return { track, score };
+          })
+          .sort((a, b) => b.score - a.score);
+
+        // Interleave slightly so consecutive tracks aren't only one artist when multiple fit the vibe
+        const ordered: Track[] = [];
+        const pool = [...scored];
+        let lastArtist = anchorArtistKey;
+        while (pool.length > 0) {
+          const diffArtistIdx = pool.findIndex(
+            (item, idx) => idx < 5 && getPrimaryArtistKey(item.track.artist) !== lastArtist
+          );
+          const pickIdx = diffArtistIdx >= 0 ? diffArtistIdx : 0;
+          const [picked] = pool.splice(pickIdx, 1);
+          ordered.push(picked.track);
+          lastArtist = getPrimaryArtistKey(picked.track.artist);
+        }
+
+        const matchedTrackIds = ordered.map((t) => t.id);
+        const meta = moodMetaMap[anchorMood];
+        return {
+          profile: {
+            ...meta,
+            matchedCount: matchedTrackIds.length,
+          },
+          matchedTrackIds,
+        };
+      };
+
+      const applySmartFallback = () => {
+        if (controller.signal.aborted || !isMoodShuffleRef.current) return;
+        const localResult = buildClientSideMoodShuffle();
+        moodAnalysisCacheRef.current.set(cacheKey, localResult);
+        applyFilteredQueue(localResult.profile, localResult.matchedTrackIds);
+        if (showToast) {
+          pushToast(
+            `Mood Shuffle aktif: ${localResult.profile.moodProfile} · ${localResult.profile.tempoBpm} BPM`,
+            'success'
+          );
+        }
+      };
+
       setIsMoodShuffleLoading(true);
       try {
         const recentSession = listeningHistoryRef.current
@@ -3037,13 +3220,16 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           }),
         });
 
-        const payload = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          throw new Error(
-            typeof payload?.error === 'string' && payload.error.trim()
-              ? payload.error
-              : `Gemini Mood Shuffle error (HTTP ${res.status})`
-          );
+        const contentType = (res.headers.get('content-type') || '').toLowerCase();
+        if (!res.ok || !contentType.includes('application/json')) {
+          applySmartFallback();
+          return;
+        }
+
+        const payload = await res.json().catch(() => null);
+        if (!payload || typeof payload !== 'object') {
+          applySmartFallback();
+          return;
         }
 
         if (controller.signal.aborted || !isMoodShuffleRef.current) return;
@@ -3051,6 +3237,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const matchedTrackIds: string[] = Array.isArray(payload.matchedTrackIds)
           ? payload.matchedTrackIds
           : [];
+        if (matchedTrackIds.length === 0) {
+          applySmartFallback();
+          return;
+        }
+
         const profile: MoodSessionProfile = {
           energy: typeof payload.energy === 'string' ? payload.energy : 'medium',
           tempoBpm: Number.isFinite(payload.tempoBpm) ? payload.tempoBpm : 110,
@@ -3074,14 +3265,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       } catch (err) {
         if ((err as Error)?.name === 'AbortError') return;
-        isMoodShuffleRef.current = false;
-        setIsMoodShuffle(false);
-        setMoodSessionProfile(null);
-        const msg =
-          err instanceof Error && err.message
-            ? err.message
-            : 'Gagal mengaktifkan Gemini Mood Shuffle.';
-        pushToast(msg, 'info');
+        applySmartFallback();
       } finally {
         if (moodShuffleAbortRef.current === controller) {
           setIsMoodShuffleLoading(false);
@@ -3617,7 +3801,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           setIsSearching(false);
         }
       }
-    }, 400);
+    }, 30);
 
     const settleTimer =
       trimmed.length >= 2
@@ -3745,6 +3929,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setActiveView,
     searchQuery,
     setSearchQuery,
+    isMobileSearchFocused,
+    setIsMobileSearchFocused,
+    isMobileSearchOrbOpen,
+    setIsMobileSearchOrbOpen,
+    isMobileKeyboardOpen,
     searchResults,
     onlineSearchResults,
     localSearchMatches,

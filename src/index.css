@@ -26,7 +26,7 @@ html.light {
 }
 
 @layer components {
-  /* True Apple iOS 26 Liquid Glass: 4 Optical Layers (Tint, Blur+Saturation+Contrast, Specular Rim, Frosted Grain) */
+  /* Lightweight Apple iOS 26 Liquid Glass (zero SVG fractalNoise, GPU-friendly blur <= 16px) */
   .ios-liquid-glass {
     position: relative;
     isolation: isolate;
@@ -35,26 +35,13 @@ html.light {
       rgba(255, 255, 255, 0.09) 0%,
       rgba(255, 255, 255, 0.04) 100%
     );
-    -webkit-backdrop-filter: blur(32px) saturate(190%) contrast(105%);
-    backdrop-filter: blur(32px) saturate(190%) contrast(105%);
+    -webkit-backdrop-filter: blur(14px) saturate(150%);
+    backdrop-filter: blur(14px) saturate(150%);
     border: 1px solid rgba(255, 255, 255, 0.18);
     box-shadow:
-      inset 0 1px 1px 0 rgba(255, 255, 255, 0.35),
+      inset 0 1px 1px 0 rgba(255, 255, 255, 0.32),
       inset 0 -1px 1px 0 rgba(255, 255, 255, 0.05),
-      0 16px 40px -8px rgba(0, 0, 0, 0.5);
-  }
-
-  .ios-liquid-glass::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    pointer-events: none;
-    z-index: 1;
-    opacity: 0.035;
-    background-repeat: repeat;
-    background-size: 160px 160px;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+      0 14px 34px -8px rgba(0, 0, 0, 0.48);
   }
 
   .ios-liquid-glass-dark {
@@ -62,95 +49,71 @@ html.light {
     isolation: isolate;
     background: linear-gradient(
       180deg,
-      rgba(22, 22, 28, 0.82) 0%,
-      rgba(12, 12, 16, 0.72) 100%
+      rgba(22, 22, 28, 0.84) 0%,
+      rgba(12, 12, 16, 0.76) 100%
     );
-    -webkit-backdrop-filter: blur(32px) saturate(190%) contrast(105%);
-    backdrop-filter: blur(32px) saturate(190%) contrast(105%);
+    -webkit-backdrop-filter: blur(14px) saturate(150%);
+    backdrop-filter: blur(14px) saturate(150%);
     border: 1px solid rgba(255, 255, 255, 0.18);
     box-shadow:
-      inset 0 1px 1px 0 rgba(255, 255, 255, 0.35),
+      inset 0 1px 1px 0 rgba(255, 255, 255, 0.32),
       inset 0 -1px 1px 0 rgba(255, 255, 255, 0.05),
-      0 16px 40px -8px rgba(0, 0, 0, 0.5);
-  }
-
-  .ios-liquid-glass-dark::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    pointer-events: none;
-    z-index: 1;
-    opacity: 0.035;
-    background-repeat: repeat;
-    background-size: 160px 160px;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+      0 14px 34px -8px rgba(0, 0, 0, 0.48);
   }
 
   html.light .ios-liquid-glass {
     background: linear-gradient(
       180deg,
-      rgba(255, 255, 255, 0.78) 0%,
-      rgba(246, 248, 252, 0.58) 100%
+      rgba(255, 255, 255, 0.82) 0%,
+      rgba(246, 248, 252, 0.68) 100%
     );
     border: 1px solid rgba(255, 255, 255, 0.85);
     box-shadow:
       inset 0 1px 1.5px 0 rgba(255, 255, 255, 0.96),
       inset 0 -1px 1px 0 rgba(15, 23, 42, 0.06),
-      0 16px 40px -10px rgba(15, 23, 42, 0.12);
-  }
-
-  html.light .ios-liquid-glass::after {
-    opacity: 0.035;
+      0 14px 34px -10px rgba(15, 23, 42, 0.12);
   }
 
   .ios-liquid-glass-crystal {
     position: relative;
     isolation: isolate;
-    background: rgba(24, 24, 27, 0.4);
-    -webkit-backdrop-filter: blur(48px) saturate(180%);
-    backdrop-filter: blur(48px) saturate(180%);
+    background: rgba(20, 20, 24, 0.72);
+    -webkit-backdrop-filter: blur(16px) saturate(165%);
+    backdrop-filter: blur(16px) saturate(165%);
     border: 1px solid rgba(255, 255, 255, 0.22);
     box-shadow:
-      inset 0 1px 1px 0 rgba(255, 255, 255, 0.3),
+      inset 0 1px 1px 0 rgba(255, 255, 255, 0.28),
       inset 0 -1px 1px 0 rgba(255, 255, 255, 0.06),
-      0 18px 42px -10px rgba(0, 0, 0, 0.55);
-  }
-
-  .ios-liquid-glass-crystal::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    pointer-events: none;
-    z-index: 1;
-    opacity: 0.025;
-    background-repeat: repeat;
-    background-size: 160px 160px;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+      0 16px 36px -10px rgba(0, 0, 0, 0.52);
   }
 
   html.light .ios-liquid-glass-crystal {
-    background: rgba(24, 24, 27, 0.62);
+    background: rgba(24, 24, 27, 0.74);
     border: 1px solid rgba(255, 255, 255, 0.26);
     box-shadow:
-      inset 0 1px 1px 0 rgba(255, 255, 255, 0.38),
+      inset 0 1px 1px 0 rgba(255, 255, 255, 0.35),
       inset 0 -1px 1px 0 rgba(255, 255, 255, 0.08),
-      0 18px 42px -10px rgba(15, 23, 42, 0.24);
+      0 16px 36px -10px rgba(15, 23, 42, 0.24);
   }
 
   html.light .on-artwork.ios-liquid-glass,
   html.light .on-artwork .ios-liquid-glass {
     background: linear-gradient(
       180deg,
-      rgba(24, 24, 30, 0.74) 0%,
-      rgba(14, 14, 18, 0.64) 100%
+      rgba(24, 24, 30, 0.78) 0%,
+      rgba(14, 14, 18, 0.68) 100%
     );
     border: 1px solid rgba(255, 255, 255, 0.18);
     box-shadow:
-      inset 0 1px 1px 0 rgba(255, 255, 255, 0.35),
+      inset 0 1px 1px 0 rgba(255, 255, 255, 0.32),
       inset 0 -1px 1px 0 rgba(255, 255, 255, 0.05),
-      0 16px 40px -8px rgba(0, 0, 0, 0.5);
+      0 14px 34px -8px rgba(0, 0, 0, 0.48);
+  }
+
+  /* 60fps Mobile/WebView scroll container utility */
+  .nocty-scroll-container {
+    overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch;
   }
 }
 
@@ -757,7 +720,6 @@ html.light .on-artwork.bg-black\/35 {
   transition-property: transform, opacity;
   transition-duration: 420ms;
   transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
-  will-change: transform, opacity;
 }
 
 /* 60fps iOS Spring Physics GPU Compositor Transitions (cubic-bezier(0.32, 0.72, 0, 1)) */
@@ -765,7 +727,6 @@ html.light .on-artwork.bg-black\/35 {
   transition-property: transform, opacity;
   transition-duration: 420ms;
   transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
-  will-change: transform, opacity;
 }
 
 @keyframes iosTabEnter {
@@ -781,7 +742,6 @@ html.light .on-artwork.bg-black\/35 {
 
 .ios-tab-enter {
   animation: iosTabEnter 400ms cubic-bezier(0.32, 0.72, 0, 1) both;
-  will-change: transform, opacity;
 }
 
 @keyframes iosIslandExpandEnter {
@@ -797,7 +757,6 @@ html.light .on-artwork.bg-black\/35 {
 
 .ios-island-enter {
   animation: iosIslandExpandEnter 420ms cubic-bezier(0.32, 0.72, 0, 1) both;
-  will-change: transform, opacity;
 }
 
 @keyframes iosDrawerEnter {
@@ -813,7 +772,6 @@ html.light .on-artwork.bg-black\/35 {
 
 .ios-drawer-enter {
   animation: iosDrawerEnter 400ms cubic-bezier(0.32, 0.72, 0, 1) both;
-  will-change: transform, opacity;
 }
 
 /* Slow breathing ambient light orbs for iOS 26 Liquid Glass refraction */

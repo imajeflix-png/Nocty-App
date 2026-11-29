@@ -684,7 +684,7 @@ export const ZenFocusMode: React.FC = () => {
       style={{
         transform: sheetTransform,
         opacity: isSheetVisible && !isClosingAnim ? 1 : 0,
-        willChange: 'transform, opacity',
+        willChange: isDraggingDown ? 'transform, opacity' : undefined,
       }}
       className={`fixed inset-0 z-[55] flex flex-col overflow-hidden ${
         !isDraggingDown ? 'ios-spring-transform' : ''
@@ -761,7 +761,6 @@ export const ZenFocusMode: React.FC = () => {
             className="pointer-events-none absolute inset-y-[3px] left-[3px] w-[calc((100%-6px)/3)] rounded-full bg-white shadow-sm ios-spring-transform"
             style={{
               transform: `translate3d(${activeFocusIndex * 100}%, 0, 0)`,
-              willChange: 'transform',
             }}
           />
           {FOCUS_VIEW_MODES.map((mode) => {
@@ -822,7 +821,7 @@ export const ZenFocusMode: React.FC = () => {
       {/* Single Scrollable Vertical Layout: Swipeable Showcase -> Title/Artist -> Progress & Controls -> Studio -> Lyrics */}
       <div
         ref={scrollContainerRef}
-        className="relative z-10 flex-1 min-h-0 overflow-y-auto px-4 sm:px-8 py-4 sm:py-6"
+        className="nocty-scroll-container relative z-10 flex-1 min-h-0 overflow-y-auto px-4 sm:px-8 py-4 sm:py-6"
       >
         <div className="w-full max-w-xl mx-auto flex flex-col items-center gap-5 pb-10">
 
@@ -838,7 +837,7 @@ export const ZenFocusMode: React.FC = () => {
             <div
               style={{
                 transform: `translate3d(calc(-${activeFocusIndex * 100}% + ${showcaseDragX}px), 0, 0)`,
-                willChange: 'transform',
+                willChange: isDraggingShowcase ? 'transform' : undefined,
               }}
               className={`flex items-center ${!isDraggingShowcase ? 'ios-spring-transform' : ''}`}
             >
@@ -1188,11 +1187,11 @@ export const ZenFocusMode: React.FC = () => {
             </button>
           </div>
 
-          {/* 5. Open Synced Lyrics Box Directly Below (Glass Card vs Seamless Editorial Mode) */}
+          {/* 5. Open Synced Lyrics Box Directly Below (Lightweight Card vs Seamless Editorial Mode) */}
           <div
             className={
               lyricsLayoutMode === 'glass'
-                ? 'ios-liquid-glass w-full h-[360px] sm:h-[400px] rounded-[20px] overflow-hidden flex flex-col transition-all duration-300'
+                ? 'w-full h-[360px] sm:h-[400px] rounded-[20px] bg-white/[0.05] border border-white/[0.12] overflow-hidden flex flex-col transition-all duration-300'
                 : 'w-full h-[380px] sm:h-[420px] bg-transparent border-0 shadow-none overflow-hidden flex flex-col transition-all duration-300'
             }
           >
@@ -1645,7 +1644,7 @@ export const ZenFocusMode: React.FC = () => {
               )}
             </div>
 
-            <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 space-y-1">
+            <div className="nocty-scroll-container flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 space-y-1">
               {queueTracks.length === 0 ? (
                 <div className="h-full flex flex-col items-center justify-center text-center px-6 py-12">
                   <ListOrdered className="w-8 h-8 text-white/25 mb-3" strokeWidth={1.6} />
@@ -1753,7 +1752,7 @@ export const ZenFocusMode: React.FC = () => {
               </button>
             </div>
 
-            <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-1.5">
+            <div className="nocty-scroll-container flex-1 min-h-0 overflow-y-auto p-3 space-y-1.5">
               {isResolvingAmbientVideo ? (
                 <div className="py-10 flex items-center justify-center gap-2 text-xs text-zinc-400">
                   <Loader2 className="w-4 h-4 animate-spin" strokeWidth={2} />

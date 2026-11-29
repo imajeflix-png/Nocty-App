@@ -54,7 +54,7 @@ const NoctyShell: React.FC = () => {
         <main
           ref={mainScrollRef}
           {...touchHandlers}
-          className="relative flex-1 min-w-0 h-full rounded-t-[28px] lg:rounded-[24px] bg-white/[0.025] border border-b-0 lg:border-b border-white/[0.08] overflow-y-auto overflow-x-hidden touch-pan-y scroll-pt-8"
+          className="nocty-scroll-container relative flex-1 min-w-0 h-full rounded-t-[28px] lg:rounded-[24px] bg-white/[0.025] border border-b-0 lg:border-b border-white/[0.08] overflow-y-auto overflow-x-hidden touch-pan-y scroll-pt-8"
         >
           {/* Quiet Artwork-Only Ambient Depth (zero hardcoded purple/neon fallbacks) */}
           {currentTrack && (

@@ -72,6 +72,9 @@ export const FloatingPlayerDock: React.FC = () => {
     isLiked,
     toggleRightPanelTab,
     setIsZenMode,
+    isMobileSearchFocused,
+    isMobileSearchOrbOpen,
+    isMobileKeyboardOpen,
   } = usePlayer();
 
   const seekBarRef = useRef<HTMLDivElement>(null);
@@ -102,9 +105,13 @@ export const FloatingPlayerDock: React.FC = () => {
     seekTo(ratio * duration);
   };
 
+  const hideMobileMiniPlayer =
+    isMobileSearchFocused || isMobileKeyboardOpen || isMobileSearchOrbOpen;
+
   return (
     <>
       {/* Mobile Floating True iOS 26 Liquid Glass Mini-Player cleanly floating above Bottom Dock (< lg) */}
+      {!hideMobileMiniPlayer && (
       <div className="lg:hidden fixed bottom-[82px] left-4 right-4 z-30">
         <div className="on-artwork ios-liquid-glass-crystal relative overflow-hidden rounded-[20px] bg-zinc-900/40">
           {currentTrack && (
@@ -227,6 +234,7 @@ export const FloatingPlayerDock: React.FC = () => {
           </div>
         </div>
       </div>
+      )}
 
       {/* Desktop Floating True iOS 26 Liquid Glass Player Bar (floats over scrollable main) */}
       <footer className="hidden lg:block lg:fixed lg:bottom-3 lg:inset-x-3 lg:z-30 pointer-events-none select-none">
