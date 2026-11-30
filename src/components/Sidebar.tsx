@@ -170,6 +170,7 @@ export const Sidebar: React.FC = () => {
                   <CoverArt
                     src={firstTrack.coverUrl}
                     alt={pl.name}
+                    sizeHint="xs"
                     className="w-10 h-10"
                     roundedClass="rounded-lg"
                   />

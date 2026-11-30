@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
 import { useSettings } from '../context/SettingsContext';
-import { APP_VERSION_TAG } from '../services/updateService';
+import { getCurrentAppVersionTag } from '../services/updateService';
 import { Track } from '../types/music';
 import { detectTrackMood, formatDuration } from '../utils/audioUtils';
 import { triggerHaptic } from '../utils/haptics';
@@ -528,7 +528,7 @@ export const SlipNoctyModal: React.FC = () => {
       templateId,
       tracks: receiptTracks,
       featuredCoverUrl: featuredSlipTrack?.coverUrl,
-      versionTag: APP_VERSION_TAG,
+      versionTag: getCurrentAppVersionTag(),
       orderCode,
       dateLabel: todayDateLabel,
       barcodePayload: rawBarcodePayload,
@@ -933,7 +933,7 @@ export const SlipNoctyModal: React.FC = () => {
                       </div>
 
                       <p className="text-center font-display text-[11.5px] font-semibold text-white/55">
-                        Nocty {APP_VERSION_TAG} · {todayDateLabel}
+                        Nocty {getCurrentAppVersionTag()} · {todayDateLabel}
                       </p>
                     </div>
                   </div>
@@ -1116,7 +1116,7 @@ export const SlipNoctyModal: React.FC = () => {
                             {serialCode}
                           </p>
                           <p className="mt-1 text-[11px] italic font-semibold text-[#2B4C7E]">
-                            NOCTY {APP_VERSION_TAG} • {todayDateLabel}
+                            NOCTY {getCurrentAppVersionTag()} • {todayDateLabel}
                           </p>
                         </div>
                       </div>
@@ -1137,7 +1137,7 @@ export const SlipNoctyModal: React.FC = () => {
                       style={{ fontFamily: '"Playfair Display", Georgia, serif' }}
                       className="relative z-10 text-[12px] font-semibold text-[#FAF6EE]/80"
                     >
-                      Nocty Editorial • {APP_VERSION_TAG} · {todayDateLabel}
+                      Nocty Editorial • {getCurrentAppVersionTag()} · {todayDateLabel}
                     </p>
                   </div>
                 ) : (

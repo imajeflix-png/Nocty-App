@@ -9,10 +9,10 @@ import React, {
 import { setHapticFeedbackEnabledState, triggerHaptic } from '../utils/haptics';
 import { setAdaptiveNetworkModeEnabledState } from '../utils/networkTelemetry';
 import {
-  APP_VERSION,
   NoctyReleaseUpdate,
   UpdateCheckResult,
   checkForNoctyUpdates,
+  getCurrentAppVersion,
 } from '../services/updateService';
 import {
   ensureNoctyNativeBridgeRegistered,
@@ -187,7 +187,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const checkForUpdates = useCallback(async (): Promise<UpdateCheckResult> => {
     setIsCheckingUpdate(true);
     try {
-      const result = await checkForNoctyUpdates(APP_VERSION);
+      const result = await checkForNoctyUpdates(getCurrentAppVersion());
       if (result.hasUpdate && result.update) {
         setAvailableUpdate(result.update);
       } else if (!result.error) {
@@ -252,13 +252,30 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         if (nativeSnap.notifications === 'denied' && prev.mediaNotificationsEnabled) {
           next.mediaNotificationsEnabled = false;
           changed = true;
+        } else if (nativeSnap.notifications === 'granted' && !prev.mediaNotificationsEnabled) {
+          next.mediaNotificationsEnabled = true;
+          changed = true;
         }
         if (nativeSnap.camera === 'denied' && prev.cameraScannerEnabled) {
           next.cameraScannerEnabled = false;
           changed = true;
+        } else if (nativeSnap.camera === 'granted' && !prev.cameraScannerEnabled) {
+          next.cameraScannerEnabled = true;
+          changed = true;
         }
         if (nativeSnap.storage === 'denied' && prev.galleryStorageEnabled) {
           next.galleryStorageEnabled = false;
+          changed = true;
+        } else if (nativeSnap.storage === 'granted' && !prev.galleryStorageEnabled) {
+          next.galleryStorageEnabled = true;
+          changed = true;
+        }
+        if (nativeSnap.batteryOptimization === 'granted' && !prev.backgroundPlaybackEnabled) {
+          next.backgroundPlaybackEnabled = true;
+          changed = true;
+        }
+        if (nativeSnap.overlay === 'granted' && !prev.dynamicIslandEnabled) {
+          next.dynamicIslandEnabled = true;
           changed = true;
         }
         if (changed) saveSettings(next);
@@ -321,9 +338,15 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (notifState === 'denied' && prev.mediaNotificationsEnabled) {
         next.mediaNotificationsEnabled = false;
         changed = true;
+      } else if (notifState === 'granted' && !prev.mediaNotificationsEnabled) {
+        next.mediaNotificationsEnabled = true;
+        changed = true;
       }
       if (cameraState === 'denied' && prev.cameraScannerEnabled) {
         next.cameraScannerEnabled = false;
+        changed = true;
+      } else if (cameraState === 'granted' && !prev.cameraScannerEnabled) {
+        next.cameraScannerEnabled = true;
         changed = true;
       }
       if (changed) saveSettings(next);
@@ -370,8 +393,15 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         syncBrowserPermissions();
       }
     };
+    const onFocus = () => {
+      syncBrowserPermissions();
+    };
     document.addEventListener('visibilitychange', onVisible);
-    return () => document.removeEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onFocus);
+    };
   }, [syncBrowserPermissions, refreshCacheEstimate]);
 
   // Keep adaptive telemetry & haptic flags synced with settings
@@ -499,7 +529,9 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   ]);
 
   const toggleBackgroundPlayback = useCallback(async () => {
-    const turningOn = !settings.backgroundPlaybackEnabled;
+    const needsNativeGrant =
+      permissions.isNativeAndroid && permissions.batteryOptimization !== 'granted';
+    const turningOn = !settings.backgroundPlaybackEnabled || needsNativeGrant;
     if (!turningOn) {
       updateSettings((prev) => ({
         ...prev,
@@ -509,7 +541,13 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
 
     await requestBackgroundAudioAccess({ openSettingsIfDenied: false });
-  }, [requestBackgroundAudioAccess, settings.backgroundPlaybackEnabled, updateSettings]);
+  }, [
+    permissions.batteryOptimization,
+    permissions.isNativeAndroid,
+    requestBackgroundAudioAccess,
+    settings.backgroundPlaybackEnabled,
+    updateSettings,
+  ]);
 
   const toggleGalleryStorage = useCallback(async () => {
     const turningOn = !settings.galleryStorageEnabled;
@@ -591,7 +629,8 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, [updateSettings]);
 
   const toggleDynamicIsland = useCallback(async () => {
-    const turningOn = !settings.dynamicIslandEnabled;
+    const needsOverlayGrant = permissions.isNativeAndroid && permissions.overlay !== 'granted';
+    const turningOn = !settings.dynamicIslandEnabled || needsOverlayGrant;
     updateSettings((prev) => ({
       ...prev,
       dynamicIslandEnabled: turningOn,
@@ -603,7 +642,13 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
       await syncBrowserPermissions();
     }
-  }, [permissions.overlay, settings.dynamicIslandEnabled, syncBrowserPermissions, updateSettings]);
+  }, [
+    permissions.isNativeAndroid,
+    permissions.overlay,
+    settings.dynamicIslandEnabled,
+    syncBrowserPermissions,
+    updateSettings,
+  ]);
 
   const toggleTwinNotifications = useCallback(() => {
     updateSettings((prev) => ({

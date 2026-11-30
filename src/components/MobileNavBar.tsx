@@ -269,7 +269,7 @@ export const MobileNavBar: React.FC = () => {
             {/* Floating Element 1: Primary 4-Tab .glassEffect(.regular.interactive(), in: .capsule) */}
             <nav
               aria-label="Navigasi seluler"
-              className="ios26-glass-dock pointer-events-auto flex-1 min-w-0 h-14 px-1.5 py-1.5 rounded-full"
+              className="ios26-glass-dock pointer-events-auto flex-1 min-w-0 h-14 px-1.5 py-1.5 rounded-full bg-white/95 dark:bg-[#0B0B0F]/92 backdrop-blur-2xl border border-black/[0.08] dark:border-white/[0.22] shadow-[0_10px_28px_rgba(15,23,42,0.14)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.85)]"
             >
               <div className="relative z-10 grid grid-cols-4 gap-1 h-full">
                 {/* Focus Element 1: Morphing 3D Refractive Tab Lens (SVG edge refraction + scale-[1.06]) */}
@@ -294,7 +294,7 @@ export const MobileNavBar: React.FC = () => {
                       className={`group relative z-10 flex flex-col items-center justify-center gap-0.5 h-full rounded-full transition-transform duration-200 ease-[cubic-bezier(0.2,0.8,0.2,1)] active:scale-[0.95] hover:scale-[1.03] hover:shadow-[inset_0_1px_1px_rgba(255,255,255,0.55)] active:shadow-[inset_0_1px_1.5px_rgba(255,255,255,0.75)] min-w-0 ${
                         tab.active
                           ? 'scale-[1.06] text-[#007AFF] dark:text-white'
-                          : 'text-white/65 hover:text-white'
+                          : 'text-white/75 hover:text-white'
                       }`}
                     >
                       <Icon className="w-[18px] h-[18px] shrink-0" strokeWidth={tab.active ? 2.2 : 1.75} />
@@ -312,14 +312,14 @@ export const MobileNavBar: React.FC = () => {
               type="button"
               onClick={openSearchOrb}
               aria-label="Buka pencarian"
-              className="ios26-search-orb pointer-events-auto w-14 h-14 shrink-0 rounded-full flex items-center justify-center text-white active:scale-[0.95] hover:scale-[1.03]"
+              className="ios26-search-orb pointer-events-auto w-14 h-14 shrink-0 rounded-full flex items-center justify-center text-white bg-white/95 dark:bg-[#0B0B0F]/92 backdrop-blur-2xl border border-black/[0.08] dark:border-white/[0.22] shadow-[0_10px_28px_rgba(15,23,42,0.14)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.85)] active:scale-[0.95] hover:scale-[1.03]"
             >
               <Search className="w-5 h-5" strokeWidth={2} />
             </button>
           </div>
         ) : (
           /* Expanded Morphing Search Capsule (no SVG filter on bar to preserve 60fps 2-element limit) */
-          <div className="ios26-glass-dock ios-island-enter pointer-events-auto h-14 w-full px-4 gap-2.5 rounded-full flex items-center">
+          <div className="ios26-glass-dock ios-island-enter pointer-events-auto h-14 w-full px-4 gap-2.5 rounded-full flex items-center bg-white/95 dark:bg-[#0B0B0F]/92 backdrop-blur-2xl border border-black/[0.08] dark:border-white/[0.22] shadow-[0_10px_28px_rgba(15,23,42,0.14)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.85)]">
             <Search className="w-4 h-4 text-white/80 shrink-0" strokeWidth={2} />
             <input
               ref={searchInputRef}

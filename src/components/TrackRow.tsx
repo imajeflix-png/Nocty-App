@@ -78,6 +78,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({
         <CoverArt
           src={track.coverUrl}
           alt={track.title}
+          sizeHint="xs"
           className="w-11 h-11 shadow-md shadow-black/40"
           roundedClass="rounded-lg"
         />

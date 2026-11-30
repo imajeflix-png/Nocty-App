@@ -24,7 +24,10 @@ import { useNetworkMode } from '../context/NetworkModeContext';
 import { usePerformance } from '../context/PerformanceContext';
 import { usePlayer } from '../context/PlayerContext';
 import { useSettings } from '../context/SettingsContext';
-import { APP_VERSION, APP_VERSION_TAG } from '../services/updateService';
+import {
+  getCurrentAppVersion,
+  getCurrentAppVersionTag,
+} from '../services/updateService';
 import { IosLiquidGlassSwitch } from './IosLiquidGlassSwitch';
 
 export const SettingsView: React.FC = () => {
@@ -74,6 +77,8 @@ export const SettingsView: React.FC = () => {
     refreshCacheEstimate();
   }, [syncBrowserPermissions, refreshCacheEstimate]);
 
+  const currentVersion = getCurrentAppVersion();
+  const currentVersionTag = getCurrentAppVersionTag();
   const isLightTheme = themeMode === 'light' || (themeMode === 'system' && resolvedTheme === 'light');
   const { primary, secondary } = ambientPalette;
 
@@ -191,14 +196,24 @@ export const SettingsView: React.FC = () => {
     } else if (result.error) {
       pushToast('Gagal memeriksa pembaruan. Periksa koneksi internet.', 'info');
     } else {
-      pushToast(`Nocty sudah versi terbaru (${APP_VERSION_TAG})`, 'success');
+      pushToast(`Versi Terbaru (${currentVersionTag})`, 'success');
     }
   };
 
+  const isNotifActive =
+    settings.mediaNotificationsEnabled && permissions.notifications === 'granted';
+  const isBackgroundAudioActive =
+    settings.backgroundPlaybackEnabled &&
+    (!permissions.isNativeAndroid || permissions.batteryOptimization === 'granted');
+  const isDynamicIslandActive =
+    settings.dynamicIslandEnabled &&
+    (!permissions.isNativeAndroid || permissions.overlay === 'granted');
+  const isCameraActive =
+    settings.cameraScannerEnabled && permissions.camera === 'granted';
+
   const grantedCount = [
     permissions.notifications === 'granted',
-    settings.backgroundPlaybackEnabled &&
-      (!permissions.isNativeAndroid || permissions.batteryOptimization === 'granted'),
+    isBackgroundAudioActive,
     !permissions.isNativeAndroid || permissions.overlay === 'granted',
     permissions.camera === 'granted',
   ].filter(Boolean).length;
@@ -234,7 +249,7 @@ export const SettingsView: React.FC = () => {
               <div className="flex items-center gap-2">
                 <h2 className="font-display text-base font-bold text-white truncate">Nocty</h2>
                 <span className="font-mono-tabular px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#007AFF]/10 dark:bg-white/[0.08] border border-[#007AFF]/20 dark:border-white/[0.12] text-[#007AFF] dark:text-white/80">
-                  {APP_VERSION_TAG}
+                  {currentVersionTag}
                 </span>
               </div>
               <p className="text-xs text-white/55 truncate mt-0.5">
@@ -396,7 +411,7 @@ export const SettingsView: React.FC = () => {
             <div className="flex items-center gap-3 min-w-0">
               <Bell
                 className={`w-[18px] h-[18px] shrink-0 ${
-                  settings.mediaNotificationsEnabled && permissions.notifications === 'granted'
+                  isNotifActive
                     ? 'text-[#FF3B30] dark:text-white/85'
                     : 'text-slate-400 dark:text-white/55'
                 }`}
@@ -407,7 +422,7 @@ export const SettingsView: React.FC = () => {
               </span>
             </div>
             <IosLiquidGlassSwitch
-              checked={settings.mediaNotificationsEnabled && permissions.notifications === 'granted'}
+              checked={isNotifActive}
               onToggle={handleToggleNotif}
               label="Notifikasi & Layar Kunci"
             />
@@ -418,7 +433,7 @@ export const SettingsView: React.FC = () => {
             <div className="flex items-center gap-3 min-w-0">
               <Smartphone
                 className={`w-[18px] h-[18px] shrink-0 ${
-                  settings.backgroundPlaybackEnabled
+                  isBackgroundAudioActive
                     ? 'text-[#007AFF] dark:text-white/85'
                     : 'text-slate-400 dark:text-white/55'
                 }`}
@@ -427,7 +442,7 @@ export const SettingsView: React.FC = () => {
               <span className="text-sm font-medium text-white truncate">Audio Latar Belakang</span>
             </div>
             <IosLiquidGlassSwitch
-              checked={settings.backgroundPlaybackEnabled}
+              checked={isBackgroundAudioActive}
               onToggle={handleToggleBackground}
               label="Audio Latar Belakang"
             />
@@ -438,7 +453,7 @@ export const SettingsView: React.FC = () => {
             <div className="flex items-center gap-3 min-w-0">
               <AudioLines
                 className={`w-[18px] h-[18px] shrink-0 ${
-                  settings.dynamicIslandEnabled
+                  isDynamicIslandActive
                     ? 'text-[#007AFF] dark:text-white/85'
                     : 'text-slate-400 dark:text-white/55'
                 }`}
@@ -449,7 +464,7 @@ export const SettingsView: React.FC = () => {
               </span>
             </div>
             <IosLiquidGlassSwitch
-              checked={settings.dynamicIslandEnabled}
+              checked={isDynamicIslandActive}
               onToggle={handleToggleDynamicIsland}
               label="Dynamic Island Mengambang"
             />
@@ -460,7 +475,7 @@ export const SettingsView: React.FC = () => {
             <div className="flex items-center gap-3 min-w-0">
               <Camera
                 className={`w-[18px] h-[18px] shrink-0 ${
-                  settings.cameraScannerEnabled && permissions.camera === 'granted'
+                  isCameraActive
                     ? 'text-[#FF5A5F] dark:text-white/85'
                     : 'text-slate-400 dark:text-white/55'
                 }`}
@@ -469,7 +484,7 @@ export const SettingsView: React.FC = () => {
               <span className="text-sm font-medium text-white truncate">Kamera Pemindai</span>
             </div>
             <IosLiquidGlassSwitch
-              checked={settings.cameraScannerEnabled && permissions.camera === 'granted'}
+              checked={isCameraActive}
               onToggle={handleToggleCamera}
               label="Kamera Pemindai"
             />
@@ -561,7 +576,7 @@ export const SettingsView: React.FC = () => {
               ) : (
                 <>
                   <span className="font-mono-tabular text-xs font-medium text-white/60">
-                    {APP_VERSION_TAG}
+                    Versi Terbaru ({currentVersionTag})
                   </span>
                   <ChevronRight className="w-4 h-4 text-white/40" strokeWidth={1.75} />
                 </>
@@ -581,7 +596,7 @@ export const SettingsView: React.FC = () => {
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
               <span className="font-mono-tabular text-xs font-medium text-white/60">
-                {APP_VERSION_TAG}
+                {currentVersionTag}
               </span>
               <ChevronRight className="w-4 h-4 text-white/40" strokeWidth={1.75} />
             </div>
@@ -630,7 +645,7 @@ export const SettingsView: React.FC = () => {
                     {availableUpdate.title}
                   </h3>
                   <p className="text-[11px] text-white/55">
-                    Versi terpasang saat ini: {APP_VERSION_TAG}
+                    Versi terpasang saat ini: {currentVersionTag}
                   </p>
                 </div>
               </div>
@@ -675,7 +690,7 @@ export const SettingsView: React.FC = () => {
         <div
           role="dialog"
           aria-modal="true"
-          aria-label={`Tentang Nocty ${APP_VERSION_TAG}`}
+          aria-label={`Tentang Nocty ${currentVersionTag}`}
           onClick={() => setIsAboutModalOpen(false)}
           className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/30 dark:bg-black/45"
         >
@@ -709,7 +724,7 @@ export const SettingsView: React.FC = () => {
                 </h3>
 
                 <span className="mt-2 inline-flex items-center px-3 py-1 rounded-full text-[11px] font-semibold bg-[#007AFF]/10 dark:bg-white/[0.10] border border-[#007AFF]/20 dark:border-white/[0.20] text-[#007AFF] dark:text-white/90">
-                  {APP_VERSION_TAG} • True Liquid Glass Edition
+                  {currentVersionTag} • True Liquid Glass Edition
                 </span>
               </div>
 
@@ -721,7 +736,7 @@ export const SettingsView: React.FC = () => {
 
               <div className="rounded-2xl bg-[#F4F6FA]/90 dark:bg-white/[0.05] border border-slate-200/70 dark:border-white/[0.10] p-3.5 space-y-1.5">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-white/50">
-                  Pembaruan Versi {APP_VERSION}
+                  Pembaruan Versi {currentVersion}
                 </p>
                 <p className="text-xs text-white/80 leading-relaxed">
                   Tahoe 26 &amp; iOS 26 True Liquid Glass, Lensa Navigasi 3D Refraktif, Settings

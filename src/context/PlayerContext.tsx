@@ -51,8 +51,10 @@ import {
   saveSavedTracksToStorage,
 } from '../services/storageDb';
 import {
-  fetchCuratedFeeds,
+  fetchPrimaryCuratedFeeds,
+  fetchSecondaryCuratedFeeds,
   generateSmartRadioTracks,
+  getCachedCuratedFeeds,
   isPreviewAudioUrl,
   isValidOfficialMusicVideoCandidate,
   resolveFullStream,
@@ -891,60 +893,30 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [registerTracks]);
 
   const refreshTrending = useCallback(async () => {
-    setIsTrendingLoading(true);
     const controller = new AbortController();
 
-    try {
-      let { indonesia, global, viral, indieRnb } = await fetchCuratedFeeds(controller.signal).catch(
-        () => ({ indonesia: [], global: [], viral: [], indieRnb: [] })
-      );
+    const applyFeedsToState = (feeds: {
+      indonesia: Track[];
+      global: Track[];
+      viral: Track[];
+      indieRnb: Track[];
+    }) => {
+      const indonesia = filterCleanOfficialTracks(feeds.indonesia);
+      const global = filterCleanOfficialTracks(feeds.global);
+      const viral = filterCleanOfficialTracks(feeds.viral);
+      const indieRnb = filterCleanOfficialTracks(feeds.indieRnb);
 
-      if (indonesia.length === 0 || global.length === 0) {
-        const [indoFallback, globalFallback, viralFallback, indieFallback] = await Promise.allSettled([
-          indonesia.length
-            ? Promise.resolve({ tracks: indonesia })
-            : searchOnlineTracks('Tulus Hindia Bernadya Nadhif Basalamah', controller.signal, 20),
-          global.length
-            ? Promise.resolve({ tracks: global })
-            : searchOnlineTracks('The Weeknd Coldplay Bruno Mars Billie Eilish', controller.signal, 20),
-          viral.length
-            ? Promise.resolve({ tracks: viral })
-            : searchOnlineTracks('Sal Priadi Sabrina Carpenter SZA LANY', controller.signal, 20),
-          indieRnb.length
-            ? Promise.resolve({ tracks: indieRnb })
-            : searchOnlineTracks('Hindia Nadin Amizah Daniel Caesar Pamungkas', controller.signal, 20),
-        ]);
+      const safeIndonesia = indonesia.length ? indonesia : EMERGENCY_FALLBACK_TRACKS;
+      const safeGlobal = global.length ? global : safeIndonesia;
+      const safeViral = viral.length ? viral : safeGlobal;
+      const safeIndieRnb = indieRnb.length ? indieRnb : safeIndonesia;
 
-        if (indonesia.length === 0 && indoFallback.status === 'fulfilled') {
-          indonesia = filterCleanOfficialTracks(indoFallback.value.tracks);
-        }
-        if (global.length === 0 && globalFallback.status === 'fulfilled') {
-          global = filterCleanOfficialTracks(globalFallback.value.tracks);
-        }
-        if (viral.length === 0 && viralFallback.status === 'fulfilled') {
-          viral = filterCleanOfficialTracks(viralFallback.value.tracks);
-        }
-        if (indieRnb.length === 0 && indieFallback.status === 'fulfilled') {
-          indieRnb = filterCleanOfficialTracks(indieFallback.value.tracks);
-        }
-      }
-
-      indonesia = filterCleanOfficialTracks(indonesia);
-      global = filterCleanOfficialTracks(global);
-      viral = filterCleanOfficialTracks(viral);
-      indieRnb = filterCleanOfficialTracks(indieRnb);
-
-      if (indonesia.length === 0 && global.length === 0) {
-        indonesia = EMERGENCY_FALLBACK_TRACKS;
-        global = [...EMERGENCY_FALLBACK_TRACKS].reverse();
-      }
-
-      const combined = interleaveTracks([indonesia, global, viral, indieRnb], 48);
+      const combined = interleaveTracks([safeIndonesia, safeGlobal, safeViral, safeIndieRnb], 48);
       registerTracks(combined);
-      setIndonesiaTrending(indonesia.length ? indonesia : EMERGENCY_FALLBACK_TRACKS);
-      setFeaturedTracks(global.length ? global : indonesia);
-      setViralTracks(viral.length ? viral : global);
-      setIndieRnbTracks(indieRnb.length ? indieRnb : indonesia);
+      setIndonesiaTrending(safeIndonesia);
+      setFeaturedTracks(safeGlobal);
+      setViralTracks(safeViral);
+      setIndieRnbTracks(safeIndieRnb);
 
       if (queueIdsRef.current.length === 0) {
         const initialIds = combined.map((t) => t.id);
@@ -953,13 +925,94 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setOriginalQueueIds(initialIds);
         setQueueIds(initialIds);
       }
+
+      return {
+        indonesia: safeIndonesia,
+        global: safeGlobal,
+      };
+    };
+
+    const cachedFeeds = getCachedCuratedFeeds();
+    if (cachedFeeds && (cachedFeeds.indonesia.length > 0 || cachedFeeds.global.length > 0)) {
+      applyFeedsToState(cachedFeeds);
+      setIsTrendingLoading(false);
+      return;
+    }
+
+    setIsTrendingLoading(true);
+
+    try {
+      const { feeds, needsSecondary } = await fetchPrimaryCuratedFeeds(controller.signal).catch(() => ({
+        feeds: { indonesia: [] as Track[], global: [] as Track[], viral: [] as Track[], indieRnb: [] as Track[] },
+        needsSecondary: true,
+      }));
+
+      let { indonesia, global, viral, indieRnb } = feeds;
+
+      if (indonesia.length === 0 || global.length === 0) {
+        const [indoFallback, globalFallback] = await Promise.allSettled([
+          indonesia.length
+            ? Promise.resolve({ tracks: indonesia })
+            : searchOnlineTracks('Tulus Hindia Bernadya Nadhif Basalamah', controller.signal, 15),
+          global.length
+            ? Promise.resolve({ tracks: global })
+            : searchOnlineTracks('The Weeknd Coldplay Bruno Mars Billie Eilish', controller.signal, 15),
+        ]);
+
+        if (indonesia.length === 0 && indoFallback.status === 'fulfilled') {
+          indonesia = filterCleanOfficialTracks(indoFallback.value.tracks);
+        }
+        if (global.length === 0 && globalFallback.status === 'fulfilled') {
+          global = filterCleanOfficialTracks(globalFallback.value.tracks);
+        }
+      }
+
+      if (indonesia.length === 0 && global.length === 0) {
+        indonesia = EMERGENCY_FALLBACK_TRACKS;
+        global = [...EMERGENCY_FALLBACK_TRACKS].reverse();
+      }
+
+      const appliedPrimary = applyFeedsToState({ indonesia, global, viral, indieRnb });
+      setIsTrendingLoading(false);
+
+      if (needsSecondary && !controller.signal.aborted) {
+        const scheduleIdle =
+          typeof window !== 'undefined' &&
+          'requestIdleCallback' in window &&
+          typeof (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback === 'function'
+            ? (cb: () => void) =>
+                (window as Window & { requestIdleCallback: (fn: () => void, opts?: { timeout: number }) => number }).requestIdleCallback(cb, { timeout: 1400 })
+            : (cb: () => void) => window.setTimeout(cb, 700);
+
+        scheduleIdle(() => {
+          if (controller.signal.aborted) return;
+          fetchSecondaryCuratedFeeds(appliedPrimary, controller.signal)
+            .then((secondary) => {
+              if (controller.signal.aborted) return;
+              const nextViral = filterCleanOfficialTracks(secondary.viral);
+              const nextIndie = filterCleanOfficialTracks(secondary.indieRnb);
+              const extras = interleaveTracks([nextViral, nextIndie], 32);
+              if (extras.length > 0) {
+                registerTracks(extras);
+              }
+              if (nextViral.length > 0) {
+                setViralTracks(nextViral);
+              }
+              if (nextIndie.length > 0) {
+                setIndieRnbTracks(nextIndie);
+              }
+            })
+            .catch(() => {
+              // Keep primary tracks gracefully if secondary fetch fails
+            });
+        });
+      }
     } catch {
       registerTracks(EMERGENCY_FALLBACK_TRACKS);
       setFeaturedTracks(EMERGENCY_FALLBACK_TRACKS);
       setIndonesiaTrending([...EMERGENCY_FALLBACK_TRACKS].reverse());
       setViralTracks(EMERGENCY_FALLBACK_TRACKS);
       setIndieRnbTracks(EMERGENCY_FALLBACK_TRACKS);
-    } finally {
       setIsTrendingLoading(false);
     }
   }, [registerTracks]);
@@ -1221,7 +1274,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   useEffect(() => {
     if (!isNativeAndroidRuntime()) return;
-    ensureNoctyNativeBridgeRegistered();
+    try {
+      ensureNoctyNativeBridgeRegistered();
+    } catch (err) {
+      console.warn('Native bridge skipped:', err);
+    }
 
     const shouldShowService =
       Boolean(currentTrack) &&
@@ -1240,10 +1297,19 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           activeLyric: '',
           showOverlay: false,
         };
-        if (window.NoctyNative?.hidePlaybackOverlay) {
-          Promise.resolve(window.NoctyNative.hidePlaybackOverlay()).catch(() => {});
-        } else {
-          hideNativePlaybackOverlay().catch(() => {});
+        try {
+          const nativeBridge = window.NoctyNative;
+          if (typeof nativeBridge?.hidePlaybackOverlay === 'function') {
+            Promise.resolve(nativeBridge.hidePlaybackOverlay()).catch((err) => {
+              console.warn('Native bridge skipped:', err);
+            });
+          } else {
+            hideNativePlaybackOverlay().catch((err) => {
+              console.warn('Native bridge skipped:', err);
+            });
+          }
+        } catch (err) {
+          console.warn('Native bridge skipped:', err);
         }
       }
       return;
@@ -1290,10 +1356,19 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       showOverlay: settings.dynamicIslandEnabled,
     };
 
-    if (window.NoctyNative?.updatePlaybackState) {
-      Promise.resolve(window.NoctyNative.updatePlaybackState(payload)).catch(() => {});
-    } else {
-      pushNativePlaybackState(payload).catch(() => {});
+    try {
+      const nativeBridge = window.NoctyNative;
+      if (typeof nativeBridge?.updatePlaybackState === 'function') {
+        Promise.resolve(nativeBridge.updatePlaybackState(payload)).catch((err) => {
+          console.warn('Native bridge skipped:', err);
+        });
+      } else {
+        pushNativePlaybackState(payload).catch((err) => {
+          console.warn('Native bridge skipped:', err);
+        });
+      }
+    } catch (err) {
+      console.warn('Native bridge skipped:', err);
     }
   }, [
     currentTrack?.id,

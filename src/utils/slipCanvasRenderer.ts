@@ -1,3 +1,4 @@
+import { getCurrentAppVersionTag } from '../services/updateService';
 import { Track } from '../types/music';
 import { formatDuration } from './audioUtils';
 import { drawAppleEmojiOnCanvas, loadAppleEmojiCanvasImage } from './appleEmojiCanvas';
@@ -450,7 +451,7 @@ async function renderNocturnalAuraBase(
   ctx.fillStyle = 'rgba(255, 255, 255, 0.54)';
   ctx.font = `600 23px ${DISPLAY_FONT_STACK}`;
   ctx.fillText(
-    `Nocty ${params.versionTag || 'v1.2.0'} · ${params.dateLabel}`,
+    `Nocty ${params.versionTag || getCurrentAppVersionTag()} · ${params.dateLabel}`,
     width / 2,
     height - 102
   );
@@ -1045,7 +1046,8 @@ async function renderDenimGinghamBase(
   ctx.fillText(params.serialCode, 0, barcodeY + barcodeH + 10);
 
   // Version & Date Stamp inside Paper Footer
-  const stampText = `NOCTY ${params.versionTag || 'v1.2.0'} • ${params.dateLabel}`;
+  const activeVersionTag = params.versionTag || getCurrentAppVersionTag();
+  const stampText = `NOCTY ${activeVersionTag} • ${params.dateLabel}`;
   ctx.fillStyle = '#2B4C7E';
   ctx.font = `italic 600 22px ${SERIF_FONT_STACK}`;
   ctx.fillText(stampText, 0, barcodeY + barcodeH + 44);
@@ -1058,7 +1060,7 @@ async function renderDenimGinghamBase(
   ctx.fillStyle = 'rgba(250, 246, 238, 0.78)';
   ctx.font = `600 24px ${SERIF_FONT_STACK}`;
   ctx.fillText(
-    `Nocty Editorial • ${params.versionTag || 'v1.2.0'} · ${params.dateLabel}`,
+    `Nocty Editorial • ${activeVersionTag} · ${params.dateLabel}`,
     width / 2,
     height - 96
   );

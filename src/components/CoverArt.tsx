@@ -26,7 +26,7 @@ export const CoverArt: React.FC<CoverArtProps> = ({
   spinning = false,
   isPlaying = false,
   roundedClass = 'rounded-xl',
-  sizeHint = 'md',
+  sizeHint = 'sm',
 }) => {
   const { mode } = useNetworkMode();
   const [hasError, setHasError] = useState(false);
@@ -49,6 +49,9 @@ export const CoverArt: React.FC<CoverArtProps> = ({
     }
     setResolvedSrc(effectiveSrc);
 
+    // Only burst-preload via fetch for active fullscreen artwork ('lg'); cards rely on native lazy loading
+    if (sizeHint !== 'lg') return;
+
     let active = true;
     if (
       effectiveSrc &&
@@ -68,7 +71,7 @@ export const CoverArt: React.FC<CoverArtProps> = ({
     return () => {
       active = false;
     };
-  }, [effectiveSrc]);
+  }, [effectiveSrc, sizeHint]);
 
   const isYtLetterboxedThumb =
     effectiveSrc.includes('i.ytimg.com/vi/') && effectiveSrc.includes('hqdefault');

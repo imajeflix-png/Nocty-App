@@ -1,8 +1,47 @@
 import pkg from '../../package.json';
 
-export const APP_VERSION = String(pkg.version || '1.2.0')
+const PACKAGE_APP_VERSION = String(pkg.version || '1.2.6')
   .replace(/^v/i, '')
   .trim();
+
+export function normalizeVersionString(raw: string): string {
+  return String(raw || '')
+    .replace(/^v/i, '')
+    .trim();
+}
+
+/**
+ * Single source of truth for active Nocty version:
+ * 1) Android native bridge window.NoctyNative.getAppVersion() if running in APK
+ * 2) Fallback to package.json version ("1.2.6")
+ */
+export function getCurrentAppVersion(): string {
+  if (typeof window !== 'undefined') {
+    try {
+      const native = (
+        window as Window & {
+          NoctyNative?: { getAppVersion?: () => unknown };
+        }
+      ).NoctyNative;
+      if (native && typeof native.getAppVersion === 'function') {
+        const nativeRaw = native.getAppVersion();
+        const normalizedNative = normalizeVersionString(String(nativeRaw ?? ''));
+        if (normalizedNative) {
+          return normalizedNative;
+        }
+      }
+    } catch {
+      // Ignore native bridge error and fall back to package.json
+    }
+  }
+  return PACKAGE_APP_VERSION;
+}
+
+export function getCurrentAppVersionTag(): string {
+  return `v${getCurrentAppVersion()}`;
+}
+
+export const APP_VERSION = getCurrentAppVersion();
 export const APP_VERSION_TAG = `v${APP_VERSION}`;
 
 const GITHUB_RELEASES_LATEST_API =
@@ -26,12 +65,6 @@ export interface UpdateCheckResult {
   error?: string;
 }
 
-function normalizeVersionString(raw: string): string {
-  return String(raw || '')
-    .replace(/^v/i, '')
-    .trim();
-}
-
 function parseSemverTuple(raw: string): [number, number, number] {
   const cleaned = normalizeVersionString(raw).split(/[-+]/)[0] || '';
   const parts = cleaned.split('.');
@@ -51,7 +84,7 @@ function parseSemverTuple(raw: string): [number, number, number] {
  */
 export function isNewerVersion(
   latestTag: string,
-  currentVersion: string = APP_VERSION
+  currentVersion: string = getCurrentAppVersion()
 ): boolean {
   const latest = parseSemverTuple(latestTag);
   const current = parseSemverTuple(currentVersion);
@@ -84,9 +117,9 @@ interface GitHubLatestReleaseResponse {
 }
 
 export async function checkForNoctyUpdates(
-  currentVersion: string = APP_VERSION
+  currentVersion: string = getCurrentAppVersion()
 ): Promise<UpdateCheckResult> {
-  const normalizedCurrent = normalizeVersionString(currentVersion) || APP_VERSION;
+  const normalizedCurrent = normalizeVersionString(currentVersion) || getCurrentAppVersion();
   const controller = new AbortController();
   const timeoutId = window.setTimeout(() => controller.abort(), 10000);
 

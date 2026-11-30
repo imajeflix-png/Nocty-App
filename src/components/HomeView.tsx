@@ -179,6 +179,7 @@ const HorizontalTrackShelf: React.FC<HorizontalShelfProps> = ({
                   <CoverArt
                     src={track.coverUrl}
                     alt={track.title}
+                    sizeHint="md"
                     className="w-full h-full transition-transform duration-300 group-hover:scale-[1.03]"
                     roundedClass="rounded-[14px]"
                   />
@@ -405,6 +406,7 @@ export const HomeView: React.FC = () => {
                   <CoverArt
                     src={track.coverUrl}
                     alt={track.title}
+                    sizeHint="sm"
                     className="w-11 h-11 sm:w-12 sm:h-12 shrink-0 shadow-sm"
                     roundedClass="rounded-[13px]"
                   />

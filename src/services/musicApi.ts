@@ -521,7 +521,7 @@ function mapApiTrack(item: ApiTrackPayload, idx: number): Track {
     artist: item.artist || 'Artis',
     album: item.album || 'Streaming',
     duration: Number.isFinite(item.duration) && item.duration > 0 ? item.duration : 210,
-    coverUrl: resizeCoverUrlForMode(rawCover, getCurrentNetworkMode(), 'md'),
+    coverUrl: resizeCoverUrlForMode(rawCover, getCurrentNetworkMode(), 'sm'),
     audioUrl: item.audioUrl,
     fallbackAudioUrls: item.fallbackAudioUrls,
     sourceType: 'online',
@@ -714,7 +714,7 @@ async function fetchItunesStoreClient(
                 ? Math.round(r.trackTimeMillis / 1000)
                 : 210,
             coverUrl: r.artworkUrl100
-              ? r.artworkUrl100.replace('100x100bb', '600x600bb')
+              ? r.artworkUrl100.replace('100x100bb', '150x150bb')
               : DEFAULT_COVER_URL,
             audioUrl: r.previewUrl,
             sourceType: 'online',
@@ -1432,7 +1432,7 @@ async function fetchItunesTopChartClient(
 
         const imgs = entry['im:image'] || [];
         const rawImg = imgs[imgs.length - 1]?.label || '';
-        const coverUrl = rawImg ? rawImg.replace(/\d+x\d+bb/, '600x600bb') : DEFAULT_COVER_URL;
+        const coverUrl = rawImg ? rawImg.replace(/\d+x\d+bb/, '150x150bb') : DEFAULT_COVER_URL;
 
         let previewUrl: string | undefined;
         if (Array.isArray(entry.link)) {
@@ -1462,20 +1462,31 @@ async function fetchItunesTopChartClient(
   }
 }
 
-export async function fetchCuratedFeeds(externalSignal?: AbortSignal): Promise<{
+export interface CuratedFeedsResult {
   indonesia: Track[];
   global: Track[];
   viral: Track[];
   indieRnb: Track[];
-}> {
+}
+
+export function getCachedCuratedFeeds(): CuratedFeedsResult | null {
   const cached = readCuratedCache();
-  if (cached && getCurrentNetworkMode() === 'lite') {
-    return {
-      indonesia: filterCleanOfficialTracks(cached.indonesia),
-      global: filterCleanOfficialTracks(cached.global),
-      viral: filterCleanOfficialTracks(cached.viral),
-      indieRnb: filterCleanOfficialTracks(cached.indieRnb),
-    };
+  if (!cached) return null;
+  return {
+    indonesia: filterCleanOfficialTracks(cached.indonesia),
+    global: filterCleanOfficialTracks(cached.global),
+    viral: filterCleanOfficialTracks(cached.viral),
+    indieRnb: filterCleanOfficialTracks(cached.indieRnb),
+  };
+}
+
+export async function fetchPrimaryCuratedFeeds(externalSignal?: AbortSignal): Promise<{
+  feeds: CuratedFeedsResult;
+  needsSecondary: boolean;
+}> {
+  const cached = getCachedCuratedFeeds();
+  if (cached && cached.indonesia.length > 0 && cached.global.length > 0) {
+    return { feeds: cached, needsSecondary: false };
   }
 
   let indonesia: Track[] = [];
@@ -1499,62 +1510,90 @@ export async function fetchCuratedFeeds(externalSignal?: AbortSignal): Promise<{
     }
   }
 
-  if (indonesia.length === 0 || global.length === 0 || indieRnb.length === 0) {
-    const [idDirect, usDirect, gbDirect, gemHindia, gemNadin, gemDaniel, gemLany] = await Promise.all([
-      indonesia.length === 0
-        ? fetchItunesTopChartClient('id', 25, externalSignal)
-        : Promise.resolve(indonesia),
-      global.length === 0
-        ? fetchItunesTopChartClient('us', 25, externalSignal)
-        : Promise.resolve(global),
-      viral.length === 0
-        ? fetchItunesTopChartClient('gb', 20, externalSignal)
-        : Promise.resolve(viral),
-      indieRnb.length === 0
-        ? searchItunesIdAndUsClient('Hindia', 6, externalSignal)
-        : Promise.resolve([] as Track[]),
-      indieRnb.length === 0
-        ? searchItunesIdAndUsClient('Nadin Amizah', 6, externalSignal)
-        : Promise.resolve([] as Track[]),
-      indieRnb.length === 0
-        ? searchItunesIdAndUsClient('Daniel Caesar', 6, externalSignal)
-        : Promise.resolve([] as Track[]),
-      indieRnb.length === 0
-        ? searchItunesIdAndUsClient('LANY', 6, externalSignal)
-        : Promise.resolve([] as Track[]),
-    ]);
-    indonesia = filterCleanOfficialTracks(idDirect);
-    global = filterCleanOfficialTracks(usDirect);
-    viral = filterCleanOfficialTracks(gbDirect);
-    if (indieRnb.length === 0) {
-      const gemMerged: Track[] = [];
-      const seenGem = new Set<string>();
-      const pools = [gemHindia, gemDaniel, gemNadin, gemLany];
-      for (let i = 0; i < 6; i++) {
-        for (const p of pools) {
-          const t = p[i];
-          if (!t || isSpamMusicTrack(t)) continue;
-          const k = normalizeClientKey(t.title, t.artist);
-          if (seenGem.has(k)) continue;
-          seenGem.add(k);
-          gemMerged.push(t);
-        }
-      }
-      indieRnb = gemMerged;
-    }
-  }
-
-  if (indonesia.length === 0 && global.length === 0 && cached) {
+  if (indonesia.length > 0 && global.length > 0) {
+    const result = { indonesia, global, viral, indieRnb };
+    writeCuratedCache(result);
     return {
-      indonesia: filterCleanOfficialTracks(cached.indonesia),
-      global: filterCleanOfficialTracks(cached.global),
-      viral: filterCleanOfficialTracks(cached.viral),
-      indieRnb: filterCleanOfficialTracks(cached.indieRnb),
+      feeds: result,
+      needsSecondary: viral.length === 0 || indieRnb.length === 0,
     };
   }
 
-  writeCuratedCache({ indonesia, global, viral, indieRnb });
-  return { indonesia, global, viral, indieRnb };
+  const [idDirect, usDirect] = await Promise.all([
+    indonesia.length === 0
+      ? fetchItunesTopChartClient('id', 15, externalSignal)
+      : Promise.resolve(indonesia),
+    global.length === 0
+      ? fetchItunesTopChartClient('us', 15, externalSignal)
+      : Promise.resolve(global),
+  ]);
+
+  indonesia = filterCleanOfficialTracks(idDirect);
+  global = filterCleanOfficialTracks(usDirect);
+
+  if (indonesia.length === 0 && global.length === 0 && cached) {
+    return { feeds: cached, needsSecondary: false };
+  }
+
+  const primaryResult = { indonesia, global, viral, indieRnb };
+  if (indonesia.length > 0 || global.length > 0) {
+    writeCuratedCache(primaryResult);
+  }
+  return { feeds: primaryResult, needsSecondary: true };
+}
+
+export async function fetchSecondaryCuratedFeeds(
+  primaryFeeds: Pick<CuratedFeedsResult, 'indonesia' | 'global'>,
+  externalSignal?: AbortSignal
+): Promise<{ viral: Track[]; indieRnb: Track[] }> {
+  const [gbDirect, gemHindia, gemNadin, gemDaniel, gemLany] = await Promise.all([
+    fetchItunesTopChartClient('gb', 15, externalSignal),
+    fetchItunesStoreClient('Hindia', 'ID', 5, externalSignal).catch(() => [] as Track[]),
+    fetchItunesStoreClient('Nadin Amizah', 'ID', 5, externalSignal).catch(() => [] as Track[]),
+    fetchItunesStoreClient('Daniel Caesar', 'US', 5, externalSignal).catch(() => [] as Track[]),
+    fetchItunesStoreClient('LANY', 'US', 5, externalSignal).catch(() => [] as Track[]),
+  ]);
+
+  const viral = filterCleanOfficialTracks(gbDirect);
+  const gemMerged: Track[] = [];
+  const seenGem = new Set<string>();
+  const pools = [gemHindia, gemDaniel, gemNadin, gemLany];
+  for (let i = 0; i < 5; i++) {
+    for (const p of pools) {
+      const t = p[i];
+      if (!t || isSpamMusicTrack(t)) continue;
+      const k = normalizeClientKey(t.title, t.artist);
+      if (seenGem.has(k)) continue;
+      seenGem.add(k);
+      gemMerged.push(t);
+    }
+  }
+  const indieRnb = filterCleanOfficialTracks(gemMerged);
+
+  writeCuratedCache({
+    indonesia: primaryFeeds.indonesia,
+    global: primaryFeeds.global,
+    viral,
+    indieRnb,
+  });
+
+  return { viral, indieRnb };
+}
+
+export async function fetchCuratedFeeds(externalSignal?: AbortSignal): Promise<CuratedFeedsResult> {
+  const { feeds, needsSecondary } = await fetchPrimaryCuratedFeeds(externalSignal);
+  if (!needsSecondary) return feeds;
+
+  const secondary = await fetchSecondaryCuratedFeeds(
+    { indonesia: feeds.indonesia, global: feeds.global },
+    externalSignal
+  );
+  return {
+    indonesia: feeds.indonesia,
+    global: feeds.global,
+    viral: feeds.viral.length > 0 ? feeds.viral : secondary.viral,
+    indieRnb: feeds.indieRnb.length > 0 ? feeds.indieRnb : secondary.indieRnb,
+  };
 }
 
 export type HomeMoodFilterId =

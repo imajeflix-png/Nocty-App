@@ -39,6 +39,7 @@ function formatSleepCountdown(totalSeconds: number): string {
 
 export const FloatingPlayerDock: React.FC = () => {
   const {
+    activeView,
     currentTrack,
     isPlaying,
     isBuffering,
@@ -106,36 +107,46 @@ export const FloatingPlayerDock: React.FC = () => {
   };
 
   const hideMobileMiniPlayer =
-    isMobileSearchFocused || isMobileKeyboardOpen || isMobileSearchOrbOpen;
+    activeView === 'settings' ||
+    activeView === 'performance' ||
+    isMobileSearchFocused ||
+    isMobileKeyboardOpen ||
+    isMobileSearchOrbOpen;
 
   return (
     <>
       {/* Floating Element 3: Mobile Tahoe 26 & iOS 26 Liquid Glass Mini Player (< lg) */}
-      {!hideMobileMiniPlayer && (
-        <div className="lg:hidden fixed bottom-[82px] left-4 right-4 z-30">
-          <div className="relative">
+      <div
+        aria-hidden={hideMobileMiniPlayer}
+        className={`lg:hidden fixed bottom-[82px] left-4 right-4 z-30 transition-[transform,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          hideMobileMiniPlayer
+            ? 'opacity-0 translate-y-8 scale-95 pointer-events-none'
+            : 'opacity-100 translate-y-0 scale-100'
+        }`}
+      >
+        <div className="relative">
+          {currentTrack && (
+            <div
+              aria-hidden="true"
+              className="ambient-aura-layer pointer-events-none absolute -inset-2 rounded-[32px] opacity-25 blur-2xl transition-opacity duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+              style={{
+                background: `linear-gradient(120deg, rgba(${primary.r}, ${primary.g}, ${primary.b}, 0.95), rgba(${secondary.r}, ${secondary.g}, ${secondary.b}, 0.85))`,
+              }}
+            />
+          )}
+          <div className="ios-clear-glass relative overflow-hidden rounded-[26px] border border-white/80 dark:border-white/30">
             {currentTrack && (
               <div
                 aria-hidden="true"
-                className="ambient-aura-layer pointer-events-none absolute -inset-2 rounded-[32px] opacity-25 blur-2xl transition-opacity duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+                className="ambient-aura-layer pointer-events-none absolute inset-0 transition-opacity duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
                 style={{
-                  background: `linear-gradient(120deg, rgba(${primary.r}, ${primary.g}, ${primary.b}, 0.95), rgba(${secondary.r}, ${secondary.g}, ${secondary.b}, 0.85))`,
+                  opacity: Math.min(0.14, gradientIntensity * 0.24),
+                  background: `linear-gradient(110deg, rgba(${primary.r}, ${primary.g}, ${primary.b}, 0.55), rgba(${secondary.r}, ${secondary.g}, ${secondary.b}, 0.4))`,
                 }}
               />
             )}
-            <div className="ios-clear-glass relative overflow-hidden rounded-[26px] border border-white/80 dark:border-white/30">
-              {currentTrack && (
-                <div
-                  aria-hidden="true"
-                  className="ambient-aura-layer pointer-events-none absolute inset-0 transition-opacity duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
-                  style={{
-                    opacity: Math.min(0.14, gradientIntensity * 0.24),
-                    background: `linear-gradient(110deg, rgba(${primary.r}, ${primary.g}, ${primary.b}, 0.55), rgba(${secondary.r}, ${secondary.g}, ${secondary.b}, 0.4))`,
-                  }}
-                />
-              )}
 
-              <div className="relative z-10 flex items-center justify-between gap-2 px-3 py-2">
+            <div className="relative z-10 flex items-center justify-between gap-2 px-3 py-2">
               <button
                 type="button"
                 onClick={() => setIsZenMode(true)}
@@ -144,6 +155,7 @@ export const FloatingPlayerDock: React.FC = () => {
                 <CoverArt
                   src={currentTrack?.coverUrl}
                   alt={currentTrack?.title || 'Nocty'}
+                  sizeHint="xs"
                   className="w-10 h-10 shrink-0"
                   roundedClass="rounded-[13px]"
                 />
@@ -242,10 +254,9 @@ export const FloatingPlayerDock: React.FC = () => {
                 />
               </div>
             </div>
-            </div>
           </div>
         </div>
-      )}
+      </div>
 
       {/* Desktop Tahoe 26 & iOS 26 Liquid Glass Bottom Player Bar (floats over scrollable main) */}
       <footer className="hidden lg:block lg:fixed lg:bottom-3 lg:inset-x-3 lg:z-30 pointer-events-none select-none">
@@ -288,6 +299,7 @@ export const FloatingPlayerDock: React.FC = () => {
                 <CoverArt
                   src={currentTrack?.coverUrl}
                   alt={currentTrack?.title || 'Nocty'}
+                  sizeHint="sm"
                   className="w-[52px] h-[52px] shadow-[0_6px_18px_rgba(15,23,42,0.18)] dark:shadow-[0_6px_18px_rgba(0,0,0,0.28)] group-hover:scale-[1.03] transition-transform duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
                   roundedClass="rounded-xl"
                 />

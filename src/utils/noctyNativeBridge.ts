@@ -52,6 +52,12 @@ export interface NoctyNativeInterface {
     | string;
   openAppSettings?: () => Promise<void> | void;
   openOverlaySettings?: () => Promise<void> | void;
+  getAppVersion?: () => string;
+  hasNotificationPermission?: () => Promise<boolean | string> | boolean | string;
+  hasCameraPermission?: () => Promise<boolean | string> | boolean | string;
+  hasStoragePermission?: () => Promise<boolean | string> | boolean | string;
+  canDrawOverlays?: () => Promise<boolean | string> | boolean | string;
+  isIgnoringBatteryOptimizations?: () => Promise<boolean | string> | boolean | string;
   checkAllPermissions?: () =>
     | Promise<Partial<NativePermissionsSnapshot> | string>
     | Partial<NativePermissionsSnapshot>
@@ -62,6 +68,7 @@ export interface NoctyNativeInterface {
     | string;
   updatePlaybackState?: (payload: NativePlaybackPayload | string) => Promise<void> | void;
   hidePlaybackOverlay?: () => Promise<void> | void;
+  __isJsBridgeFallback?: boolean;
 }
 
 export interface DynamicIslandCapacitorPlugin {
@@ -104,7 +111,17 @@ declare global {
 }
 
 const externalNativeRef: NoctyNativeInterface | undefined =
-  typeof window !== 'undefined' ? window.NoctyNative : undefined;
+  typeof window !== 'undefined' && window.NoctyNative && !window.NoctyNative.__isJsBridgeFallback
+    ? window.NoctyNative
+    : undefined;
+
+function getExternalNativeBridge(): NoctyNativeInterface | undefined {
+  if (typeof window === 'undefined') return externalNativeRef;
+  if (window.NoctyNative && !window.NoctyNative.__isJsBridgeFallback) {
+    return window.NoctyNative;
+  }
+  return externalNativeRef;
+}
 
 function getCapacitorIslandPlugin(): DynamicIslandCapacitorPlugin | undefined {
   if (typeof window === 'undefined') return undefined;
@@ -114,7 +131,7 @@ function getCapacitorIslandPlugin(): DynamicIslandCapacitorPlugin | undefined {
 export function isNativeAndroidRuntime(): boolean {
   if (typeof window === 'undefined') return false;
   if (window.Capacitor?.isNativePlatform?.()) return true;
-  if (externalNativeRef) return true;
+  if (getExternalNativeBridge()) return true;
   if (typeof navigator !== 'undefined' && /\bwv\b/i.test(navigator.userAgent) && /Android/i.test(navigator.userAgent)) {
     return Boolean(window.Capacitor?.Plugins?.DynamicIsland);
   }
@@ -126,6 +143,9 @@ function normalizePermissionResult(
   fallback: BrowserPermissionState = 'prompt'
 ): BrowserPermissionState {
   if (raw === undefined || raw === null) return fallback;
+  if (typeof raw === 'boolean') {
+    return raw ? 'granted' : 'prompt';
+  }
   if (typeof raw === 'string') {
     const trimmed = raw.trim().toLowerCase();
     if (trimmed === 'granted' || trimmed === 'true' || trimmed === 'ok') return 'granted';
@@ -138,18 +158,42 @@ function normalizePermissionResult(
     }
   }
   if (typeof raw === 'object') {
-    const obj = raw as { state?: unknown; granted?: unknown };
+    const obj = raw as {
+      state?: unknown;
+      granted?: unknown;
+      display?: unknown;
+      camera?: unknown;
+      publicStorage?: unknown;
+      receive?: unknown;
+    };
     if (obj.granted === true) return 'granted';
     if (typeof obj.state === 'string') {
       return normalizePermissionResult(obj.state, fallback);
+    }
+    if (typeof obj.display === 'string') {
+      return normalizePermissionResult(obj.display, fallback);
+    }
+    if (typeof obj.camera === 'string') {
+      return normalizePermissionResult(obj.camera, fallback);
+    }
+    if (typeof obj.publicStorage === 'string') {
+      return normalizePermissionResult(obj.publicStorage, fallback);
+    }
+    if (typeof obj.receive === 'string') {
+      return normalizePermissionResult(obj.receive, fallback);
     }
     if (obj.granted === false) return 'denied';
   }
   return fallback;
 }
 
+function normalizeBooleanCheckResult(raw: unknown): BrowserPermissionState {
+  if (typeof raw === 'boolean') return raw ? 'granted' : 'prompt';
+  return normalizePermissionResult(raw, 'prompt');
+}
+
 export async function syncNativePermissions(): Promise<NativePermissionsSnapshot> {
-  const defaults: NativePermissionsSnapshot = {
+  const result: NativePermissionsSnapshot = {
     notifications: 'prompt',
     batteryOptimization: 'prompt',
     storage: 'prompt',
@@ -157,57 +201,221 @@ export async function syncNativePermissions(): Promise<NativePermissionsSnapshot
     overlay: 'prompt',
   };
 
-  if (!isNativeAndroidRuntime()) return defaults;
+  if (!isNativeAndroidRuntime()) return result;
 
-  if (externalNativeRef?.checkAllPermissions) {
-    try {
-      const raw = await Promise.resolve(externalNativeRef.checkAllPermissions());
-      const parsed =
-        typeof raw === 'string' ? (JSON.parse(raw) as Partial<NativePermissionsSnapshot>) : raw;
-      return {
-        notifications: normalizePermissionResult(parsed?.notifications, defaults.notifications),
-        batteryOptimization: normalizePermissionResult(
-          parsed?.batteryOptimization,
-          defaults.batteryOptimization
-        ),
-        storage: normalizePermissionResult(parsed?.storage, defaults.storage),
-        camera: normalizePermissionResult(parsed?.camera, defaults.camera),
-        overlay: normalizePermissionResult(parsed?.overlay, defaults.overlay),
-      };
-    } catch {
-      // Fall through to Capacitor plugin
+  const externalNative = getExternalNativeBridge();
+  let resolvedOverlay = false;
+  let resolvedNotif = false;
+  let resolvedCam = false;
+  let resolvedStorage = false;
+  let resolvedBattery = false;
+
+  // 1. Direct NoctyNative individual boolean/string check methods (if exposed by Android APK bridge)
+  if (externalNative) {
+    if (typeof externalNative.hasNotificationPermission === 'function') {
+      try {
+        const val = await Promise.resolve(externalNative.hasNotificationPermission());
+        result.notifications = normalizeBooleanCheckResult(val);
+        resolvedNotif = true;
+      } catch {
+        // Ignore bridge check failure
+      }
+    }
+
+    if (typeof externalNative.hasCameraPermission === 'function') {
+      try {
+        const val = await Promise.resolve(externalNative.hasCameraPermission());
+        result.camera = normalizeBooleanCheckResult(val);
+        resolvedCam = true;
+      } catch {
+        // Ignore bridge check failure
+      }
+    }
+
+    if (typeof externalNative.hasStoragePermission === 'function') {
+      try {
+        const val = await Promise.resolve(externalNative.hasStoragePermission());
+        result.storage = normalizeBooleanCheckResult(val);
+        resolvedStorage = true;
+      } catch {
+        // Ignore bridge check failure
+      }
+    }
+
+    if (typeof externalNative.canDrawOverlays === 'function') {
+      try {
+        const val = await Promise.resolve(externalNative.canDrawOverlays());
+        result.overlay = normalizeBooleanCheckResult(val);
+        resolvedOverlay = true;
+      } catch {
+        // Ignore bridge check failure
+      }
+    }
+
+    if (typeof externalNative.isIgnoringBatteryOptimizations === 'function') {
+      try {
+        const val = await Promise.resolve(externalNative.isIgnoringBatteryOptimizations());
+        result.batteryOptimization = normalizeBooleanCheckResult(val);
+        resolvedBattery = true;
+      } catch {
+        // Ignore bridge check failure
+      }
+    }
+
+    if (typeof externalNative.checkAllPermissions === 'function') {
+      try {
+        const raw = await Promise.resolve(externalNative.checkAllPermissions());
+        const parsed =
+          typeof raw === 'string' ? (JSON.parse(raw) as Partial<NativePermissionsSnapshot>) : raw;
+        if (!resolvedNotif && parsed?.notifications !== undefined) {
+          result.notifications = normalizePermissionResult(parsed.notifications, result.notifications);
+          resolvedNotif = true;
+        }
+        if (!resolvedBattery && parsed?.batteryOptimization !== undefined) {
+          result.batteryOptimization = normalizePermissionResult(
+            parsed.batteryOptimization,
+            result.batteryOptimization
+          );
+          resolvedBattery = true;
+        }
+        if (!resolvedStorage && parsed?.storage !== undefined) {
+          result.storage = normalizePermissionResult(parsed.storage, result.storage);
+          resolvedStorage = true;
+        }
+        if (!resolvedCam && parsed?.camera !== undefined) {
+          result.camera = normalizePermissionResult(parsed.camera, result.camera);
+          resolvedCam = true;
+        }
+        if (!resolvedOverlay && parsed?.overlay !== undefined) {
+          result.overlay = normalizePermissionResult(parsed.overlay, result.overlay);
+          resolvedOverlay = true;
+        }
+      } catch {
+        // Fall through to Capacitor plugins
+      }
     }
   }
 
+  // 2. Capacitor DynamicIsland plugin checks
   const plugin = getCapacitorIslandPlugin();
-  if (plugin?.checkSystemPermissions) {
+  if (plugin && typeof plugin.checkSystemPermissions === 'function') {
     try {
       const res = await plugin.checkSystemPermissions();
-      return {
-        notifications: normalizePermissionResult(res?.notifications, 'prompt'),
-        batteryOptimization: normalizePermissionResult(res?.batteryOptimization, 'prompt'),
-        storage: normalizePermissionResult(res?.storage, 'prompt'),
-        camera: normalizePermissionResult(res?.camera, 'prompt'),
-        overlay: normalizePermissionResult(res?.overlay, 'prompt'),
-      };
+      if (!resolvedNotif && res?.notifications !== undefined) {
+        result.notifications = normalizePermissionResult(res.notifications, result.notifications);
+        resolvedNotif = true;
+      }
+      if (!resolvedBattery && res?.batteryOptimization !== undefined) {
+        result.batteryOptimization = normalizePermissionResult(
+          res.batteryOptimization,
+          result.batteryOptimization
+        );
+        resolvedBattery = true;
+      }
+      if (!resolvedStorage && res?.storage !== undefined) {
+        result.storage = normalizePermissionResult(res.storage, result.storage);
+        resolvedStorage = true;
+      }
+      if (!resolvedCam && res?.camera !== undefined) {
+        result.camera = normalizePermissionResult(res.camera, result.camera);
+        resolvedCam = true;
+      }
+      if (!resolvedOverlay && res?.overlay !== undefined) {
+        result.overlay = normalizePermissionResult(res.overlay, result.overlay);
+        resolvedOverlay = true;
+      }
     } catch {
-      // Fall through to checkOverlayPermission
+      // Fall through
     }
   }
 
-  if (plugin?.checkOverlayPermission) {
+  if (!resolvedOverlay && plugin && typeof plugin.checkOverlayPermission === 'function') {
     try {
       const res = await plugin.checkOverlayPermission();
-      return {
-        ...defaults,
-        overlay: res?.granted ? 'granted' : 'prompt',
-      };
+      result.overlay = res?.granted ? 'granted' : 'prompt';
+      resolvedOverlay = true;
     } catch {
-      return defaults;
+      // Ignore
     }
   }
 
-  return defaults;
+  // 3. Standard Capacitor plugin permission checks (if installed)
+  const capPlugins = (
+    window.Capacitor?.Plugins as
+      | Record<string, { checkPermissions?: () => Promise<unknown> }>
+      | undefined
+  );
+  if (capPlugins) {
+    if (!resolvedNotif) {
+      const notifPlugin = capPlugins.LocalNotifications || capPlugins.PushNotifications;
+      if (notifPlugin && typeof notifPlugin.checkPermissions === 'function') {
+        try {
+          const res = await notifPlugin.checkPermissions();
+          result.notifications = normalizePermissionResult(res, result.notifications);
+          resolvedNotif = result.notifications !== 'prompt';
+        } catch {
+          // Ignore
+        }
+      }
+    }
+    if (!resolvedCam && capPlugins.Camera && typeof capPlugins.Camera.checkPermissions === 'function') {
+      try {
+        const res = await capPlugins.Camera.checkPermissions();
+        result.camera = normalizePermissionResult(res, result.camera);
+        resolvedCam = result.camera !== 'prompt';
+      } catch {
+        // Ignore
+      }
+    }
+    if (!resolvedStorage && capPlugins.Filesystem && typeof capPlugins.Filesystem.checkPermissions === 'function') {
+      try {
+        const res = await capPlugins.Filesystem.checkPermissions();
+        result.storage = normalizePermissionResult(res, result.storage);
+        resolvedStorage = result.storage !== 'prompt';
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
+  // 4. WebView Notification API & Permissions API fallback
+  if (!resolvedNotif && typeof Notification !== 'undefined') {
+    if (Notification.permission === 'granted') {
+      result.notifications = 'granted';
+      resolvedNotif = true;
+    } else if (Notification.permission === 'denied') {
+      result.notifications = 'denied';
+    }
+  }
+
+  if (typeof navigator !== 'undefined' && navigator.permissions?.query) {
+    if (!resolvedNotif) {
+      try {
+        const notifRes = await navigator.permissions.query({
+          name: 'notifications' as PermissionName,
+        });
+        if (notifRes?.state) {
+          result.notifications = normalizePermissionResult(notifRes.state, result.notifications);
+        }
+      } catch {
+        // Ignore unsupported query
+      }
+    }
+    if (!resolvedCam) {
+      try {
+        const camRes = await navigator.permissions.query({
+          name: 'camera' as PermissionName,
+        });
+        if (camRes?.state) {
+          result.camera = normalizePermissionResult(camRes.state, result.camera);
+        }
+      } catch {
+        // Ignore unsupported query
+      }
+    }
+  }
+
+  return result;
 }
 
 export async function requestNativeNotificationPermission(): Promise<BrowserPermissionState> {
@@ -403,17 +611,18 @@ export async function openNativeOverlaySettings(): Promise<'opened' | 'web-fallb
 export async function pushNativePlaybackState(payload: NativePlaybackPayload): Promise<void> {
   if (!isNativeAndroidRuntime()) return;
 
-  if (externalNativeRef?.updatePlaybackState) {
+  const externalNative = getExternalNativeBridge();
+  if (externalNative && typeof externalNative.updatePlaybackState === 'function') {
     try {
-      await Promise.resolve(externalNativeRef.updatePlaybackState(payload));
+      await Promise.resolve(externalNative.updatePlaybackState(payload));
       return;
-    } catch {
-      // Fall through to Capacitor plugin
+    } catch (err) {
+      console.warn('Native bridge skipped:', err);
     }
   }
 
   const plugin = getCapacitorIslandPlugin();
-  if (plugin?.updateState) {
+  if (plugin && typeof plugin.updateState === 'function') {
     try {
       await plugin.updateState({
         title: payload.title,
@@ -425,8 +634,8 @@ export async function pushNativePlaybackState(payload: NativePlaybackPayload): P
         activeLyric: payload.activeLyric || '',
         showOverlay: payload.showOverlay,
       });
-    } catch {
-      // Ignore bridge runtime errors
+    } catch (err) {
+      console.warn('Native bridge skipped:', err);
     }
   }
 }
@@ -434,21 +643,22 @@ export async function pushNativePlaybackState(payload: NativePlaybackPayload): P
 export async function hideNativePlaybackOverlay(): Promise<void> {
   if (!isNativeAndroidRuntime()) return;
 
-  if (externalNativeRef?.hidePlaybackOverlay) {
+  const externalNative = getExternalNativeBridge();
+  if (externalNative && typeof externalNative.hidePlaybackOverlay === 'function') {
     try {
-      await Promise.resolve(externalNativeRef.hidePlaybackOverlay());
+      await Promise.resolve(externalNative.hidePlaybackOverlay());
       return;
-    } catch {
-      // Fall through
+    } catch (err) {
+      console.warn('Native bridge skipped:', err);
     }
   }
 
   const plugin = getCapacitorIslandPlugin();
-  if (plugin?.hide) {
+  if (plugin && typeof plugin.hide === 'function') {
     try {
       await plugin.hide();
-    } catch {
-      // Ignore
+    } catch (err) {
+      console.warn('Native bridge skipped:', err);
     }
   }
 }
@@ -496,10 +706,11 @@ export async function requestAllNativePermissions(): Promise<NativePermissionsSn
  */
 export function ensureNoctyNativeBridgeRegistered(): void {
   if (typeof window === 'undefined') return;
-  if (externalNativeRef || window.NoctyNative) return;
+  if (getExternalNativeBridge() || window.NoctyNative) return;
   if (!window.Capacitor?.isNativePlatform?.()) return;
 
   window.NoctyNative = {
+    __isJsBridgeFallback: true,
     requestNotificationPermission: requestNativeNotificationPermission,
     requestBackgroundAudioPermission: requestNativeBackgroundAudioPermission,
     requestBatteryOptimizationExemption: requestNativeBackgroundAudioPermission,
@@ -515,12 +726,22 @@ export function ensureNoctyNativeBridgeRegistered(): void {
     },
     checkAllPermissions: syncNativePermissions,
     updatePlaybackState: async (payloadOrJson) => {
-      const payload: NativePlaybackPayload =
-        typeof payloadOrJson === 'string'
-          ? (JSON.parse(payloadOrJson) as NativePlaybackPayload)
-          : payloadOrJson;
-      await pushNativePlaybackState(payload);
+      try {
+        const payload: NativePlaybackPayload =
+          typeof payloadOrJson === 'string'
+            ? (JSON.parse(payloadOrJson) as NativePlaybackPayload)
+            : payloadOrJson;
+        await pushNativePlaybackState(payload);
+      } catch (err) {
+        console.warn('Native bridge skipped:', err);
+      }
     },
-    hidePlaybackOverlay: hideNativePlaybackOverlay,
+    hidePlaybackOverlay: async () => {
+      try {
+        await hideNativePlaybackOverlay();
+      } catch (err) {
+        console.warn('Native bridge skipped:', err);
+      }
+    },
   };
 }

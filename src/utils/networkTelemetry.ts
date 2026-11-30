@@ -42,7 +42,7 @@ export function reportApiTiming(durationMs: number, didTimeout = false): void {
 export function resizeCoverUrlForMode(
   url: string,
   mode: NetworkMode,
-  sizeHint: 'xs' | 'sm' | 'md' | 'lg' = 'md'
+  sizeHint: 'xs' | 'sm' | 'md' | 'lg' = 'sm'
 ): string {
   if (!url || url.startsWith('data:') || url.startsWith('blob:')) {
     return url;
@@ -50,12 +50,18 @@ export function resizeCoverUrlForMode(
 
   const targetAppleSize =
     mode === 'lite'
-      ? '100x100bb'
-      : sizeHint === 'xs'
-        ? '100x100bb'
-        : sizeHint === 'sm'
-          ? '300x300bb'
-          : '600x600bb';
+      ? sizeHint === 'lg'
+        ? '300x300bb'
+        : sizeHint === 'md'
+          ? '150x150bb'
+          : '100x100bb'
+      : sizeHint === 'lg'
+        ? '600x600bb'
+        : sizeHint === 'md'
+          ? '200x200bb'
+          : sizeHint === 'sm'
+            ? '150x150bb'
+            : '100x100bb';
 
   let out = url;
 
@@ -66,14 +72,20 @@ export function resizeCoverUrlForMode(
 
   // JioSaavn artwork resizing
   if (out.includes('saavncdn.com')) {
-    const targetSaavn = mode === 'lite' || sizeHint === 'xs' ? '-150x150' : '-500x500';
+    const targetSaavn =
+      mode === 'lite' || sizeHint !== 'lg' ? '-150x150' : '-500x500';
     out = out.replace(/-(?:500x500|150x150|50x50)/g, targetSaavn);
   }
 
-  // YouTube thumbnail resizing in Lite mode
-  if (mode === 'lite' && out.includes('i.ytimg.com/vi/')) {
-    const targetYt = sizeHint === 'xs' || sizeHint === 'sm' ? 'default.jpg' : 'mqdefault.jpg';
-    out = out.replace(/\/(?:maxresdefault|sddefault|hqdefault)\.jpg/i, `/${targetYt}`);
+  // YouTube thumbnail resizing
+  if (out.includes('i.ytimg.com/vi/')) {
+    if (mode === 'lite') {
+      const targetYt = sizeHint === 'xs' || sizeHint === 'sm' ? 'default.jpg' : 'mqdefault.jpg';
+      out = out.replace(/\/(?:maxresdefault|sddefault|hqdefault|mqdefault)\.jpg/i, `/${targetYt}`);
+    } else if (sizeHint !== 'lg') {
+      const targetYt = sizeHint === 'xs' ? 'default.jpg' : 'mqdefault.jpg';
+      out = out.replace(/\/(?:maxresdefault|sddefault|hqdefault)\.jpg/i, `/${targetYt}`);
+    }
   }
 
   return out;
