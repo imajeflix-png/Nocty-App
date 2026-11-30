@@ -40,6 +40,8 @@ jobs:
 
       - name: Auto-Resolve Next SemVer (vX.Y.Z) & Sync package.json
         id: ver
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.release_version }}
         run: |
           python3 - << 'PYEOF'
           import json, os, re, subprocess
@@ -87,8 +89,6 @@ jobs:
           print(f"Tag tertinggi sebelumnya: v{'.'.join(map(str, latest_tuple))}")
           print(f"Versi rilis otomatis baru: v{next_ver} (Android versionCode: {version_code})")
           PYEOF
-        env:
-          INPUT_VERSION: ${{ github.event.inputs.release_version }}
 
       - name: Install dependencies & build web
         run: |
@@ -107,6 +107,9 @@ jobs:
           fi
 
       - name: Configure Persistent Keystore & Dynamic VersionCode
+        env:
+          VER_NAME: ${{ steps.ver.outputs.version }}
+          VER_CODE: ${{ steps.ver.outputs.code }}
         run: |
           mkdir -p android/app/keystore
           if [ -f "assets/nocty.keystore" ]; then
@@ -116,9 +119,6 @@ jobs:
             echo "Membuat nocty.keystore baru..."
             keytool -genkeypair -v -keystore android/app/keystore/nocty.keystore -alias nocty -keyalg RSA -keysize 2048 -validity 10000 -storepass nocty2026 -keypass nocty2026 -dname "CN=Nocty, OU=Studio, O=BikinKarya, L=Kendal, S=JawaTengah, C=ID"
           fi
-
-          VER_NAME="${{ steps.ver.outputs.version }}"
-          VER_CODE="${{ steps.ver.outputs.code }}"
 
           sed -i "s/versionCode [0-9]*/versionCode ${VER_CODE}/g" android/app/build.gradle
           sed -i "s/versionName \"[^\"]*\"/versionName \"${VER_NAME}\"/g" android/app/build.gradle
@@ -147,6 +147,8 @@ jobs:
           EOF
 
       - name: Inject Native Permissions, Media Service, Floating Overlay & Bridge
+        env:
+          VER_NAME: ${{ steps.ver.outputs.version }}
         run: |
           PACKAGE_NAME=$(grep -oP 'applicationId "\K[^"]+' android/app/build.gradle | head -n 1)
           PACKAGE_PATH="android/app/src/main/java/${PACKAGE_NAME//.//}"
@@ -538,12 +540,12 @@ jobs:
 
               @JavascriptInterface
               public String getAppVersion() {
-                  if (activityRef == null) return "${{ steps.ver.outputs.version }}";
+                  if (activityRef == null) return "${VER_NAME}";
                   try {
                       return activityRef.getPackageManager()
                               .getPackageInfo(activityRef.getPackageName(), 0).versionName;
                   } catch (Exception e) {
-                      return "${{ steps.ver.outputs.version }}";
+                      return "${VER_NAME}";
                   }
               }
 
@@ -742,8 +744,10 @@ jobs:
           ./gradlew assembleDebug
 
       - name: Rename APK for Release
+        env:
+          VER_NAME: ${{ steps.ver.outputs.version }}
         run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk Nocty-v${{ steps.ver.outputs.version }}.apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk Nocty-v${VER_NAME}.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
@@ -753,6 +757,9 @@ jobs:
 
       - name: Generate Dynamic Release Notes
         id: notes
+        env:
+          INPUT_RELEASE_NOTES: ${{ github.event.inputs.release_notes }}
+          CURRENT_TAG: v${{ steps.ver.outputs.version }}
         run: |
           python3 - << 'PYEOF'
           import os, subprocess
@@ -797,9 +804,6 @@ jobs:
           PYEOF
 
           cat RELEASE_NOTES.md
-        env:
-          INPUT_RELEASE_NOTES: ${{ github.event.inputs.release_notes }}
-          CURRENT_TAG: v${{ steps.ver.outputs.version }}
 
       - name: Publish GitHub Release with APK
         uses: softprops/action-gh-release@v2
