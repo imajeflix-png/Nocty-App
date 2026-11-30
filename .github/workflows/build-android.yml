@@ -45,7 +45,7 @@ jobs:
           if [ -n "$INPUT_VER" ]; then
             CLEAN_VER="${INPUT_VER#v}"
           else
-            CLEAN_VER=$(node -p "require('./package.json').version || '1.2.6'")
+            CLEAN_VER=$(node -p "require('./package.json').version || '1.2.7'")
             CLEAN_VER="${CLEAN_VER#v}"
           fi
 
@@ -508,12 +508,12 @@ jobs:
 
               @JavascriptInterface
               public String getAppVersion() {
-                  if (activityRef == null) return "1.2.6";
+                  if (activityRef == null) return "1.2.7";
                   try {
                       return activityRef.getPackageManager()
                               .getPackageInfo(activityRef.getPackageName(), 0).versionName;
                   } catch (Exception e) {
-                      return "1.2.6";
+                      return "1.2.7";
                   }
               }
 
@@ -724,28 +724,52 @@ jobs:
       - name: Generate Dynamic Release Notes
         id: notes
         run: |
-          CUSTOM_NOTES="${{ github.event.inputs.release_notes }}"
-          CURRENT_TAG="v${{ steps.ver.outputs.version }}"
-          PREV_TAG=$(git tag --sort=-v:refname | grep -v "^${CURRENT_TAG}$" | head -n 1)
+          python3 - << 'PYEOF'
+          import os, subprocess
 
-          {
-            echo "### Pembaruan Nocty ${CURRENT_TAG}"
-            echo ""
-            if [ -n "$CUSTOM_NOTES" ]; then
-              echo "$CUSTOM_NOTES"
-            elif [ -n "$PREV_TAG" ]; then
-              CHANGES=$(git log "${PREV_TAG}..HEAD" --pretty=format:"- %s" --no-merges | grep -v "Update build-android.yml" || true)
-              if [ -n "$CHANGES" ]; then
-                echo "$CHANGES"
-              else
-                git log -n 3 --pretty=format:"- %s" --no-merges
-              fi
-            else
-              git log -n 5 --pretty=format:"- %s" --no-merges
-            fi
-          } > RELEASE_NOTES.md
+          custom_notes = os.environ.get("INPUT_RELEASE_NOTES", "").strip()
+          current_tag = os.environ.get("CURRENT_TAG", "")
+
+          tags_out = subprocess.check_output(["git", "tag", "--sort=-v:refname"], text=True).strip()
+          prev_tag = next((t for t in tags_out.splitlines() if t and t != current_tag), "")
+
+          lines = [f"### Pembaruan Nocty {current_tag}", ""]
+
+          if custom_notes:
+              lines.append(custom_notes)
+          else:
+              cmd = ["git", "log", "--pretty=format:- %s", "--no-merges"]
+              if prev_tag:
+                  cmd.insert(2, f"{prev_tag}..HEAD")
+              else:
+                  cmd.extend(["-n", "5"])
+
+              try:
+                  out = subprocess.check_output(cmd, text=True).strip()
+                  filtered = [
+                      ln for ln in out.splitlines()
+                      if "Update build-android.yml" not in ln
+                  ]
+                  if filtered:
+                      lines.extend(filtered)
+                  else:
+                      fallback = subprocess.check_output(
+                          ["git", "log", "-n", "3", "--pretty=format:- %s", "--no-merges"],
+                          text=True
+                      ).strip()
+                      if fallback:
+                          lines.extend(fallback.splitlines())
+              except Exception:
+                  lines.append("- Pembaruan stabilitas & fitur Nocty.")
+
+          with open("RELEASE_NOTES.md", "w", encoding="utf-8") as f:
+              f.write("\n".join(lines) + "\n")
+          PYEOF
 
           cat RELEASE_NOTES.md
+        env:
+          INPUT_RELEASE_NOTES: ${{ github.event.inputs.release_notes }}
+          CURRENT_TAG: v${{ steps.ver.outputs.version }}
 
       - name: Publish GitHub Release with APK
         uses: softprops/action-gh-release@v2
