@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
 import { useSettings } from '../context/SettingsContext';
+import { useModalTransition } from '../hooks/useModalTransition';
 import { triggerHaptic } from '../utils/haptics';
 import {
   isNativeAndroidRuntime,
@@ -34,6 +35,7 @@ export const PermissionOnboardingModal: React.FC = () => {
   const { pushToast, ambientPalette, currentTrack } = usePlayer();
 
   const [isOpen, setIsOpen] = useState(false);
+  const modalTransition = useModalTransition(isOpen);
   const [isRunning, setIsRunning] = useState(false);
   const [stepIndex, setStepIndex] = useState<number>(-1);
   const [statuses, setStatuses] = useState<[StepStatus, StepStatus, StepStatus, StepStatus]>([
@@ -55,7 +57,7 @@ export const PermissionOnboardingModal: React.FC = () => {
     }
   }, []);
 
-  if (!isOpen) return null;
+  if (!modalTransition.shouldRender) return null;
 
   const { primary, secondary } = ambientPalette;
 
@@ -158,7 +160,7 @@ export const PermissionOnboardingModal: React.FC = () => {
       role="dialog"
       aria-modal="true"
       aria-label="Onboarding Perizinan Nocty Android"
-      className="fixed inset-0 z-[85] flex items-center justify-center p-4 bg-black/35 dark:bg-black/45"
+      className={`fixed inset-0 z-[85] flex items-center justify-center p-3 sm:p-4 bg-black/65 backdrop-blur-md ${modalTransition.backdropClass}`}
     >
       <div className="relative w-full max-w-md">
         {currentTrack && (
@@ -170,11 +172,13 @@ export const PermissionOnboardingModal: React.FC = () => {
             }}
           />
         )}
-        <div className="tahoe-modal-glass ios-drawer-enter relative w-full max-h-[92vh] overflow-y-auto nocty-scroll-container rounded-[26px] border border-white/80 dark:border-white/30 p-5 sm:p-6 space-y-5">
+        <div
+          className={`tahoe-modal-glass relative w-full max-h-[80dvh] flex flex-col overflow-hidden rounded-[24px] border border-white/80 dark:border-white/30 p-4 sm:p-6 gap-3.5 ${modalTransition.panelClass}`}
+        >
         {/* Header */}
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex items-start justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-11 h-11 rounded-[14px] bg-[#08080A] border border-white/15 flex items-center justify-center shrink-0 shadow-lg">
+            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-[14px] bg-[#08080A] border border-white/15 flex items-center justify-center shrink-0 shadow-lg">
               <AudioWaveform className="w-5 h-5 text-white" strokeWidth={2.2} />
             </div>
             <div className="min-w-0">
@@ -182,7 +186,7 @@ export const PermissionOnboardingModal: React.FC = () => {
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" strokeWidth={2} />
                 <span>Pengaturan Awal Android</span>
               </div>
-              <h2 className="font-display text-lg font-bold text-white leading-tight mt-0.5">
+              <h2 className="font-display text-[17px] sm:text-lg font-bold text-white leading-tight mt-0.5">
                 Izin Aplikasi Nocty
               </h2>
             </div>
@@ -199,13 +203,14 @@ export const PermissionOnboardingModal: React.FC = () => {
           </button>
         </div>
 
-        <p className="text-xs sm:text-[13px] text-white/70 leading-relaxed">
+        <div className="nocty-scroll-container flex-1 min-h-0 overflow-y-auto space-y-3 pr-0.5">
+        <p className="text-[12.5px] sm:text-[13px] text-white/70 leading-relaxed">
           Izinkan akses sistem Android di bawah ini agar pemutaran audio latar belakang, kontrol
           layar kunci, dan Dynamic Island berjalan optimal tanpa terhenti.
         </p>
 
         {/* Sequential 4-Permission List */}
-        <div className="space-y-2.5">
+        <div className="space-y-2">
           {permissionItems.map((item, idx) => {
             const Icon = item.icon;
             const st = statuses[idx];
@@ -260,14 +265,15 @@ export const PermissionOnboardingModal: React.FC = () => {
             );
           })}
         </div>
+        </div>
 
         {/* Action Buttons */}
-        <div className="space-y-2 pt-1">
+        <div className="space-y-1.5 pt-1 shrink-0">
           <button
             type="button"
             disabled={isRunning}
             onClick={() => void handleAllowAll()}
-            className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-full bg-white text-[#0B0B0D] hover:bg-white/90 disabled:opacity-60 text-sm font-semibold transition-all shadow-[0_8px_28px_rgba(255,255,255,0.2)]"
+            className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 sm:py-3 rounded-full bg-white text-[#0B0B0D] hover:bg-white/90 disabled:opacity-60 text-[13.5px] sm:text-sm font-semibold transition-all shadow-[0_8px_28px_rgba(255,255,255,0.2)]"
           >
             {isRunning ? (
               <>
@@ -283,7 +289,7 @@ export const PermissionOnboardingModal: React.FC = () => {
             type="button"
             disabled={isRunning}
             onClick={handleDismiss}
-            className="w-full py-2.5 rounded-full text-xs font-medium text-white/60 hover:text-white hover:bg-white/[0.06] transition-colors disabled:opacity-40"
+            className="w-full py-2 rounded-full text-xs font-medium text-white/60 hover:text-white hover:bg-white/[0.06] transition-colors disabled:opacity-40"
           >
             Nanti Saja (Atur di Pengaturan)
           </button>

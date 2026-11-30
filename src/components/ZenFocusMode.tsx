@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useNetworkMode } from '../context/NetworkModeContext';
 import { loadYouTubeIframeApi, usePlayer } from '../context/PlayerContext';
+import { useModalTransition, useRegisterOpenModal } from '../hooks/useModalTransition';
 import { formatDuration } from '../utils/audioUtils';
 import { triggerHaptic } from '../utils/haptics';
 import { AppleEmoji } from './AppleEmoji';
@@ -91,6 +92,10 @@ export const ZenFocusMode: React.FC = () => {
   const [isQueueOpen, setIsQueueOpen] = useState(false);
   const [isMvPickerOpen, setIsMvPickerOpen] = useState(false);
   const [isControlCenterOpen, setIsControlCenterOpen] = useState(false);
+
+  useRegisterOpenModal(isZenMode);
+  const queueTransition = useModalTransition(isQueueOpen);
+  const mvPickerTransition = useModalTransition(isMvPickerOpen);
   const [linkCopiedFeedback, setLinkCopiedFeedback] = useState(false);
   const [mvEmbedFailed, setMvEmbedFailed] = useState(false);
   const [focusViewMode, setFocusViewMode] = useState<FocusViewMode>('cover');
@@ -1192,12 +1197,12 @@ export const ZenFocusMode: React.FC = () => {
       />
 
       {/* Queue Overlay (opened via Antrean button) */}
-      {isQueueOpen && (
+      {queueTransition.shouldRender && (
         <div
-          className="fixed inset-0 z-30 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/35 dark:bg-black/45"
+          className={`fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-4 bg-black/65 backdrop-blur-md ${queueTransition.backdropClass}`}
           onClick={() => setIsQueueOpen(false)}
         >
-          <div className="relative w-full sm:max-w-lg" onClick={(e) => e.stopPropagation()}>
+          <div className={`relative w-full sm:max-w-lg ${queueTransition.panelClass}`} onClick={(e) => e.stopPropagation()}>
             {currentTrack && (
               <div
                 aria-hidden="true"
@@ -1211,9 +1216,9 @@ export const ZenFocusMode: React.FC = () => {
               role="dialog"
               aria-modal="true"
               aria-label="Antrean Pemutaran"
-              className="tahoe-modal-glass ios-drawer-enter relative w-full h-[78vh] sm:h-[74vh] rounded-t-[26px] sm:rounded-[26px] border border-white/80 dark:border-white/30 overflow-hidden flex flex-col"
+              className="tahoe-modal-glass relative w-full max-h-[80dvh] rounded-[24px] border border-white/80 dark:border-white/30 overflow-hidden flex flex-col"
             >
-            <div className="flex flex-col gap-2 px-5 py-3.5 border-b border-white/[0.08] shrink-0">
+            <div className="flex flex-col gap-2 p-4 sm:px-5 sm:py-3.5 border-b border-white/[0.08] shrink-0">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
                   <h2 className="font-display text-base font-semibold text-white">
@@ -1334,12 +1339,12 @@ export const ZenFocusMode: React.FC = () => {
       )}
 
       {/* MV Source Picker Overlay (opened via 'Ganti Sumber MV') */}
-      {isMvPickerOpen && (
+      {mvPickerTransition.shouldRender && (
         <div
-          className="fixed inset-0 z-30 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/35 dark:bg-black/45"
+          className={`fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-4 bg-black/65 backdrop-blur-md ${mvPickerTransition.backdropClass}`}
           onClick={() => setIsMvPickerOpen(false)}
         >
-          <div className="relative w-full sm:max-w-md" onClick={(e) => e.stopPropagation()}>
+          <div className={`relative w-full sm:max-w-md ${mvPickerTransition.panelClass}`} onClick={(e) => e.stopPropagation()}>
             {currentTrack && (
               <div
                 aria-hidden="true"
@@ -1353,9 +1358,9 @@ export const ZenFocusMode: React.FC = () => {
               role="dialog"
               aria-modal="true"
               aria-label="Pilih Sumber Official MV"
-              className="tahoe-modal-glass ios-drawer-enter relative w-full max-h-[72vh] rounded-t-[26px] sm:rounded-[26px] border border-white/80 dark:border-white/30 overflow-hidden flex flex-col"
+              className="tahoe-modal-glass relative w-full max-h-[80dvh] rounded-[24px] border border-white/80 dark:border-white/30 overflow-hidden flex flex-col"
             >
-            <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-white/[0.08] shrink-0">
+            <div className="flex items-center justify-between gap-3 p-4 sm:px-5 sm:py-3.5 border-b border-white/[0.08] shrink-0">
               <div>
                 <h2 className="font-display text-base font-semibold text-white">
                   Ganti Sumber MV

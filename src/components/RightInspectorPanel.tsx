@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowDown, ArrowUp, GripVertical, ListOrdered, Loader2, Mic2, Sparkles, Trash2, X } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
+import { useRegisterOpenModal } from '../hooks/useModalTransition';
 import { formatDuration } from '../utils/audioUtils';
 import { CoverArt } from './CoverArt';
 import { EqualizerBars } from './EqualizerBars';
@@ -9,6 +10,7 @@ import { AppleEmoji } from './AppleEmoji';
 
 export const RightInspectorPanel: React.FC = () => {
   const {
+    activeView,
     rightPanelTab,
     setRightPanelTab,
     queueTracks,
@@ -28,6 +30,8 @@ export const RightInspectorPanel: React.FC = () => {
 
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
+
+  useRegisterOpenModal(Boolean(rightPanelTab));
 
   if (!rightPanelTab) return null;
 
@@ -273,12 +277,18 @@ export const RightInspectorPanel: React.FC = () => {
   return (
     <>
       {/* Desktop Docked Frosted Glass Right Panel */}
-      <aside className="hidden xl:block w-[320px] 2xl:w-[340px] shrink-0 h-full pb-[94px]">{panelBody}</aside>
+      <aside
+        className={`hidden xl:block w-[320px] 2xl:w-[340px] shrink-0 h-full transition-[padding] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          activeView === 'settings' || activeView === 'performance' ? 'pb-0' : 'pb-[94px]'
+        }`}
+      >
+        {panelBody}
+      </aside>
 
       {/* Tablet / Mobile Slide-Over Sheet */}
       <div className="fixed inset-0 z-[60] xl:hidden flex justify-end p-2.5">
         <div
-          className="fixed inset-0 bg-black/70"
+          className="fixed inset-0 bg-black/65 backdrop-blur-md"
           onClick={() => setRightPanelTab(null)}
           aria-hidden="true"
         />

@@ -7,27 +7,49 @@ import {
   ChevronLeft,
   ChevronRight,
   Cpu,
+  Disc,
   Gauge,
+  Layers,
   Moon,
   RefreshCw,
   Shield,
   Sliders,
+  Smartphone,
+  Sparkles,
+  Sun,
   Trash2,
+  Type,
+  Wind,
   Zap,
 } from 'lucide-react';
 import { usePerformance } from '../context/PerformanceContext';
 import { usePlayer } from '../context/PlayerContext';
 import { useSettings } from '../context/SettingsContext';
+import { useModalTransition } from '../hooks/useModalTransition';
 import {
   DeviceBenchmarkResult,
   PERFORMANCE_EFFECT_META,
   PERFORMANCE_MODE_ORDER,
   PERFORMANCE_MODE_PRESETS,
+  PerformanceEffectKey,
   PerformanceModeId,
   runDeviceBenchmark,
 } from '../services/performanceService';
 import { triggerHaptic } from '../utils/haptics';
 import { IosLiquidGlassSwitch } from './IosLiquidGlassSwitch';
+
+const EFFECT_ICON_MAP: Record<PerformanceEffectKey, React.ComponentType<{ className?: string; strokeWidth?: number }>> = {
+  liquidGlass: Sparkles,
+  glassLens: Layers,
+  lyricsBlur: Type,
+  coverGlow: Sun,
+  animatedCovers: Disc,
+  springAnimations: Wind,
+  highRefreshRate: Zap,
+  audioVisualizer: Activity,
+  hapticFeedback: Smartphone,
+  autoClearRam: Trash2,
+};
 
 export const PerformanceView: React.FC = () => {
   const { setActiveView, pushToast } = usePlayer();
@@ -54,6 +76,7 @@ export const PerformanceView: React.FC = () => {
   } = usePerformance();
 
   const [isModeSheetOpen, setIsModeSheetOpen] = useState(false);
+  const modeSheetTransition = useModalTransition(isModeSheetOpen);
   const [isBenchmarking, setIsBenchmarking] = useState(false);
   const [benchmarkProgress, setBenchmarkProgress] = useState(0);
   const [benchmarkResult, setBenchmarkResult] = useState<DeviceBenchmarkResult | null>(null);
@@ -137,7 +160,7 @@ export const PerformanceView: React.FC = () => {
   const barHeights = [34, 42, 50, 58, 66, 74, 82, 88, 94, 100];
 
   return (
-    <div className="relative max-w-2xl mx-auto pt-4 lg:pt-0 pb-48 lg:pb-12 space-y-5">
+    <div className="relative max-w-2xl mx-auto pt-3 sm:pt-4 lg:pt-0 pb-6 lg:pb-6 space-y-3.5 sm:space-y-5">
       {/* Header with Back Navigation to Settings */}
       <div className="flex items-center gap-3">
         <button
@@ -147,106 +170,134 @@ export const PerformanceView: React.FC = () => {
             setActiveView('settings');
           }}
           aria-label="Kembali ke Pengaturan"
-          className="w-10 h-10 rounded-full bg-white/90 dark:bg-[#141417] border border-white/80 dark:border-white/[0.09] shadow-[0_8px_24px_rgba(15,23,42,0.06)] dark:shadow-none flex items-center justify-center text-[#007AFF] dark:text-white/85 hover:text-[#0066D6] dark:hover:text-white active:scale-[0.96] transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] shrink-0"
+          className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/90 dark:bg-[#141417] border border-white/80 dark:border-white/[0.09] shadow-[0_8px_24px_rgba(15,23,42,0.06)] dark:shadow-none flex items-center justify-center text-[#007AFF] dark:text-white/85 hover:text-[#0066D6] dark:hover:text-white active:scale-[0.96] transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] shrink-0"
         >
           <ChevronLeft className="w-5 h-5" strokeWidth={2} />
         </button>
         <div className="min-w-0">
-          <h1 className="font-display text-2xl font-bold tracking-tight text-white truncate">
+          <h1 className="font-display text-[20px] sm:text-2xl font-bold tracking-tight text-white truncate">
             Performa &amp; Grafis
           </h1>
         </div>
       </div>
 
-      {/* Kartu Header & Grafik 10 Bar Interaktif (rounded-[24px]) */}
-      <section
-        aria-label="Ringkasan Mode Performa"
-        className="ios-liquid-glass rounded-[24px] p-5 space-y-4"
-      >
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0 space-y-1">
-            <p className="text-[11px] font-bold tracking-[0.12em] uppercase text-white/50">
-              MODE PERFORMA
-            </p>
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="font-display text-xl font-bold tracking-tight text-white">
-                {effectiveModeLabel}
-              </h2>
-              {isSleepTimerAutoSleepActive && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-500/20 border border-indigo-400/35 text-indigo-300">
-                  <Moon className="w-3 h-3" strokeWidth={2} />
-                  <span>Sleep Timer Aktif</span>
-                </span>
-              )}
-              {isEcoShieldActive && !isSleepTimerAutoSleepActive && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/20 border border-amber-400/35 text-amber-300">
-                  <BatteryLow className="w-3 h-3" strokeWidth={2} />
-                  <span>Eco Shield &lt;20%</span>
-                </span>
-              )}
+      {/* Kartu Header & Grafik 10 Bar Interaktif (Animated Ambient Glow + Liquid Glass) */}
+      <div className="relative">
+        <div
+          aria-hidden="true"
+          className="ambient-aura-layer animate-orb-pulse pointer-events-none absolute -inset-3 rounded-[32px] blur-2xl opacity-45"
+          style={{
+            background:
+              'radial-gradient(circle at 18% 25%, rgba(56, 189, 248, 0.55) 0%, transparent 55%), radial-gradient(circle at 82% 20%, rgba(168, 85, 247, 0.48) 0%, transparent 55%), radial-gradient(circle at 55% 85%, rgba(251, 146, 60, 0.42) 0%, transparent 58%)',
+          }}
+        />
+        <section
+          aria-label="Ringkasan Mode Performa"
+          className="relative z-10 rounded-[24px] p-4 sm:p-5 space-y-3 sm:space-y-4 bg-white/80 dark:bg-white/[0.06] backdrop-blur-2xl border border-white/85 dark:border-white/[0.16] shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_16px_38px_rgba(0,0,0,0.22)]"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0 space-y-1">
+              <p className="text-[11px] font-bold tracking-[0.12em] uppercase text-white/55">
+                MODE PERFORMA
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="font-display text-[18px] sm:text-xl font-bold tracking-tight text-white">
+                  {effectiveModeLabel}
+                </h2>
+                {isSleepTimerAutoSleepActive && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-500/20 border border-indigo-400/35 text-indigo-300">
+                    <Moon className="w-3 h-3" strokeWidth={2} />
+                    <span>Sleep Timer Aktif</span>
+                  </span>
+                )}
+                {isEcoShieldActive && !isSleepTimerAutoSleepActive && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/20 border border-amber-400/35 text-amber-300">
+                    <BatteryLow className="w-3 h-3" strokeWidth={2} />
+                    <span>Eco Shield &lt;20%</span>
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-white/65 leading-relaxed">
+                {activePresetMeta.description}
+              </p>
             </div>
-            <p className="text-xs text-white/60 leading-relaxed">
-              {activePresetMeta.description}
-            </p>
-          </div>
 
-          <span
-            className={`font-mono-tabular px-2.5 py-1 rounded-full border text-xs font-bold shrink-0 whitespace-nowrap ${badgeToneClass}`}
-          >
-            {activeEffectCount}/10 efek
-          </span>
-        </div>
-
-        {/* 10 Interactive Vertical Bars */}
-        <div className="rounded-[18px] bg-black/25 dark:bg-black/30 border border-slate-200/60 dark:border-white/[0.08] px-3.5 py-3.5 space-y-2.5">
-          <div
-            role="group"
-            aria-label="Grafik 10 efek grafis aktif"
-            className="grid grid-cols-10 items-end gap-1.5 sm:gap-2 h-16"
-          >
-            {PERFORMANCE_EFFECT_META.map((meta, idx) => {
-              const isOn = effectiveEffects[meta.key];
-              const isInspected = inspectedBarIdx === idx;
-              return (
-                <button
-                  key={meta.key}
-                  type="button"
-                  title={`${meta.label}: ${isOn ? 'Aktif' : 'Nonaktif'}`}
-                  aria-label={`${meta.label} (${isOn ? 'Aktif' : 'Nonaktif'})`}
-                  onClick={() => {
-                    setInspectedBarIdx(idx);
-                    handleToggleEffectRow(meta.key);
-                  }}
-                  className="group h-full flex flex-col justify-end items-center focus:outline-none active:scale-[0.94] transition-transform duration-150"
-                >
-                  <span
-                    style={{ height: `${barHeights[idx]}%` }}
-                    className={`w-full rounded-full transition-opacity duration-200 ${
-                      isOn
-                        ? `${activeBarClass} opacity-100`
-                        : 'bg-slate-300/60 dark:bg-white/[0.10] opacity-75'
-                    } ${isInspected ? 'ring-2 ring-white/60' : ''}`}
-                  />
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="flex items-center justify-between gap-2 text-[11px] text-white/55">
-            <span className="truncate">
-              {inspectedBarIdx !== null
-                ? `${PERFORMANCE_EFFECT_META[inspectedBarIdx].label}: ${
-                    effectiveEffects[PERFORMANCE_EFFECT_META[inspectedBarIdx].key]
-                      ? 'Aktif'
-                      : 'Nonaktif'
-                  }`
-                : 'Ketuk salah satu batang untuk ubah efek instan'}
-            </span>
-            <span className="font-mono-tabular shrink-0">
-              Cache: {imageCacheStats.count}/{imageCacheStats.maxEntries} ({imageCacheStats.estimatedMb} MB)
+            <span
+              className={`font-mono-tabular px-2.5 py-1 rounded-full border text-xs font-bold shrink-0 whitespace-nowrap ${badgeToneClass}`}
+            >
+              {activeEffectCount}/10 efek
             </span>
           </div>
-        </div>
+
+          {/* 10 Interactive Vertical Bars + 10 Illumination Icons */}
+          <div className="rounded-[18px] bg-black/25 dark:bg-black/35 border border-slate-200/60 dark:border-white/[0.10] px-3 py-3.5 space-y-2.5">
+            <div
+              role="group"
+              aria-label="Grafik 10 efek grafis aktif"
+              className="grid grid-cols-10 gap-1.5 sm:gap-2"
+            >
+              {PERFORMANCE_EFFECT_META.map((meta, idx) => {
+                const isOn = effectiveEffects[meta.key];
+                const isInspected = inspectedBarIdx === idx;
+                const EffectIcon = EFFECT_ICON_MAP[meta.key];
+                const activeIconColor =
+                  barTheme === 'eco'
+                    ? 'text-[#34C759]'
+                    : barTheme === 'balanced'
+                      ? 'text-[#5AC8FA]'
+                      : 'text-[#FF9F0A]';
+
+                return (
+                  <button
+                    key={meta.key}
+                    type="button"
+                    title={`${meta.label}: ${isOn ? 'Aktif' : 'Nonaktif'}`}
+                    aria-label={`${meta.label} (${isOn ? 'Aktif' : 'Nonaktif'})`}
+                    onClick={() => {
+                      setInspectedBarIdx(idx);
+                      handleToggleEffectRow(meta.key);
+                    }}
+                    className="group flex flex-col items-center gap-2 focus:outline-none active:scale-[0.94] transition-transform duration-150"
+                  >
+                    <div className="w-full h-14 flex items-end justify-center">
+                      <span
+                        style={{ height: `${barHeights[idx]}%` }}
+                        className={`w-full rounded-full transition-opacity duration-200 ${
+                          isOn
+                            ? `${activeBarClass} opacity-100`
+                            : 'bg-slate-300/60 dark:bg-white/[0.10] opacity-75'
+                        } ${isInspected ? 'ring-2 ring-white/70' : ''}`}
+                      />
+                    </div>
+                    <span
+                      className={`w-6 h-6 rounded-lg flex items-center justify-center transition-opacity duration-200 ${
+                        isOn
+                          ? `${activeIconColor} bg-white/[0.08] opacity-100`
+                          : 'text-white/45 opacity-35'
+                      } ${isInspected ? 'ring-1 ring-white/45' : ''}`}
+                    >
+                      <EffectIcon className="w-3.5 h-3.5" strokeWidth={2} />
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-between gap-2 text-[11px] text-white/60 pt-0.5">
+              <span className="truncate">
+                {inspectedBarIdx !== null
+                  ? `${PERFORMANCE_EFFECT_META[inspectedBarIdx].label}: ${
+                      effectiveEffects[PERFORMANCE_EFFECT_META[inspectedBarIdx].key]
+                        ? 'Aktif'
+                        : 'Nonaktif'
+                    }`
+                  : 'Ketuk batang atau ikon untuk ubah efek instan'}
+              </span>
+              <span className="font-mono-tabular shrink-0">
+                Cache: {imageCacheStats.count}/{imageCacheStats.maxEntries} ({imageCacheStats.estimatedMb} MB)
+              </span>
+            </div>
+          </div>
 
         {/* Quick Actions Row inside Header Card: Ganti Mode + Bersihkan RAM */}
         <div className="flex flex-wrap items-center justify-between gap-2.5 pt-0.5">
@@ -271,7 +322,8 @@ export const PerformanceView: React.FC = () => {
             <span>Bersihkan RAM</span>
           </button>
         </div>
-      </section>
+        </section>
+      </div>
 
       {/* Grup 1: Pemilih Mode & Tes HP */}
       <section className="space-y-1.5">
@@ -485,20 +537,20 @@ export const PerformanceView: React.FC = () => {
       </section>
 
       {/* iOS Action Sheet: Pemilih 7 Mode Performa */}
-      {isModeSheetOpen && (
+      {modeSheetTransition.shouldRender && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label="Pilih Mode Performa"
           onClick={() => setIsModeSheetOpen(false)}
-          className="fixed inset-0 z-[82] flex items-end sm:items-center justify-center p-3 sm:p-4 bg-black/45"
+          className={`fixed inset-0 z-[82] flex items-end sm:items-center justify-center p-2.5 sm:p-4 bg-black/65 backdrop-blur-md ${modeSheetTransition.backdropClass}`}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="tahoe-modal-glass ios-drawer-enter w-full max-w-md rounded-[26px] border border-white/80 dark:border-white/25 overflow-hidden p-4 sm:p-5 space-y-3"
+            className={`tahoe-modal-glass w-full max-w-md max-h-[80dvh] flex flex-col rounded-[24px] border border-white/80 dark:border-white/25 overflow-hidden p-4 sm:p-6 gap-3 ${modeSheetTransition.panelClass}`}
           >
-            <div className="sm:hidden w-10 h-1 rounded-full bg-white/30 mx-auto" />
-            <div className="text-center space-y-0.5 pb-1">
+            <div className="sm:hidden w-10 h-1 rounded-full bg-white/30 mx-auto shrink-0" />
+            <div className="text-center space-y-0.5 shrink-0">
               <h3 className="font-display text-base font-bold text-white">
                 Pilih Mode Performa
               </h3>
@@ -507,7 +559,7 @@ export const PerformanceView: React.FC = () => {
               </p>
             </div>
 
-            <div className="nocty-scroll-container max-h-[58vh] overflow-y-auto space-y-1.5 pr-0.5">
+            <div className="nocty-scroll-container flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-0.5">
               {PERFORMANCE_MODE_ORDER.map((id) => {
                 const preset = PERFORMANCE_MODE_PRESETS[id];
                 const isSelected = mode === id;
@@ -521,7 +573,7 @@ export const PerformanceView: React.FC = () => {
                     key={id}
                     type="button"
                     onClick={() => handleSelectMode(id)}
-                    className={`w-full px-3.5 py-3 rounded-[18px] border text-left flex items-center justify-between gap-3 active:scale-[0.98] transition-transform duration-150 ${
+                    className={`w-full px-3.5 py-2.5 sm:py-3 rounded-[18px] border text-left flex items-center justify-between gap-3 active:scale-[0.98] transition-transform duration-150 ${
                       isSelected
                         ? 'bg-[#007AFF]/18 dark:bg-white/[0.14] border-[#007AFF]/45 dark:border-white/35'
                         : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/[0.08]'
@@ -529,7 +581,7 @@ export const PerformanceView: React.FC = () => {
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <span className="text-sm font-semibold text-white truncate">
+                        <span className="text-[13.5px] sm:text-sm font-semibold text-white truncate">
                           {preset.label}
                         </span>
                         <span className="font-mono-tabular text-[10px] text-white/55">
@@ -553,7 +605,7 @@ export const PerformanceView: React.FC = () => {
             <button
               type="button"
               onClick={() => setIsModeSheetOpen(false)}
-              className="w-full py-2.5 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-xs font-semibold text-white active:scale-[0.97] transition-transform duration-150"
+              className="w-full py-2.5 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-[13.5px] sm:text-xs font-semibold text-white active:scale-[0.97] transition-transform duration-150 shrink-0"
             >
               Tutup
             </button>

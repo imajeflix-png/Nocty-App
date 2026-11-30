@@ -3,6 +3,7 @@ import { NetworkModeProvider } from './context/NetworkModeContext';
 import { PerformanceProvider, usePerformance } from './context/PerformanceContext';
 import { PlayerProvider, usePlayer } from './context/PlayerContext';
 import { SettingsProvider } from './context/SettingsContext';
+import { TwinProvider } from './context/TwinContext';
 import { TopBar } from './components/TopBar';
 import { Sidebar } from './components/Sidebar';
 import { HomeView } from './components/HomeView';
@@ -120,7 +121,11 @@ const NoctyShell: React.FC = () => {
 
           <div
             style={contentStyle}
-            className="relative z-10 max-w-[1360px] mx-auto px-4 sm:px-7 pt-3 sm:pt-7 pb-0 lg:pb-28"
+            className={`relative z-10 max-w-[1360px] mx-auto px-4 sm:px-7 pt-3 sm:pt-7 ${
+              activeView === 'settings' || activeView === 'performance'
+                ? 'pb-4 lg:pb-6'
+                : 'pb-0 lg:pb-28'
+            }`}
           >
             <div key={activeView} className="ios-tab-enter">
               {activeView === 'home' && <HomeView />}
@@ -194,7 +199,9 @@ export default function App() {
         <PerformanceProvider>
           <NetworkModeProvider>
             <PlayerProvider>
-              <NoctyShell />
+              <TwinProvider>
+                <NoctyShell />
+              </TwinProvider>
             </PlayerProvider>
           </NetworkModeProvider>
         </PerformanceProvider>

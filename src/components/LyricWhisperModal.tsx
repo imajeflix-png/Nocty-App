@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Copy, Link2, Sparkles, X } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
+import { useModalTransition } from '../hooks/useModalTransition';
 import { formatDuration } from '../utils/audioUtils';
 import {
   WHISPER_BADGES,
@@ -99,7 +100,9 @@ export const LyricWhisperModal: React.FC = () => {
     return () => window.removeEventListener('keydown', onKey);
   }, [isWhisperComposerOpen, setIsWhisperComposerOpen]);
 
-  if (!isWhisperComposerOpen || !currentTrack) return null;
+  const modalTransition = useModalTransition(Boolean(isWhisperComposerOpen && currentTrack));
+
+  if (!modalTransition.shouldRender || !currentTrack) return null;
 
   const { primary, secondary } = ambientPalette;
 
@@ -182,15 +185,17 @@ export const LyricWhisperModal: React.FC = () => {
       role="dialog"
       aria-modal="true"
       aria-label="Kirim Lyric Whisper"
-      className="fixed inset-0 z-[70] flex items-center justify-center p-4"
+      className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-4"
     >
       <div
-        className="fixed inset-0 bg-black/75"
+        className={`fixed inset-0 bg-black/65 backdrop-blur-md ${modalTransition.backdropClass}`}
         onClick={() => setIsWhisperComposerOpen(false)}
         aria-hidden="true"
       />
 
-      <div className="relative z-10 w-full max-w-lg max-h-[90vh] flex flex-col rounded-2xl bg-[#141417] border border-white/[0.12] shadow-2xl overflow-hidden">
+      <div
+        className={`relative z-10 w-full max-w-lg max-h-[80dvh] flex flex-col rounded-[24px] bg-[#141417] border border-white/[0.12] p-4 sm:p-6 shadow-2xl overflow-hidden ${modalTransition.panelClass}`}
+      >
         {/* Subtle Ambient Cover Aura */}
         <div
           aria-hidden="true"
@@ -201,7 +206,7 @@ export const LyricWhisperModal: React.FC = () => {
         />
 
         {/* Header */}
-        <div className="relative z-10 flex items-center justify-between gap-3 px-5 py-4 border-b border-white/[0.08] shrink-0">
+        <div className="relative z-10 flex items-center justify-between gap-3 pb-3 border-b border-white/[0.08] shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="w-8 h-8 rounded-full bg-white/10 border border-white/[0.10] flex items-center justify-center shrink-0">
               <AppleEmoji unified="2728" size={16} />
@@ -227,7 +232,7 @@ export const LyricWhisperModal: React.FC = () => {
         </div>
 
         {/* Body */}
-        <div className="relative z-10 flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-4">
+        <div className="relative z-10 nocty-scroll-container flex-1 min-h-0 overflow-y-auto py-3.5 space-y-3.5">
           {/* Active Track Summary */}
           <div className="flex items-center gap-3 p-2.5 rounded-xl bg-white/[0.05] border border-white/[0.08]">
             <CoverArt
@@ -413,11 +418,11 @@ export const LyricWhisperModal: React.FC = () => {
         </div>
 
         {/* Footer */}
-        <div className="relative z-10 flex items-center justify-end gap-2.5 px-5 py-3.5 border-t border-white/[0.08] bg-white/[0.02] shrink-0">
+        <div className="relative z-10 flex items-center justify-end gap-2.5 pt-3 border-t border-white/[0.08] shrink-0">
           <button
             type="button"
             onClick={() => setIsWhisperComposerOpen(false)}
-            className="px-4 py-2 rounded-full bg-white/10 hover:bg-white/15 text-xs font-medium text-white/85 transition-colors"
+            className="px-4 py-2 rounded-full bg-white/10 hover:bg-white/15 text-[13px] sm:text-xs font-medium text-white/85 transition-colors"
           >
             Tutup
           </button>
@@ -425,7 +430,7 @@ export const LyricWhisperModal: React.FC = () => {
             type="button"
             disabled={!canCreate}
             onClick={handleCreateLink}
-            className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-white text-[#0B0B0D] hover:bg-white/90 disabled:opacity-40 text-xs font-semibold transition-colors"
+            className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-white text-[#0B0B0D] hover:bg-white/90 disabled:opacity-40 text-[13px] sm:text-xs font-semibold transition-colors"
           >
             <Sparkles className="w-3.5 h-3.5" strokeWidth={2} />
             <span>Buat Link Whisper</span>

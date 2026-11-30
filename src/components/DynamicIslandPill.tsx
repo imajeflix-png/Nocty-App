@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
 import { useSettings } from '../context/SettingsContext';
+import { useRegisterOpenModal } from '../hooks/useModalTransition';
 import { formatDuration } from '../utils/audioUtils';
 import { AppleEmoji } from './AppleEmoji';
 import { CoverArt } from './CoverArt';
@@ -51,6 +52,8 @@ export const DynamicIslandPill: React.FC = () => {
   const longPressTimerRef = useRef<number | null>(null);
   const collapseTimerRef = useRef<number | null>(null);
   const longPressTriggeredRef = useRef(false);
+
+  useRegisterOpenModal(isExpanded);
 
   const closeExpandedSmoothly = () => {
     if (!isExpanded || isClosingExpanded) return;

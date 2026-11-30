@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
+import { useModalTransition, useRegisterOpenModal } from '../hooks/useModalTransition';
 import { triggerHaptic } from '../utils/haptics';
 import { analyzeWeeklyAura } from '../utils/weeklyAuraUtils';
 import {
@@ -36,6 +37,9 @@ export const WeeklyAuraModal: React.FC = () => {
   const [isRenderingPoster, setIsRenderingPoster] = useState(false);
   const [posterDataUrl, setPosterDataUrl] = useState<string | null>(null);
   const [posterBlob, setPosterBlob] = useState<Blob | null>(null);
+
+  useRegisterOpenModal(isWeeklyAuraOpen);
+  const exportTransition = useModalTransition(isExportOpen);
 
   useEffect(() => {
     if (!isWeeklyAuraOpen) {
@@ -360,10 +364,16 @@ export const WeeklyAuraModal: React.FC = () => {
       </div>
 
       {/* 9:16 Poster Export Sub-Modal */}
-      {isExportOpen && (
-        <div className="fixed inset-0 z-20 flex items-center justify-center p-4 bg-black/80">
-          <div className="nocty-scroll-container relative w-full max-w-sm max-h-[92vh] overflow-y-auto rounded-3xl bg-[#121216]/95 border border-white/[0.14] p-5 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between">
+      {exportTransition.shouldRender && (
+        <div
+          className={`fixed inset-0 z-20 flex items-center justify-center p-3 sm:p-4 bg-black/65 backdrop-blur-md ${exportTransition.backdropClass}`}
+          onClick={() => setIsExportOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`relative w-full max-w-sm max-h-[80dvh] flex flex-col rounded-[24px] bg-[#121216]/95 border border-white/[0.14] p-4 sm:p-6 shadow-2xl overflow-hidden ${exportTransition.panelClass}`}
+          >
+            <div className="flex items-center justify-between shrink-0 mb-3">
               <div>
                 <h3 className="font-display text-base font-semibold text-white">
                   Poster Weekly Aura 9:16
@@ -380,7 +390,8 @@ export const WeeklyAuraModal: React.FC = () => {
               </button>
             </div>
 
-            <div className="mx-auto w-[216px] aspect-[9/16] rounded-2xl overflow-hidden bg-black/50 border border-white/[0.12] flex items-center justify-center shadow-2xl">
+            <div className="nocty-scroll-container flex-1 min-h-0 overflow-y-auto space-y-3.5 pr-0.5">
+              <div className="mx-auto w-[180px] sm:w-[216px] aspect-[9/16] rounded-2xl overflow-hidden bg-black/50 border border-white/[0.12] flex items-center justify-center shadow-2xl">
               {isRenderingPoster || !posterDataUrl ? (
                 <Loader2 className="w-6 h-6 text-white/75 animate-spin" />
               ) : (
@@ -424,13 +435,14 @@ export const WeeklyAuraModal: React.FC = () => {
                 })}
               </div>
             </div>
+            </div>
 
-            <div className="space-y-2">
+            <div className="pt-3 mt-3 border-t border-white/[0.08] space-y-2 shrink-0">
               <button
                 type="button"
                 disabled={isRenderingPoster || !posterBlob}
                 onClick={handleShareDirect}
-                className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-white text-[#0B0B0D] hover:bg-white/90 disabled:opacity-45 text-xs sm:text-sm font-semibold transition-colors"
+                className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-white text-[#0B0B0D] hover:bg-white/90 disabled:opacity-45 text-[13.5px] sm:text-sm font-semibold transition-colors"
               >
                 <Share2 className="w-4 h-4" strokeWidth={2} />
                 <span>Bagikan Langsung</span>
@@ -440,7 +452,7 @@ export const WeeklyAuraModal: React.FC = () => {
                 type="button"
                 disabled={isRenderingPoster || !posterBlob}
                 onClick={handleDownloadPoster}
-                className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/[0.10] disabled:opacity-45 text-xs sm:text-sm font-medium text-white transition-colors"
+                className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/[0.10] disabled:opacity-45 text-[13.5px] sm:text-sm font-medium text-white transition-colors"
               >
                 <Download className="w-4 h-4" strokeWidth={1.9} />
                 <span>Download PNG</span>

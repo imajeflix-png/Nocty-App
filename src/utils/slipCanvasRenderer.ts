@@ -1066,6 +1066,519 @@ async function renderDenimGinghamBase(
   );
 }
 
+/**
+ * Template 4: Editorial Vinyl / Polaroid
+ * Warm archival espresso backdrop, tilted Polaroid instant photo + translucent peeking vinyl disc,
+ * classic serif typography, mood caption, track list & Code 128 barcode
+ */
+async function renderEditorialVinylBase(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  params: SlipRenderParams
+): Promise<void> {
+  const template = SLIP_TEMPLATES['editorial-vinyl'];
+  const visibleTracks = params.tracks.slice(0, template.maxTracks);
+  const totalSeconds = visibleTracks.reduce(
+    (sum, t) => sum + Math.max(0, Math.round(t.duration || 0)),
+    0
+  );
+  const featuredTrack = visibleTracks[0];
+  const coverImg = await loadCorsSafeImage(params.featuredCoverUrl || featuredTrack?.coverUrl);
+  const activeVersionTag = params.versionTag || getCurrentAppVersionTag();
+  const p = params.auraPrimaryRgb ?? { r: 214, g: 168, b: 120 };
+
+  // 1. Warm Archival Dark Backdrop
+  const bgGrad = ctx.createLinearGradient(0, 0, width, height);
+  bgGrad.addColorStop(0, '#1A1715');
+  bgGrad.addColorStop(0.55, '#12100E');
+  bgGrad.addColorStop(1, '#0C0B0A');
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, width, height);
+
+  const warmOrb = ctx.createRadialGradient(width * 0.35, height * 0.25, 30, width * 0.35, height * 0.25, width * 0.85);
+  warmOrb.addColorStop(0, `rgba(${p.r}, ${p.g}, ${p.b}, 0.28)`);
+  warmOrb.addColorStop(1, 'rgba(18, 16, 14, 0)');
+  ctx.fillStyle = warmOrb;
+  ctx.fillRect(0, 0, width, height);
+
+  // Subtle top editorial caption
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = 'rgba(247, 243, 234, 0.72)';
+  ctx.font = `700 22px ${RECEIPT_FONT_STACK}`;
+  ctx.fillText(`NOCTY ARCHIVE · SIDE A · #${params.orderCode}`, width / 2, 82);
+
+  // 2. Peeking Translucent Vinyl Disc behind Polaroid right edge
+  const discCx = 710;
+  const discCy = 446;
+  const discR = 212;
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.55)';
+  ctx.shadowBlur = 42;
+  ctx.shadowOffsetY = 18;
+  ctx.beginPath();
+  ctx.arc(discCx, discCy, discR, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(24, 24, 28, 0.86)';
+  ctx.fill();
+  ctx.restore();
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(discCx, discCy, discR, 0, Math.PI * 2);
+  ctx.clip();
+  const discSheen = ctx.createConicGradient(0.4, discCx, discCy);
+  discSheen.addColorStop(0, 'rgba(255,255,255,0.16)');
+  discSheen.addColorStop(0.25, 'rgba(255,255,255,0.03)');
+  discSheen.addColorStop(0.5, 'rgba(255,255,255,0.18)');
+  discSheen.addColorStop(0.75, 'rgba(255,255,255,0.03)');
+  discSheen.addColorStop(1, 'rgba(255,255,255,0.16)');
+  ctx.fillStyle = discSheen;
+  ctx.fillRect(discCx - discR, discCy - discR, discR * 2, discR * 2);
+
+  // Concentric vinyl grooves
+  for (let r = 84; r < discR - 8; r += 11) {
+    ctx.beginPath();
+    ctx.arc(discCx, discCy, r, 0, Math.PI * 2);
+    ctx.strokeStyle = r % 22 === 0 ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.05)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(discCx, discCy, discR - 1.5, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Vinyl center label & spindle hole
+  ctx.beginPath();
+  ctx.arc(discCx, discCy, 66, 0, Math.PI * 2);
+  ctx.fillStyle = `rgba(${p.r}, ${p.g}, ${p.b}, 0.85)`;
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(discCx, discCy, 14, 0, Math.PI * 2);
+  ctx.fillStyle = '#141210';
+  ctx.fill();
+  ctx.restore();
+
+  // 3. Tilted Polaroid Frame
+  const polW = 590;
+  const polH = 696;
+  const polCx = 446;
+  const polCy = 492;
+  ctx.save();
+  ctx.translate(polCx, polCy);
+  ctx.rotate((-1.6 * Math.PI) / 180);
+
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.58)';
+  ctx.shadowBlur = 46;
+  ctx.shadowOffsetY = 22;
+  drawRoundedRectPath(ctx, -polW / 2, -polH / 2, polW, polH, 18);
+  ctx.fillStyle = '#F7F3EA';
+  ctx.fill();
+  ctx.restore();
+
+  ctx.save();
+  ctx.translate(polCx, polCy);
+  ctx.rotate((-1.6 * Math.PI) / 180);
+
+  const imgPad = 34;
+  const imgSize = polW - imgPad * 2;
+  const imgX = -polW / 2 + imgPad;
+  const imgY = -polH / 2 + imgPad;
+
+  ctx.save();
+  drawRoundedRectPath(ctx, imgX, imgY, imgSize, imgSize, 10);
+  ctx.clip();
+  if (coverImg) {
+    drawCoverFitImage(ctx, coverImg, imgX, imgY, imgSize, imgSize);
+  } else {
+    ctx.fillStyle = '#262320';
+    ctx.fillRect(imgX, imgY, imgSize, imgSize);
+  }
+  ctx.restore();
+
+  // Subtle Polaroid photo border
+  ctx.strokeStyle = 'rgba(20, 18, 16, 0.14)';
+  ctx.lineWidth = 2;
+  drawRoundedRectPath(ctx, imgX, imgY, imgSize, imgSize, 10);
+  ctx.stroke();
+
+  // Handwritten / Editorial caption inside bottom Polaroid margin
+  const capY = imgY + imgSize + 24;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = '#181614';
+  ctx.font = `italic 700 34px ${SERIF_FONT_STACK}`;
+  ctx.fillText(
+    fitTextWithEllipsis(ctx, featuredTrack?.title || 'Vinyl Session', imgSize),
+    imgX,
+    capY
+  );
+  ctx.fillStyle = '#5A534B';
+  ctx.font = `500 22px ${SERIF_FONT_STACK}`;
+  ctx.fillText(
+    fitTextWithEllipsis(
+      ctx,
+      `${featuredTrack?.artist || 'Nocty'} · "${params.auraTitle || 'Catatan Suasana Hati'}"`,
+      imgSize
+    ),
+    imgX,
+    capY + 44
+  );
+  ctx.restore();
+
+  // 4. Classic Tracklist Sheet & Code 128 Footer
+  const sheetX = 96;
+  const sheetW = width - sheetX * 2;
+  const sheetY = 890;
+  const sheetH = 856;
+
+  ctx.save();
+  drawRoundedRectPath(ctx, sheetX, sheetY, sheetW, sheetH, 32);
+  ctx.fillStyle = 'rgba(247, 243, 234, 0.06)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(247, 243, 234, 0.18)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.restore();
+
+  const innerLeft = sheetX + 46;
+  const innerRight = sheetX + sheetW - 46;
+  const innerW = innerRight - innerLeft;
+
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#F7F3EA';
+  ctx.font = `italic 700 36px ${SERIF_FONT_STACK}`;
+  ctx.fillText('Catatan Suasana Hati', innerLeft, sheetY + 34);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = `rgb(${p.r}, ${p.g}, ${p.b})`;
+  ctx.font = `700 21px ${RECEIPT_FONT_STACK}`;
+  ctx.fillText(`${visibleTracks.length} LAGU · ${formatDuration(totalSeconds)}`, innerRight, sheetY + 44);
+
+  ctx.strokeStyle = 'rgba(247, 243, 234, 0.22)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(innerLeft, sheetY + 94);
+  ctx.lineTo(innerRight, sheetY + 94);
+  ctx.stroke();
+
+  const listTop = sheetY + 122;
+  const rowStep = 122;
+
+  if (visibleTracks.length === 0) {
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(247, 243, 234, 0.65)';
+    ctx.font = `600 26px ${SERIF_FONT_STACK}`;
+    ctx.fillText('Belum ada lagu dipilih', width / 2, listTop + 160);
+  } else {
+    for (let i = 0; i < visibleTracks.length; i++) {
+      const t = visibleTracks[i];
+      const ry = listTop + i * rowStep;
+
+      if (i > 0) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(247, 243, 234, 0.12)';
+        ctx.setLineDash([8, 6]);
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(innerLeft, ry - 18);
+        ctx.lineTo(innerRight, ry - 18);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = `rgb(${p.r}, ${p.g}, ${p.b})`;
+      ctx.font = `700 26px ${RECEIPT_FONT_STACK}`;
+      ctx.fillText(String(i + 1).padStart(2, '0'), innerLeft, ry + 6);
+
+      const tx = innerLeft + 54;
+      const tMaxW = innerW - 54 - 110;
+      ctx.fillStyle = '#F7F3EA';
+      ctx.font = `700 32px ${SERIF_FONT_STACK}`;
+      ctx.fillText(fitTextWithEllipsis(ctx, t.title, tMaxW), tx, ry);
+
+      ctx.fillStyle = 'rgba(247, 243, 234, 0.65)';
+      ctx.font = `italic 500 23px ${SERIF_FONT_STACK}`;
+      ctx.fillText(fitTextWithEllipsis(ctx, t.artist, tMaxW), tx, ry + 42);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = 'rgba(247, 243, 234, 0.9)';
+      ctx.font = `700 23px ${RECEIPT_FONT_STACK}`;
+      ctx.fillText(formatDuration(t.duration || 0), innerRight, ry + 12);
+    }
+  }
+
+  // Barcode inside bottom of sheet
+  const barcodeW = Math.round(innerW * 0.78);
+  const barcodeH = template.barcodeHeightPx * 2;
+  const barcodeX = width / 2 - barcodeW / 2;
+  const barcodeY = sheetY + sheetH - 168;
+  drawCode128ToCanvas(
+    ctx,
+    params.barcodePayload,
+    barcodeX,
+    barcodeY,
+    barcodeW,
+    barcodeH,
+    '#F7F3EA'
+  );
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(247, 243, 234, 0.85)';
+  ctx.font = `700 19px ${RECEIPT_FONT_STACK}`;
+  ctx.fillText(params.serialCode, width / 2, barcodeY + barcodeH + 14);
+
+  ctx.fillStyle = 'rgba(247, 243, 234, 0.55)';
+  ctx.font = `600 22px ${SERIF_FONT_STACK}`;
+  ctx.fillText(`Nocty Vinyl Press · ${activeVersionTag} · ${params.dateLabel}`, width / 2, height - 96);
+}
+
+/**
+ * Template 5: Minimalist Glass Card
+ * Clean iOS 26 frosted clear glass panel over soft atmospheric canvas with crisp track rows
+ */
+async function renderMinimalistGlassBase(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  params: SlipRenderParams
+): Promise<void> {
+  const template = SLIP_TEMPLATES['minimalist-glass'];
+  const visibleTracks = params.tracks.slice(0, template.maxTracks);
+  const totalSeconds = visibleTracks.reduce(
+    (sum, t) => sum + Math.max(0, Math.round(t.duration || 0)),
+    0
+  );
+  const featuredTrack = visibleTracks[0];
+  const coverImg = await loadCorsSafeImage(params.featuredCoverUrl || featuredTrack?.coverUrl);
+  const activeVersionTag = params.versionTag || getCurrentAppVersionTag();
+  const p = params.auraPrimaryRgb ?? { r: 96, g: 165, b: 250 };
+  const s = params.auraSecondaryRgb ?? { r: 167, g: 139, b: 250 };
+
+  // 1. Clean Frosted Obsidian & Pastel Light Mesh Backdrop
+  ctx.fillStyle = '#0D1017';
+  ctx.fillRect(0, 0, width, height);
+
+  const orb1 = ctx.createRadialGradient(width * 0.18, height * 0.16, 40, width * 0.18, height * 0.16, width * 0.9);
+  orb1.addColorStop(0, `rgba(${p.r}, ${p.g}, ${p.b}, 0.52)`);
+  orb1.addColorStop(0.55, `rgba(${p.r}, ${p.g}, ${p.b}, 0.14)`);
+  orb1.addColorStop(1, 'rgba(13, 16, 23, 0)');
+  ctx.fillStyle = orb1;
+  ctx.fillRect(0, 0, width, height);
+
+  const orb2 = ctx.createRadialGradient(width * 0.84, height * 0.82, 40, width * 0.84, height * 0.82, width * 0.9);
+  orb2.addColorStop(0, `rgba(${s.r}, ${s.g}, ${s.b}, 0.44)`);
+  orb2.addColorStop(0.55, `rgba(${s.r}, ${s.g}, ${s.b}, 0.12)`);
+  orb2.addColorStop(1, 'rgba(13, 16, 23, 0)');
+  ctx.fillStyle = orb2;
+  ctx.fillRect(0, 0, width, height);
+
+  // 2. Central Tall iOS 26 Liquid Glass Card
+  const cardX = 82;
+  const cardW = width - cardX * 2;
+  const cardY = 128;
+  const cardH = 1612;
+
+  ctx.save();
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+  ctx.shadowBlur = 54;
+  ctx.shadowOffsetY = 24;
+  drawRoundedRectPath(ctx, cardX, cardY, cardW, cardH, 52);
+  const glassFill = ctx.createLinearGradient(cardX, cardY, cardX + cardW, cardY + cardH);
+  glassFill.addColorStop(0, 'rgba(255, 255, 255, 0.16)');
+  glassFill.addColorStop(0.5, 'rgba(255, 255, 255, 0.08)');
+  glassFill.addColorStop(1, 'rgba(255, 255, 255, 0.04)');
+  ctx.fillStyle = glassFill;
+  ctx.fill();
+  ctx.restore();
+
+  // Outer caustic glass rim & top specular highlight
+  ctx.save();
+  drawRoundedRectPath(ctx, cardX, cardY, cardW, cardH, 52);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(cardX + 52, cardY + 2);
+  ctx.lineTo(cardX + cardW - 52, cardY + 2);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.52)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.restore();
+
+  const innerLeft = cardX + 52;
+  const innerRight = cardX + cardW - 52;
+  const innerW = innerRight - innerLeft;
+
+  // Top Header: Pill + Order #
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
+  ctx.font = `700 22px ${RECEIPT_FONT_STACK}`;
+  ctx.fillText(`NOCTY GLASS · #${params.orderCode}`, innerLeft, cardY + 52);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.62)';
+  ctx.fillText(params.dateLabel, innerRight, cardY + 52);
+
+  // Featured Album Row
+  const coverSize = 216;
+  const coverY = cardY + 118;
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.35)';
+  ctx.shadowBlur = 24;
+  ctx.shadowOffsetY = 10;
+  drawRoundedRectPath(ctx, innerLeft, coverY, coverSize, coverSize, 32);
+  ctx.fillStyle = '#181C26';
+  ctx.fill();
+  ctx.restore();
+
+  ctx.save();
+  drawRoundedRectPath(ctx, innerLeft, coverY, coverSize, coverSize, 32);
+  ctx.clip();
+  if (coverImg) {
+    drawCoverFitImage(ctx, coverImg, innerLeft, coverY, coverSize, coverSize);
+  } else {
+    const fb = ctx.createLinearGradient(innerLeft, coverY, innerLeft + coverSize, coverY + coverSize);
+    fb.addColorStop(0, `rgb(${p.r}, ${p.g}, ${p.b})`);
+    fb.addColorStop(1, `rgb(${s.r}, ${s.g}, ${s.b})`);
+    ctx.fillStyle = fb;
+    ctx.fillRect(innerLeft, coverY, coverSize, coverSize);
+  }
+  ctx.restore();
+
+  ctx.save();
+  drawRoundedRectPath(ctx, innerLeft, coverY, coverSize, coverSize, 32);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.34)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.restore();
+
+  const metaX = innerLeft + coverSize + 34;
+  const metaMaxW = innerRight - metaX;
+  ctx.textAlign = 'left';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.62)';
+  ctx.font = `700 20px ${DISPLAY_FONT_STACK}`;
+  ctx.fillText('NOW ROTATING', metaX, coverY + 26);
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = `800 40px ${DISPLAY_FONT_STACK}`;
+  ctx.fillText(
+    fitTextWithEllipsis(ctx, featuredTrack?.title || 'Nocty Mix', metaMaxW),
+    metaX,
+    coverY + 62
+  );
+
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+  ctx.font = `500 28px ${SANS_FONT_STACK}`;
+  ctx.fillText(
+    fitTextWithEllipsis(ctx, featuredTrack?.artist || 'Nocty Listener', metaMaxW),
+    metaX,
+    coverY + 116
+  );
+
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.56)';
+  ctx.font = `600 21px ${RECEIPT_FONT_STACK}`;
+  ctx.fillText(`${visibleTracks.length} TRACKS · ${formatDuration(totalSeconds)}`, metaX, coverY + 168);
+
+  // Subtle hairline divider
+  const divY = coverY + coverSize + 44;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(innerLeft, divY);
+  ctx.lineTo(innerRight, divY);
+  ctx.stroke();
+
+  // Clean Track List (maxTracks: 5)
+  const listTop = divY + 44;
+  const listBottom = cardY + cardH - 310;
+  const availH = Math.max(200, listBottom - listTop);
+  const step = Math.min(164, Math.floor(availH / Math.max(1, visibleTracks.length)));
+
+  if (visibleTracks.length === 0) {
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+    ctx.font = `600 28px ${SANS_FONT_STACK}`;
+    ctx.fillText('Belum ada lagu dipilih', width / 2, listTop + availH / 2 - 14);
+  } else {
+    for (let i = 0; i < visibleTracks.length; i++) {
+      const t = visibleTracks[i];
+      const ry = listTop + i * step;
+
+      if (i > 0) {
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(innerLeft, ry - 22);
+        ctx.lineTo(innerRight, ry - 22);
+        ctx.stroke();
+      }
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+      ctx.font = `700 26px ${RECEIPT_FONT_STACK}`;
+      ctx.fillText(String(i + 1).padStart(2, '0'), innerLeft, ry + 6);
+
+      const tx = innerLeft + 58;
+      const tMaxW = innerW - 58 - 110;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = `700 34px ${DISPLAY_FONT_STACK}`;
+      ctx.fillText(fitTextWithEllipsis(ctx, t.title, tMaxW), tx, ry);
+
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.66)';
+      ctx.font = `500 24px ${SANS_FONT_STACK}`;
+      ctx.fillText(fitTextWithEllipsis(ctx, t.artist, tMaxW), tx, ry + 44);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
+      ctx.font = `700 24px ${RECEIPT_FONT_STACK}`;
+      ctx.fillText(formatDuration(t.duration || 0), innerRight, ry + 12);
+    }
+  }
+
+  // Bottom Barcode Pill Inside Card
+  const pillY = cardY + cardH - 252;
+  const pillH = 200;
+  ctx.save();
+  drawRoundedRectPath(ctx, innerLeft, pillY, innerW, pillH, 34);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.20)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.restore();
+
+  const barcodeW = Math.round(innerW * 0.80);
+  const barcodeH = template.barcodeHeightPx * 2;
+  const barcodeX = width / 2 - barcodeW / 2;
+  const barcodeY = pillY + 38;
+  drawCode128ToCanvas(
+    ctx,
+    params.barcodePayload,
+    barcodeX,
+    barcodeY,
+    barcodeW,
+    barcodeH,
+    '#FFFFFF'
+  );
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+  ctx.font = `700 20px ${RECEIPT_FONT_STACK}`;
+  ctx.fillText(params.serialCode, width / 2, barcodeY + barcodeH + 18);
+
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.56)';
+  ctx.font = `600 23px ${DISPLAY_FONT_STACK}`;
+  ctx.fillText(`Nocty Glass ${activeVersionTag} · ${params.dateLabel}`, width / 2, height - 102);
+}
+
 export async function renderSlipNoctyPng(params: SlipRenderParams): Promise<SlipRenderResult> {
   const { templateId, strokes, stickers } = params;
   const width = SLIP_EXPORT_WIDTH;
@@ -1092,6 +1605,10 @@ export async function renderSlipNoctyPng(params: SlipRenderParams): Promise<Slip
     await renderNocturnalAuraBase(ctx, width, height, params);
   } else if (template.kind === 'denim-gingham') {
     await renderDenimGinghamBase(ctx, width, height, params);
+  } else if (template.kind === 'editorial-vinyl') {
+    await renderEditorialVinylBase(ctx, width, height, params);
+  } else if (template.kind === 'minimalist-glass') {
+    await renderMinimalistGlassBase(ctx, width, height, params);
   } else {
     await renderSlipStrukBase(ctx, width, height, params);
   }

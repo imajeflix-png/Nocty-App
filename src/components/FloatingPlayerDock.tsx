@@ -20,6 +20,8 @@ import {
   X,
 } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
+import { useTwin } from '../context/TwinContext';
+import { useModalTransition } from '../hooks/useModalTransition';
 import { formatDuration } from '../utils/audioUtils';
 import { CoverArt } from './CoverArt';
 import { EqualizerBars } from './EqualizerBars';
@@ -73,14 +75,18 @@ export const FloatingPlayerDock: React.FC = () => {
     isLiked,
     toggleRightPanelTab,
     setIsZenMode,
+    setIsTwinModalOpen,
     isMobileSearchFocused,
     isMobileSearchOrbOpen,
     isMobileKeyboardOpen,
+    hasOpenModal,
   } = usePlayer();
+  const { room: twinRoom } = useTwin();
 
   const seekBarRef = useRef<HTMLDivElement>(null);
   const [hoverSeekRatio, setHoverSeekRatio] = useState<number | null>(null);
   const [isSleepOverlayOpen, setIsSleepOverlayOpen] = useState(false);
+  const sleepTransition = useModalTransition(isSleepOverlayOpen);
 
   useEffect(() => {
     if (!isSleepOverlayOpen) return;
@@ -106,22 +112,25 @@ export const FloatingPlayerDock: React.FC = () => {
     seekTo(ratio * duration);
   };
 
+  const isSettingsOrPerformance =
+    activeView === 'settings' || activeView === 'performance';
+
   const hideMobileMiniPlayer =
-    activeView === 'settings' ||
-    activeView === 'performance' ||
+    isSettingsOrPerformance ||
     isMobileSearchFocused ||
     isMobileKeyboardOpen ||
-    isMobileSearchOrbOpen;
+    isMobileSearchOrbOpen ||
+    hasOpenModal;
 
   return (
     <>
       {/* Floating Element 3: Mobile Tahoe 26 & iOS 26 Liquid Glass Mini Player (< lg) */}
       <div
         aria-hidden={hideMobileMiniPlayer}
-        className={`lg:hidden fixed bottom-[82px] left-4 right-4 z-30 transition-[transform,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`lg:hidden fixed bottom-[82px] left-4 right-4 z-30 transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           hideMobileMiniPlayer
-            ? 'opacity-0 translate-y-8 scale-95 pointer-events-none'
-            : 'opacity-100 translate-y-0 scale-100'
+            ? 'opacity-0 translate-y-full pointer-events-none'
+            : 'opacity-100 translate-y-0'
         }`}
       >
         <div className="relative">
@@ -147,32 +156,54 @@ export const FloatingPlayerDock: React.FC = () => {
             )}
 
             <div className="relative z-10 flex items-center justify-between gap-2 px-3 py-2">
-              <button
-                type="button"
-                onClick={() => setIsZenMode(true)}
-                className="flex items-center gap-2.5 min-w-0 flex-1 text-left active:scale-[0.98] transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
-              >
-                <CoverArt
-                  src={currentTrack?.coverUrl}
-                  alt={currentTrack?.title || 'Nocty'}
-                  sizeHint="xs"
-                  className="w-10 h-10 shrink-0"
-                  roundedClass="rounded-[13px]"
-                />
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <button
+                  type="button"
+                  onClick={() => setIsZenMode(true)}
+                  aria-label="Buka Now Playing"
+                  className="shrink-0 active:scale-[0.96] transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+                >
+                  <CoverArt
+                    src={currentTrack?.coverUrl}
+                    alt={currentTrack?.title || 'Nocty'}
+                    sizeHint="xs"
+                    className="w-10 h-10"
+                    roundedClass="rounded-[13px]"
+                  />
+                </button>
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <p className="text-xs font-semibold text-white truncate">
-                      {currentTrack ? currentTrack.title : 'Nocty Siap'}
+                  <button
+                    type="button"
+                    onClick={() => setIsZenMode(true)}
+                    className="w-full text-left active:scale-[0.98] transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <p className="text-xs font-semibold text-white truncate">
+                        {currentTrack ? currentTrack.title : 'Nocty Siap'}
+                      </p>
+                      {currentTrack && isPlaying && (
+                        <EqualizerBars active={true} className="h-2.5" barColor={accentStyleColor} />
+                      )}
+                    </div>
+                    <p className="text-[11px] text-white/65 truncate">
+                      {currentTrack ? currentTrack.artist : 'Pilih lagu untuk mulai'}
                     </p>
-                    {currentTrack && isPlaying && (
-                      <EqualizerBars active={true} className="h-2.5" barColor={accentStyleColor} />
-                    )}
-                  </div>
-                  <p className="text-[11px] text-white/65 truncate">
-                    {currentTrack ? currentTrack.artist : 'Pilih lagu untuk mulai'}
-                  </p>
+                  </button>
+                  {twinRoom && (
+                    <button
+                      type="button"
+                      onClick={() => setIsTwinModalOpen(true)}
+                      aria-label={`Buka Ruang Nocty Twin (${twinRoom.participants.length} orang)`}
+                      className="mt-1 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-white/12 hover:bg-white/20 border border-white/20 text-[10px] font-semibold text-white active:scale-[0.96] transition-transform max-w-full"
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                      <span className="truncate">
+                        🎧 Nocty Twin · {twinRoom.participants.length} Orang
+                      </span>
+                    </button>
+                  )}
                 </div>
-              </button>
+              </div>
 
               <div className="flex items-center gap-0.5 shrink-0">
                 {currentTrack && (
@@ -259,7 +290,14 @@ export const FloatingPlayerDock: React.FC = () => {
       </div>
 
       {/* Desktop Tahoe 26 & iOS 26 Liquid Glass Bottom Player Bar (floats over scrollable main) */}
-      <footer className="hidden lg:block lg:fixed lg:bottom-3 lg:inset-x-3 lg:z-30 pointer-events-none select-none">
+      <footer
+        aria-hidden={isSettingsOrPerformance}
+        className={`hidden lg:block lg:fixed lg:bottom-3 lg:inset-x-3 lg:z-30 pointer-events-none select-none transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          isSettingsOrPerformance
+            ? 'opacity-0 translate-y-full'
+            : 'opacity-100 translate-y-0'
+        }`}
+      >
         <div className="relative">
           {currentTrack && (
             <div
@@ -273,7 +311,11 @@ export const FloatingPlayerDock: React.FC = () => {
               }}
             />
           )}
-          <div className="ios-clear-glass pointer-events-auto relative h-[82px] w-full rounded-[26px] border border-white/80 dark:border-white/30 px-5 flex items-center justify-between gap-4 overflow-hidden">
+          <div
+            className={`ios-clear-glass relative h-[82px] w-full rounded-[26px] border border-white/80 dark:border-white/30 px-5 flex items-center justify-between gap-4 overflow-hidden ${
+              isSettingsOrPerformance ? 'pointer-events-none' : 'pointer-events-auto'
+            }`}
+          >
             {currentTrack && (
               <div
                 aria-hidden="true"
@@ -331,6 +373,18 @@ export const FloatingPlayerDock: React.FC = () => {
                 }`}
               >
                 <Heart className={`w-4 h-4 ${liked ? 'fill-white' : ''}`} strokeWidth={1.85} />
+              </button>
+            )}
+
+            {twinRoom && (
+              <button
+                type="button"
+                onClick={() => setIsTwinModalOpen(true)}
+                aria-label={`Buka Ruang Nocty Twin (${twinRoom.participants.length} orang)`}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/12 hover:bg-white/20 border border-white/20 text-[11px] font-semibold text-white active:scale-[0.96] transition-transform shrink-0 whitespace-nowrap"
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                <span>🎧 Nocty Twin · {twinRoom.participants.length} Orang</span>
               </button>
             )}
           </div>
@@ -579,12 +633,12 @@ export const FloatingPlayerDock: React.FC = () => {
       </footer>
 
       {/* Sleep Timer Overlay (Tahoe 26 Liquid Glass + Soft Ambient Bleed) */}
-      {isSleepOverlayOpen && (
+      {sleepTransition.shouldRender && (
         <div
-          className="fixed inset-0 z-50 bg-black/35 dark:bg-black/45"
+          className={`fixed inset-0 z-50 bg-black/65 backdrop-blur-md flex items-end lg:items-end justify-center lg:justify-end p-3 sm:p-4 pb-24 lg:pb-[100px] ${sleepTransition.backdropClass}`}
           onClick={() => setIsSleepOverlayOpen(false)}
         >
-          <div className="fixed inset-x-3 bottom-[156px] mx-auto max-w-[360px] lg:inset-x-auto lg:bottom-[100px] lg:right-4 lg:w-[320px]">
+          <div className="relative w-full max-w-[360px] lg:w-[320px]">
             {currentTrack && (
               <div
                 aria-hidden="true"
@@ -599,7 +653,7 @@ export const FloatingPlayerDock: React.FC = () => {
               aria-modal="true"
               aria-label="Pengaturan Sleep Timer"
               onClick={(e) => e.stopPropagation()}
-              className="tahoe-modal-glass ios-drawer-enter relative rounded-[26px] border border-white/80 dark:border-white/30 p-4 overflow-hidden"
+              className={`tahoe-modal-glass relative w-full max-h-[80dvh] flex flex-col rounded-[24px] border border-white/80 dark:border-white/30 p-4 sm:p-6 overflow-hidden ${sleepTransition.panelClass}`}
             >
               <div className="relative z-10">
               <div className="flex items-start justify-between gap-3">

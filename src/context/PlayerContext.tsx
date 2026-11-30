@@ -192,6 +192,8 @@ interface PlayerContextValue {
   setIsZenMode: (value: boolean) => void;
   isCreatePlaylistOpen: boolean;
   setIsCreatePlaylistOpen: (open: boolean) => void;
+  hasOpenModal: boolean;
+  registerOpenModal: () => () => void;
 
   // Library & Collections
   localTracks: Track[];
@@ -400,6 +402,17 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [rightPanelTab, setRightPanelTab] = useState<RightPanelTab>(null);
   const [isZenMode, setIsZenMode] = useState(false);
   const [isCreatePlaylistOpen, setIsCreatePlaylistOpen] = useState(false);
+  const [openModalCount, setOpenModalCount] = useState(0);
+
+  const registerOpenModal = useCallback(() => {
+    setOpenModalCount((prev) => prev + 1);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      setOpenModalCount((prev) => Math.max(0, prev - 1));
+    };
+  }, []);
 
   // Detect virtual soft keyboard on mobile WebView / mobile browsers (< lg)
   useEffect(() => {
@@ -532,11 +545,14 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
-  // Dual Audio Engine Pools (2 YouTube IFrame Decks + 2 HTML5 <audio> Elements for true overlapping cross-fade)
+  // Dual Audio Engine Pools (2 YouTube IFrame Decks + 2 DOM-mounted HTML5 <audio> Elements for uninterrupted background playback & cross-fade)
+  const html5ElementSlot0Ref = useRef<HTMLAudioElement | null>(null);
+  const html5ElementSlot1Ref = useRef<HTMLAudioElement | null>(null);
   const html5PoolRef = useRef<[HTMLAudioElement | null, HTMLAudioElement | null]>([null, null]);
   const activeHtml5SlotRef = useRef<0 | 1>(0);
   const html5FadeTimersRef = useRef<[number | null, number | null]>([null, null]);
   const html5FadeGainRef = useRef<[number, number]>([1, 1]);
+  const mediaSessionArtCacheRef = useRef<Record<string, string>>({});
 
   const ytDeckWrapperRefs = useRef<[HTMLDivElement | null, HTMLDivElement | null]>([null, null]);
   const ytPlayersRef = useRef<[YTPlayerInstance | null, YTPlayerInstance | null]>([null, null]);
@@ -1038,17 +1054,23 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     playing: boolean;
   }>({ trackId: null, sec: -1, dur: 0, playing: false });
 
-  // Web Media Session API integration (512x512 squircle artwork + responsive system/TWS controls)
+  // Web Media Session API integration (512x512 artwork + full play/pause/prev/next handlers refreshed on every play/pause)
   useEffect(() => {
-    if (!('mediaSession' in navigator)) return;
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
     if (!currentTrack) {
-      navigator.mediaSession.metadata = null;
+      try {
+        navigator.mediaSession.metadata = null;
+        navigator.mediaSession.playbackState = 'none';
+      } catch {
+        // Ignore
+      }
       lastMediaSessionPosRef.current = { trackId: null, sec: -1, dur: 0, playing: false };
       return;
     }
 
     let cancelled = false;
     const baseArt = currentTrack.coverUrl;
+    const cachedSquircle = mediaSessionArtCacheRef.current[baseArt];
     const buildMetadata = (artworkSrc: string, mimeType: string) =>
       new MediaMetadata({
         title: currentTrack.title,
@@ -1061,16 +1083,26 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ],
       });
 
-    navigator.mediaSession.metadata = buildMetadata(baseArt, 'image/jpeg');
+    try {
+      navigator.mediaSession.metadata = cachedSquircle
+        ? buildMetadata(cachedSquircle, 'image/png')
+        : buildMetadata(baseArt, 'image/jpeg');
+      navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
+    } catch {
+      // Ignore if MediaMetadata rejected
+    }
 
-    generateSquircleArtworkDataUrl(baseArt, 512).then((squircleUrl) => {
-      if (cancelled || !squircleUrl || squircleUrl === baseArt) return;
-      try {
-        navigator.mediaSession.metadata = buildMetadata(squircleUrl, 'image/png');
-      } catch {
-        // Ignore if metadata update rejected
-      }
-    });
+    if (!cachedSquircle) {
+      generateSquircleArtworkDataUrl(baseArt, 512).then((squircleUrl) => {
+        if (cancelled || !squircleUrl || squircleUrl === baseArt) return;
+        mediaSessionArtCacheRef.current[baseArt] = squircleUrl;
+        try {
+          navigator.mediaSession.metadata = buildMetadata(squircleUrl, 'image/png');
+        } catch {
+          // Ignore if metadata update rejected
+        }
+      });
+    }
 
     const registerHandler = (
       action: MediaSessionAction,
@@ -1107,7 +1139,14 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return () => {
       cancelled = true;
     };
-  }, [currentTrack?.id, currentTrack?.title, currentTrack?.artist, currentTrack?.coverUrl]);
+  }, [
+    currentTrack?.id,
+    currentTrack?.title,
+    currentTrack?.artist,
+    currentTrack?.album,
+    currentTrack?.coverUrl,
+    isPlaying,
+  ]);
 
   useEffect(() => {
     if (!('mediaSession' in navigator)) return;
@@ -2593,13 +2632,16 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return () => window.clearInterval(timer);
   }, [activeEngine, isPlaying, isBuffering, fadeInYtDeck, triggerEndOfTrackCrossfade]);
 
-  // Initialize Dual HTML5 <audio> Pool (Slot 0 & Slot 1) for overlapping MP3/stream cross-fades
+  // Bind Root DOM-Mounted Dual HTML5 <audio> Pool (Slot 0 & Slot 1) — never paused or reset on visibilitychange / pagehide
   useEffect(() => {
     const cleanups: Array<() => void> = [];
 
     ([0, 1] as const).forEach((slotIdx) => {
-      const audio = new Audio();
+      const domAudio =
+        slotIdx === 0 ? html5ElementSlot0Ref.current : html5ElementSlot1Ref.current;
+      const audio = domAudio || new Audio();
       audio.preload = 'auto';
+      audio.setAttribute('playsinline', '');
       audio.volume = isMutedRef.current ? 0 : volumeRef.current;
       html5PoolRef.current[slotIdx] = audio;
 
@@ -4089,6 +4131,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setIsZenMode,
     isCreatePlaylistOpen,
     setIsCreatePlaylistOpen,
+    hasOpenModal: openModalCount > 0,
+    registerOpenModal,
     localTracks,
     trackRegistry,
     registerTracks,
@@ -4204,6 +4248,22 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   return (
     <PlayerContext.Provider value={value}>
+      {/* Persistent Root HTML5 <audio> Pool (continues playing across background tabs & lock screen) */}
+      <audio
+        ref={html5ElementSlot0Ref}
+        playsInline
+        preload="auto"
+        aria-hidden="true"
+        className="hidden"
+      />
+      <audio
+        ref={html5ElementSlot1Ref}
+        playsInline
+        preload="auto"
+        aria-hidden="true"
+        className="hidden"
+      />
+
       {/* Hidden Dual-Deck YouTube IFrame Audio Engine (Official Audio synced with LRCLIB) */}
       <div
         aria-hidden="true"

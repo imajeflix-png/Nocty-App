@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useNetworkMode } from '../context/NetworkModeContext';
 import { usePlayer } from '../context/PlayerContext';
+import { useModalTransition } from '../hooks/useModalTransition';
 import {
   EQ_BANDS,
   EQ_PRESETS,
@@ -88,6 +89,7 @@ export const ControlPanelModal: React.FC<ControlPanelModalProps> = ({
   const [eqState, setEqState] = useState<EqSettingsSnapshot>(() => getEqualizerState());
   const [subView, setSubView] = useState<'main' | 'speed'>('main');
   const [activeSleepMinutes, setActiveSleepMinutes] = useState<number | null>(null);
+  const modalTransition = useModalTransition(isOpen);
 
   useEffect(() => {
     setEqState(getEqualizerState());
@@ -106,7 +108,7 @@ export const ControlPanelModal: React.FC<ControlPanelModalProps> = ({
     }
   }, [sleepTimerMode]);
 
-  if (!isOpen) return null;
+  if (!modalTransition.shouldRender) return null;
 
   const { primary, secondary } = ambientPalette;
   const macros = getEqualizerMacroValues(eqState.gains);
@@ -114,7 +116,7 @@ export const ControlPanelModal: React.FC<ControlPanelModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/45"
+      className={`fixed inset-0 z-40 flex items-end sm:items-center justify-center p-2.5 sm:p-4 bg-black/65 backdrop-blur-md ${modalTransition.backdropClass}`}
       onClick={onClose}
     >
       <div className="relative w-full sm:max-w-[460px]" onClick={(e) => e.stopPropagation()}>
@@ -132,13 +134,13 @@ export const ControlPanelModal: React.FC<ControlPanelModalProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label="Panel Kontrol Now Playing"
-          className="on-artwork ios-drawer-enter relative w-full max-h-[88dvh] flex flex-col bg-[#121216]/85 backdrop-blur-2xl border border-white/[0.18] rounded-t-[28px] sm:rounded-[28px] shadow-[0_24px_60px_rgba(0,0,0,0.65)] overflow-hidden text-white"
+          className={`on-artwork relative w-full max-h-[80dvh] flex flex-col bg-[#121216]/85 backdrop-blur-2xl border border-white/[0.18] rounded-[24px] p-4 sm:p-6 shadow-[0_24px_60px_rgba(0,0,0,0.65)] overflow-hidden text-white ${modalTransition.panelClass}`}
         >
           {/* Grab Handle */}
-          <div className="sm:hidden w-10 h-1 rounded-full bg-white/30 mx-auto mt-2.5 shrink-0" />
+          <div className="sm:hidden w-10 h-1 rounded-full bg-white/30 mx-auto mb-2 shrink-0" />
 
           {/* Header */}
-          <header className="flex items-center justify-between gap-3 px-5 pt-3.5 pb-3 border-b border-white/[0.10] shrink-0">
+          <header className="flex items-center justify-between gap-3 pb-3 border-b border-white/[0.10] shrink-0">
             <div className="flex items-center gap-2.5 min-w-0">
               {subView === 'speed' && (
                 <button
@@ -174,7 +176,7 @@ export const ControlPanelModal: React.FC<ControlPanelModalProps> = ({
           </header>
 
           {/* Scrollable Body */}
-          <div className="nocty-scroll-container flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-5">
+          <div className="nocty-scroll-container flex-1 min-h-0 overflow-y-auto pt-3.5 space-y-4">
             {subView === 'speed' ? (
               <div className="space-y-4">
                 <div className="grid grid-cols-3 gap-2.5">

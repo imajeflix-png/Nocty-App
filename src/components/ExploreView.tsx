@@ -172,13 +172,13 @@ export const ExploreView: React.FC = () => {
   const showCuratedLoading = isChannelLoading || (isTrendingLoading && channelTracks.length === 0);
 
   return (
-    <div className="space-y-8 pb-44 lg:pb-12">
-      <div className="space-y-4">
+    <div className="space-y-5 sm:space-y-8 pb-44 sm:pb-48 lg:pb-12">
+      <div className="space-y-3.5 sm:space-y-4">
         <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold text-white tracking-tight">
+          <h1 className="font-display text-[22px] sm:text-3xl font-bold text-white tracking-tight">
             Cari &amp; Jelajahi
           </h1>
-          <p className="mt-1 text-sm text-white/55">
+          <p className="mt-1 text-[12.5px] sm:text-sm text-white/55">
             Temukan jutaan lagu Indonesia, Barat, K-Pop, J-Pop, hingga koleksi MP3 lokal secara penuh.
           </p>
         </div>
@@ -318,9 +318,9 @@ export const ExploreView: React.FC = () => {
       </div>
 
       {/* Section 1: Koleksi Lokal */}
-      <section className="space-y-3">
+      <section className="space-y-2.5 sm:space-y-3">
         <div className="flex items-center justify-between gap-4">
-          <h2 className="font-display text-base font-bold text-white">Koleksi Lokal</h2>
+          <h2 className="font-display text-[17px] sm:text-base font-bold text-white">Koleksi Lokal</h2>
           <div className="flex items-center gap-3">
             <span className="font-mono-tabular text-xs text-white/45">{localSearchMatches.length} lagu</span>
             <input
@@ -366,9 +366,9 @@ export const ExploreView: React.FC = () => {
 
       {/* Matched Cached Lyrics */}
       {lyricLibraryMatches.length > 0 && (
-        <section className="space-y-3">
+        <section className="space-y-2.5 sm:space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="font-display text-base font-bold text-white">Cocok Berdasarkan Lirik</h2>
+            <h2 className="font-display text-[17px] sm:text-base font-bold text-white">Cocok Berdasarkan Lirik</h2>
             <span className="font-mono-tabular text-xs text-white/45">
               {lyricLibraryMatches.length} lagu
             </span>
@@ -389,9 +389,9 @@ export const ExploreView: React.FC = () => {
       )}
 
       {/* Section 2: Search Results OR Dynamic Curated Browse Feed */}
-      <section className="space-y-3">
+      <section className="space-y-2.5 sm:space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="font-display text-base font-bold text-white">
+          <h2 className="font-display text-[17px] sm:text-base font-bold text-white">
             {searchQuery.trim() ? 'Hasil Pencarian Online' : activeChannelLabel}
           </h2>
           {searchQuery.trim() ? (

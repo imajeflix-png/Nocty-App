@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
+import { useModalTransition } from '../hooks/useModalTransition';
 
 export const CreatePlaylistModal: React.FC = () => {
   const {
@@ -13,6 +14,7 @@ export const CreatePlaylistModal: React.FC = () => {
   } = usePlayer();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const modalTransition = useModalTransition(isCreatePlaylistOpen);
 
   useEffect(() => {
     if (!isCreatePlaylistOpen) {
@@ -21,7 +23,7 @@ export const CreatePlaylistModal: React.FC = () => {
     }
   }, [isCreatePlaylistOpen]);
 
-  if (!isCreatePlaylistOpen) return null;
+  if (!modalTransition.shouldRender) return null;
 
   const { primary, secondary } = ambientPalette;
 
@@ -35,7 +37,7 @@ export const CreatePlaylistModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/30 dark:bg-black/45"
+      className={`fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/65 backdrop-blur-md ${modalTransition.backdropClass}`}
       onClick={() => setIsCreatePlaylistOpen(false)}
     >
       <div className="relative w-full max-w-md" onClick={(e) => e.stopPropagation()}>
@@ -52,9 +54,9 @@ export const CreatePlaylistModal: React.FC = () => {
           role="dialog"
           aria-modal="true"
           aria-labelledby="create-playlist-title"
-          className="tahoe-modal-glass ios-drawer-enter relative w-full rounded-[26px] border border-white/80 dark:border-white/30 p-6"
+          className={`tahoe-modal-glass relative w-full max-h-[80dvh] flex flex-col overflow-y-auto nocty-scroll-container rounded-[24px] border border-white/80 dark:border-white/30 p-4 sm:p-6 ${modalTransition.panelClass}`}
         >
-          <div className="flex items-center justify-between mb-5">
+          <div className="flex items-center justify-between mb-4">
             <h2 id="create-playlist-title" className="font-display text-lg font-semibold text-white">
               Buat Playlist Baru
             </h2>

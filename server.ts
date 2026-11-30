@@ -1,8 +1,10 @@
 import express from 'express';
 import fs from 'fs';
+import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { attachNoctyTwinServer } from './serverTwin.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1339,7 +1341,9 @@ ${JSON.stringify(candidatesSlice)}`;
   }
 
   const port = Number(process.env.PORT) || 3000;
-  app.listen(port, '0.0.0.0', () => {
+  const httpServer = http.createServer(app);
+  attachNoctyTwinServer(httpServer, app);
+  httpServer.listen(port, '0.0.0.0', () => {
     console.log(`Nocty server listening on http://0.0.0.0:${port}`);
   });
 }

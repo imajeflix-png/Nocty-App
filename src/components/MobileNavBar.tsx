@@ -27,6 +27,7 @@ export const MobileNavBar: React.FC = () => {
     isSearching,
     recentSearches,
     recordRecentSearch,
+    hasOpenModal,
   } = usePlayer();
 
   const [isSearchExpanded, setIsSearchExpanded] = useState(false);
@@ -151,6 +152,9 @@ export const MobileNavBar: React.FC = () => {
   const trimmedQuery = localInput.trim() || searchQuery.trim();
   const hideDockForKeyboard =
     !isSearchExpanded && (isMobileSearchFocused || isMobileKeyboardOpen);
+  const hideDockOnSettingsOrModal =
+    !isSearchExpanded &&
+    (activeView === 'settings' || activeView === 'performance' || hasOpenModal);
 
   if (hideDockForKeyboard) {
     return null;
@@ -263,13 +267,22 @@ export const MobileNavBar: React.FC = () => {
       )}
 
       {/* GlassEffectContainer: Apple iOS 26 Liquid Glass Bottom Dock + Search Orb */}
-      <div className="fixed bottom-4 left-4 right-4 z-50 lg:hidden h-14 pointer-events-none">
+      <div
+        aria-hidden={hideDockOnSettingsOrModal}
+        className={`fixed bottom-4 left-4 right-4 z-50 lg:hidden h-14 pointer-events-none transition-[transform,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          hideDockOnSettingsOrModal
+            ? 'opacity-0 translate-y-12'
+            : 'opacity-100 translate-y-0'
+        }`}
+      >
         {!isSearchExpanded ? (
-          <div className="ios-island-enter flex items-center gap-2.5 h-full w-full">
+          <div className="flex items-center gap-2.5 h-full w-full">
             {/* Floating Element 1: Primary 4-Tab .glassEffect(.regular.interactive(), in: .capsule) */}
             <nav
               aria-label="Navigasi seluler"
-              className="ios26-glass-dock pointer-events-auto flex-1 min-w-0 h-14 px-1.5 py-1.5 rounded-full bg-white/95 dark:bg-[#0B0B0F]/92 backdrop-blur-2xl border border-black/[0.08] dark:border-white/[0.22] shadow-[0_10px_28px_rgba(15,23,42,0.14)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.85)]"
+              className={`ios26-glass-dock flex-1 min-w-0 h-14 px-1.5 py-1.5 rounded-full bg-white/95 dark:bg-[#0B0B0F]/92 backdrop-blur-2xl border border-black/[0.08] dark:border-white/[0.22] shadow-[0_10px_28px_rgba(15,23,42,0.14)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.85)] ${
+                hideDockOnSettingsOrModal ? 'pointer-events-none' : 'pointer-events-auto'
+              }`}
             >
               <div className="relative z-10 grid grid-cols-4 gap-1 h-full">
                 {/* Focus Element 1: Morphing 3D Refractive Tab Lens (SVG edge refraction + scale-[1.06]) */}
@@ -289,6 +302,7 @@ export const MobileNavBar: React.FC = () => {
                     <button
                       key={tab.id}
                       type="button"
+                      tabIndex={hideDockOnSettingsOrModal ? -1 : undefined}
                       onClick={tab.onClick}
                       aria-current={tab.active ? 'page' : undefined}
                       className={`group relative z-10 flex flex-col items-center justify-center gap-0.5 h-full rounded-full transition-transform duration-200 ease-[cubic-bezier(0.2,0.8,0.2,1)] active:scale-[0.95] hover:scale-[1.03] hover:shadow-[inset_0_1px_1px_rgba(255,255,255,0.55)] active:shadow-[inset_0_1px_1.5px_rgba(255,255,255,0.75)] min-w-0 ${
@@ -310,9 +324,12 @@ export const MobileNavBar: React.FC = () => {
             {/* Focus Element 2: Interactive Circular Search Orb (SVG edge refraction + specular shimmer) */}
             <button
               type="button"
+              tabIndex={hideDockOnSettingsOrModal ? -1 : undefined}
               onClick={openSearchOrb}
               aria-label="Buka pencarian"
-              className="ios26-search-orb pointer-events-auto w-14 h-14 shrink-0 rounded-full flex items-center justify-center text-white bg-white/95 dark:bg-[#0B0B0F]/92 backdrop-blur-2xl border border-black/[0.08] dark:border-white/[0.22] shadow-[0_10px_28px_rgba(15,23,42,0.14)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.85)] active:scale-[0.95] hover:scale-[1.03]"
+              className={`ios26-search-orb w-14 h-14 shrink-0 rounded-full flex items-center justify-center text-white bg-white/95 dark:bg-[#0B0B0F]/92 backdrop-blur-2xl border border-black/[0.08] dark:border-white/[0.22] shadow-[0_10px_28px_rgba(15,23,42,0.14)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.85)] active:scale-[0.95] hover:scale-[1.03] ${
+                hideDockOnSettingsOrModal ? 'pointer-events-none' : 'pointer-events-auto'
+              }`}
             >
               <Search className="w-5 h-5" strokeWidth={2} />
             </button>

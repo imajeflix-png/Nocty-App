@@ -1,5 +1,14 @@
 import React from 'react';
-import { ArrowUpRight, ChevronRight } from 'lucide-react';
+import {
+  ArrowUpRight,
+  ChevronRight,
+  Flame,
+  Headphones,
+  Image as ImageIcon,
+  MessageSquareHeart,
+  Plane,
+  Sparkles,
+} from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
 import { formatDuration } from '../utils/audioUtils';
 import { triggerHaptic } from '../utils/haptics';
@@ -13,8 +22,11 @@ export const StudioView: React.FC = () => {
     currentTrack,
     queueTracks,
     setIsSlipModalOpen,
+    setIsLyricCardOpen,
     setIsTwinModalOpen,
     setIsWeeklyAuraOpen,
+    setIsWhisperComposerOpen,
+    pushToast,
   } = usePlayer();
 
   const previewTracks = [
@@ -25,19 +37,37 @@ export const StudioView: React.FC = () => {
 
   const totalSec = previewTracks.reduce((sum, item) => sum + (item.duration || 180), 0);
 
+  const openLyricCard = () => {
+    triggerHaptic(12);
+    if (!currentTrack) {
+      pushToast('Putar lagu terlebih dahulu untuk membuat Kartu Lirik', 'info');
+      return;
+    }
+    setIsLyricCardOpen(true);
+  };
+
+  const openWhisper = () => {
+    triggerHaptic(12);
+    if (!currentTrack) {
+      pushToast('Putar lagu terlebih dahulu untuk mengirim Lyric Whisper', 'info');
+      return;
+    }
+    setIsWhisperComposerOpen(true);
+  };
+
   return (
-    <div className="relative max-w-2xl mx-auto pb-44 lg:pb-12 space-y-12">
+    <div className="relative max-w-3xl mx-auto pt-3 sm:pt-4 lg:pt-0 pb-44 sm:pb-48 lg:pb-12 space-y-5 sm:space-y-8">
       {/* 1. Editorial Header */}
-      <header className="pt-2 space-y-1.5">
-        <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-white">
+      <header className="space-y-1 sm:space-y-1.5">
+        <h1 className="font-display text-[24px] sm:text-4xl font-bold tracking-tight text-white">
           Nocty Studio
         </h1>
-        <p className="text-sm text-zinc-400">
-          Cetak struk musik, dengarkan bersama, dan arsipkan selera audio.
+        <p className="text-[12.5px] sm:text-sm text-zinc-400">
+          Cetak struk musik, poster lirik, dengar bareng, dan arsipkan selera audio.
         </p>
       </header>
 
-      {/* 2. Primary Visual Showcase: Slip Nocty (Unboxed, physical paper floating on dark surface) */}
+      {/* 2. Primary Visual Showcase: Slip Nocty (5 Template Lengkap) */}
       <section aria-label="Slip Nocty Showcase">
         <button
           type="button"
@@ -45,30 +75,30 @@ export const StudioView: React.FC = () => {
             triggerHaptic(12);
             setIsSlipModalOpen(true);
           }}
-          className="group w-full text-left flex flex-col sm:flex-row sm:items-center gap-8 sm:gap-10 py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/30 rounded-2xl"
+          className="ios-liquid-glass group w-full text-left rounded-[24px] sm:rounded-[26px] p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-8 active:scale-[0.99] transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/30"
         >
           {/* Physical Tilted Receipt Paper Preview */}
           <div
             aria-hidden="true"
-            className="on-artwork relative mx-auto sm:mx-0 w-[200px] sm:w-[210px] shrink-0 -rotate-[2.5deg] group-hover:rotate-0 group-hover:-translate-y-1 transition-all duration-300 ease-out"
+            className="on-artwork relative mx-auto sm:mx-0 w-[160px] sm:w-[196px] shrink-0 -rotate-[2.5deg] group-hover:rotate-0 group-hover:-translate-y-1 transition-transform duration-300 ease-out"
           >
             <div
-              className="rounded-sm px-4 py-4 shadow-[0_28px_60px_rgba(0,0,0,0.85),0_8px_20px_rgba(0,0,0,0.5)] border border-black/10"
+              className="rounded-sm px-4 py-3.5 shadow-[0_24px_50px_rgba(0,0,0,0.65),0_6px_16px_rgba(0,0,0,0.4)] border border-black/10"
               style={{
                 backgroundColor: '#F5F3EC',
                 color: '#141418',
               }}
             >
-              <div className="flex items-center justify-between border-b border-dashed border-black/25 pb-2">
+              <div className="flex items-center justify-between border-b border-dashed border-black/25 pb-1.5">
                 <span className="font-mono-tabular text-[10px] font-bold tracking-[0.18em] uppercase">
                   NOCTY
                 </span>
                 <span className="font-mono-tabular text-[9px] tracking-wider opacity-60">
-                  SLIP · 9:16
+                  5 TEMPLATE · 9:16
                 </span>
               </div>
 
-              <div className="mt-3 space-y-2 font-mono-tabular text-[10px]">
+              <div className="mt-2.5 space-y-1.5 font-mono-tabular text-[10px]">
                 {previewTracks.map((item, idx) => (
                   <div key={idx} className="flex items-baseline justify-between gap-2">
                     <span className="truncate font-medium">
@@ -81,13 +111,13 @@ export const StudioView: React.FC = () => {
                 ))}
               </div>
 
-              <div className="mt-3 pt-2 border-t border-dashed border-black/25 flex items-center justify-between font-mono-tabular text-[9.5px]">
+              <div className="mt-2.5 pt-2 border-t border-dashed border-black/25 flex items-center justify-between font-mono-tabular text-[9.5px]">
                 <span className="uppercase tracking-wider opacity-65">TOTAL</span>
                 <span className="font-semibold">{formatDuration(totalSec)}</span>
               </div>
 
-              <div className="mt-3 pt-2.5 border-t border-black/15">
-                <div className="flex items-end justify-between h-8 gap-[1.5px]">
+              <div className="mt-2.5 pt-2 border-t border-black/15">
+                <div className="flex items-end justify-between h-7 gap-[1.5px]">
                   {BARCODE_PATTERN.map((w, idx) => (
                     <span
                       key={idx}
@@ -99,7 +129,7 @@ export const StudioView: React.FC = () => {
                     />
                   ))}
                 </div>
-                <p className="mt-1.5 text-center font-mono-tabular text-[8px] tracking-[0.26em] opacity-70">
+                <p className="mt-1 text-center font-mono-tabular text-[8px] tracking-[0.26em] opacity-70">
                   NCT-0194-882
                 </p>
               </div>
@@ -107,71 +137,165 @@ export const StudioView: React.FC = () => {
           </div>
 
           {/* Editorial Copy & Minimal Action */}
-          <div className="flex-1 space-y-3 text-center sm:text-left">
-            <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
-              Slip Nocty
+          <div className="flex-1 min-w-0 space-y-2 sm:space-y-2.5 text-center sm:text-left">
+            <p className="text-[10.5px] sm:text-[11px] font-bold uppercase tracking-[0.14em] text-zinc-400">
+              Studio Utama · 5 Template 9:16
+            </p>
+            <h2 className="font-display text-[20px] sm:text-3xl font-bold tracking-tight text-white">
+              Slip Nocty (5 Template)
             </h2>
-            <p className="text-sm text-zinc-400 leading-relaxed">
-              Cetak kartu struk musik 9:16 siap bagikan lengkap dengan barcode yang bisa dipindai.
+            <p className="text-[12.5px] sm:text-sm text-zinc-400 leading-relaxed">
+              Denim &amp; Gingham, Struk Kasir, Nocturnal Aura, Editorial Vinyl, hingga Minimalist Glass lengkap dengan barcode Code 128 dan spidol coret.
             </p>
             <div className="pt-1">
-              <span className="inline-flex items-center gap-1.5 text-sm font-medium text-white group-hover:translate-x-1 transition-transform">
-                <span>Buka Editor</span>
-                <ArrowUpRight className="w-4 h-4 text-zinc-400 group-hover:text-white transition-colors" strokeWidth={2} />
+              <span className="inline-flex items-center gap-1.5 px-4 py-2 sm:py-2 rounded-full bg-white text-[#0B0B0D] text-[13px] sm:text-xs font-semibold shadow-sm group-hover:translate-x-0.5 transition-transform">
+                <span>Buka Editor Slip</span>
+                <ArrowUpRight className="w-3.5 h-3.5" strokeWidth={2.2} />
               </span>
             </div>
           </div>
         </button>
       </section>
 
-      {/* 3. Secondary Editorial Hairline List (No boxes, no colored icons, no neon badges) */}
-      <section aria-label="Fitur Studio Lainnya" className="border-t border-white/[0.08]">
-        <button
-          type="button"
-          onClick={() => {
-            triggerHaptic(12);
-            setIsTwinModalOpen(true);
-          }}
-          className="group w-full py-5 border-b border-white/[0.08] flex items-center justify-between gap-4 text-left hover:bg-white/[0.02] px-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/30"
-        >
-          <div className="space-y-1">
-            <h3 className="font-display text-lg font-semibold tracking-tight text-white">
-              Nocty Twin
-            </h3>
-            <p className="text-sm text-zinc-400 leading-snug">
-              Dengarkan lagu secara sinkron bersama teman dalam satu sesi real-time
-            </p>
-          </div>
-          <ChevronRight
-            className="w-5 h-5 text-zinc-500 group-hover:text-white group-hover:translate-x-0.5 transition-all shrink-0"
-            strokeWidth={1.85}
-          />
-        </button>
+      {/* 3. Responsive Studio Feature Grid (Single Cohesive Page, Zero Overlapping Popups) */}
+      <section aria-label="Fitur Kreatif dan Sosial Studio" className="space-y-2.5 sm:space-y-3">
+        <h2 className="px-1 text-xs font-semibold uppercase tracking-wider text-white/50">
+          Alat Kreatif &amp; Sosial
+        </h2>
 
-        <button
-          type="button"
-          onClick={() => {
-            triggerHaptic(12);
-            setIsWeeklyAuraOpen(true);
-          }}
-          className="group w-full py-5 border-b border-white/[0.08] flex items-center justify-between gap-4 text-left hover:bg-white/[0.02] px-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/30"
-        >
-          <div className="space-y-1">
-            <h3 className="font-display text-lg font-semibold tracking-tight text-white">
-              Weekly Aura
-            </h3>
-            <p className="text-sm text-zinc-400 leading-snug">
-              Ringkasan suasana hati mingguan dan poster musik 9:16
-            </p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
+          {/* Kartu Lirik & Foto Kaca */}
+          <button
+            type="button"
+            onClick={openLyricCard}
+            className="ios-liquid-glass group rounded-[20px] sm:rounded-[22px] p-3.5 sm:p-4 flex items-center justify-between gap-3 sm:gap-3.5 text-left active:scale-[0.98] transition-transform"
+          >
+            <div className="flex items-center gap-3 sm:gap-3.5 min-w-0">
+              <span className="w-11 h-11 rounded-[14px] bg-sky-500/18 border border-sky-400/30 text-sky-400 flex items-center justify-center shrink-0">
+                <ImageIcon className="w-5 h-5" strokeWidth={1.9} />
+              </span>
+              <div className="min-w-0">
+                <h3 className="font-display text-sm sm:text-base font-bold text-white truncate">
+                  Kartu Lirik &amp; Foto Kaca
+                </h3>
+                <p className="text-xs text-zinc-400 leading-snug mt-0.5">
+                  3 gaya kartu Apple Music, foto galeri &amp; 3 pilihan font 9:16
+                </p>
+              </div>
+            </div>
+            <ChevronRight className="w-4 h-4 text-zinc-500 group-hover:text-white shrink-0 transition-colors" strokeWidth={2} />
+          </button>
+
+          {/* Nocty Twin */}
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic(12);
+              setIsTwinModalOpen(true);
+            }}
+            className="ios-liquid-glass group rounded-[20px] sm:rounded-[22px] p-3.5 sm:p-4 flex items-center justify-between gap-3 sm:gap-3.5 text-left active:scale-[0.98] transition-transform"
+          >
+            <div className="flex items-center gap-3 sm:gap-3.5 min-w-0">
+              <span className="w-10 h-10 sm:w-11 sm:h-11 rounded-[14px] bg-rose-500/18 border border-rose-400/30 text-rose-400 flex items-center justify-center shrink-0">
+                <Headphones className="w-5 h-5" strokeWidth={1.9} />
+              </span>
+              <div className="min-w-0">
+                <h3 className="font-display text-[14px] sm:text-base font-bold text-white truncate">
+                  Nocty Twin (Dengar Bareng)
+                </h3>
+                <p className="text-[12px] sm:text-xs text-zinc-400 leading-snug mt-0.5">
+                  Dengarkan lagu secara sinkron bersama teman &amp; Tap Heart
+                </p>
+              </div>
+            </div>
+            <ChevronRight className="w-4 h-4 text-zinc-500 group-hover:text-white shrink-0 transition-colors" strokeWidth={2} />
+          </button>
+
+          {/* Weekly Aura */}
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic(12);
+              setIsWeeklyAuraOpen(true);
+            }}
+            className="ios-liquid-glass group rounded-[20px] sm:rounded-[22px] p-3.5 sm:p-4 flex items-center justify-between gap-3 sm:gap-3.5 text-left active:scale-[0.98] transition-transform"
+          >
+            <div className="flex items-center gap-3 sm:gap-3.5 min-w-0">
+              <span className="w-10 h-10 sm:w-11 sm:h-11 rounded-[14px] bg-violet-500/18 border border-violet-400/30 text-violet-400 flex items-center justify-center shrink-0">
+                <Sparkles className="w-5 h-5" strokeWidth={1.9} />
+              </span>
+              <div className="min-w-0">
+                <h3 className="font-display text-[14px] sm:text-base font-bold text-white truncate">
+                  Weekly Aura (Raport Mingguan)
+                </h3>
+                <p className="text-[12px] sm:text-xs text-zinc-400 leading-snug mt-0.5">
+                  Ringkasan suasana hati mingguan &amp; poster statistik 9:16
+                </p>
+              </div>
+            </div>
+            <ChevronRight className="w-4 h-4 text-zinc-500 group-hover:text-white shrink-0 transition-colors" strokeWidth={2} />
+          </button>
+
+          {/* Kirim Lyric Whisper */}
+          <button
+            type="button"
+            onClick={openWhisper}
+            className="ios-liquid-glass group rounded-[20px] sm:rounded-[22px] p-3.5 sm:p-4 flex items-center justify-between gap-3 sm:gap-3.5 text-left active:scale-[0.98] transition-transform"
+          >
+            <div className="flex items-center gap-3 sm:gap-3.5 min-w-0">
+              <span className="w-10 h-10 sm:w-11 sm:h-11 rounded-[14px] bg-amber-500/18 border border-amber-400/30 text-amber-400 flex items-center justify-center shrink-0">
+                <MessageSquareHeart className="w-5 h-5" strokeWidth={1.9} />
+              </span>
+              <div className="min-w-0">
+                <h3 className="font-display text-[14px] sm:text-base font-bold text-white truncate">
+                  Kirim Lyric Whisper
+                </h3>
+                <p className="text-[12px] sm:text-xs text-zinc-400 leading-snug mt-0.5">
+                  Titipkan pesan lirik tersembunyi pada lagu untuk orang spesial
+                </p>
+              </div>
+            </div>
+            <ChevronRight className="w-4 h-4 text-zinc-500 group-hover:text-white shrink-0 transition-colors" strokeWidth={2} />
+          </button>
+        </div>
+      </section>
+
+      {/* 4. Segera Hadir */}
+      <section aria-label="Segera Hadir di Studio" className="space-y-2.5 sm:space-y-3">
+        <h2 className="px-1 text-xs font-semibold uppercase tracking-wider text-white/45">
+          Segera Hadir
+        </h2>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
+          <div className="rounded-[20px] p-3.5 sm:p-4 border border-dashed border-white/[0.14] bg-white/[0.03] flex items-center gap-3 sm:gap-3.5 opacity-80">
+            <span className="w-10 h-10 rounded-[12px] bg-white/[0.08] border border-white/[0.12] text-white/75 flex items-center justify-center shrink-0">
+              <Plane className="w-4 h-4" strokeWidth={1.9} />
+            </span>
+            <div className="min-w-0">
+              <p className="font-display text-sm font-semibold text-white truncate">
+                Boarding Pass
+              </p>
+              <p className="text-xs text-zinc-400 truncate mt-0.5">
+                Tiket perjalanan musik personal · Segera hadir
+              </p>
+            </div>
           </div>
-          <ChevronRight
-            className="w-5 h-5 text-zinc-500 group-hover:text-white group-hover:translate-x-0.5 transition-all shrink-0"
-            strokeWidth={1.85}
-          />
-        </button>
+
+          <div className="rounded-[20px] p-3.5 sm:p-4 border border-dashed border-white/[0.14] bg-white/[0.03] flex items-center gap-3 sm:gap-3.5 opacity-80">
+            <span className="w-10 h-10 rounded-[12px] bg-white/[0.08] border border-white/[0.12] text-white/75 flex items-center justify-center shrink-0">
+              <Flame className="w-4 h-4" strokeWidth={1.9} />
+            </span>
+            <div className="min-w-0">
+              <p className="font-display text-sm font-semibold text-white truncate">
+                Roast My Taste
+              </p>
+              <p className="text-xs text-zinc-400 truncate mt-0.5">
+                Ulasan jenaka selera musikmu · Segera hadir
+              </p>
+            </div>
+          </div>
+        </div>
       </section>
     </div>
   );
 };
-
-

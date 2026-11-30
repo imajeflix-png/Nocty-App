@@ -104,10 +104,10 @@ const HorizontalTrackShelf: React.FC<HorizontalShelfProps> = ({
   };
 
   return (
-    <section className="space-y-3.5">
+    <section className="space-y-3 sm:space-y-3.5">
       <div className="flex items-center justify-between gap-4">
         <div className="flex items-center gap-2 min-w-0">
-          <h2 className="font-display text-lg sm:text-xl font-bold tracking-tight text-white truncate">
+          <h2 className="font-display text-[18px] sm:text-xl font-bold tracking-tight text-white truncate">
             {title}
           </h2>
           {isMoodRefreshing && (
@@ -356,7 +356,7 @@ export const HomeView: React.FC = () => {
     : 'Pilihan Buatmu';
 
   return (
-    <div className="relative space-y-6 sm:space-y-7 pt-4 lg:pt-0 pb-48 lg:pb-12">
+    <div className="relative space-y-4 sm:space-y-7 pt-3 sm:pt-4 lg:pt-0 pb-44 sm:pb-48 lg:pb-12">
       {/* Ambient Color Bleed Halus dari Sampul Lagu */}
       {currentTrack && (
         <div
@@ -373,10 +373,10 @@ export const HomeView: React.FC = () => {
 
       {/* Baris 1: Sapaan Waktu Dinamis + Subjudul Ringkas */}
       <header className="relative z-10 space-y-1">
-        <h1 className="font-display text-[1.75rem] sm:text-3xl font-bold tracking-tight text-white text-balance">
+        <h1 className="font-display text-[22px] sm:text-3xl font-bold tracking-tight text-white text-balance">
           {greeting.title}
         </h1>
-        <p className="text-xs sm:text-sm text-zinc-400 text-balance">{greeting.subtitle}</p>
+        <p className="text-[12.5px] sm:text-sm text-zinc-400 text-balance">{greeting.subtitle}</p>
       </header>
 
       {/* Baris 2: Grid 2 Kolom Quick-Play — 6 Kartu Kaca Mini (2 kolom x 3 baris) */}
@@ -443,7 +443,7 @@ export const HomeView: React.FC = () => {
           triggerHaptic(10);
           setIsSlipModalOpen(true);
         }}
-        className="relative z-10 w-full rounded-[18px] px-4 py-2.5 min-h-[46px] flex items-center justify-between gap-3 text-left transition-transform duration-150 active:scale-[0.99] bg-white/[0.06] hover:bg-white/[0.10] border border-white/[0.12]"
+        className="relative z-10 w-full rounded-[18px] px-3.5 sm:px-4 py-2 sm:py-2.5 min-h-[44px] sm:min-h-[46px] flex items-center justify-between gap-3 text-left transition-transform duration-150 active:scale-[0.99] bg-white/[0.06] hover:bg-white/[0.10] border border-white/[0.12]"
       >
         <div className="flex items-center gap-2.5 min-w-0">
           <span className="shrink-0 flex items-center justify-center" aria-hidden="true">

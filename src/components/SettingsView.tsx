@@ -24,11 +24,64 @@ import { useNetworkMode } from '../context/NetworkModeContext';
 import { usePerformance } from '../context/PerformanceContext';
 import { usePlayer } from '../context/PlayerContext';
 import { useSettings } from '../context/SettingsContext';
+import { useModalTransition } from '../hooks/useModalTransition';
 import {
   getCurrentAppVersion,
   getCurrentAppVersionTag,
 } from '../services/updateService';
 import { IosLiquidGlassSwitch } from './IosLiquidGlassSwitch';
+
+type ParsedChangelogLine = {
+  type: 'heading' | 'bullet' | 'text';
+  text: string;
+};
+
+function stripInlineMarkdown(raw: string): string {
+  return raw
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/(\*\*|__)(.*?)\1/g, '$2')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function parseCleanChangelog(raw?: string | null): ParsedChangelogLine[] {
+  if (!raw || !raw.trim()) return [];
+  const lines = raw.split(/\r?\n/);
+  const result: ParsedChangelogLine[] = [];
+
+  for (const originalLine of lines) {
+    const trimmed = originalLine.trim();
+    if (!trimmed || /^[-_*]{3,}$/.test(trimmed)) continue;
+
+    // Skip redundant top-level title already shown in modal header
+    if (
+      /^#{1,6}\s*(pembaruan\s+nocty|nocty\s+v?\d|rilis\s+nocty)/i.test(trimmed) ||
+      /^pembaruan\s+nocty\s+v?\d/i.test(trimmed)
+    ) {
+      continue;
+    }
+
+    const headingMatch = trimmed.match(/^#{1,6}\s+(.+)$/);
+    if (headingMatch) {
+      const clean = stripInlineMarkdown(headingMatch[1]);
+      if (clean) result.push({ type: 'heading', text: clean });
+      continue;
+    }
+
+    const bulletMatch = trimmed.match(/^(?:[-*•]+|\d+\.)\s+(.+)$/);
+    if (bulletMatch) {
+      const clean = stripInlineMarkdown(bulletMatch[1]);
+      if (clean) result.push({ type: 'bullet', text: clean });
+      continue;
+    }
+
+    const clean = stripInlineMarkdown(trimmed);
+    if (clean) result.push({ type: 'text', text: clean });
+  }
+
+  return result;
+}
 
 export const SettingsView: React.FC = () => {
   const {
@@ -71,6 +124,9 @@ export const SettingsView: React.FC = () => {
   const [isAboutModalOpen, setIsAboutModalOpen] = useState(false);
   const [isUpdateModalOpen, setIsUpdateModalOpen] = useState(false);
   const [isRequestingAll, setIsRequestingAll] = useState(false);
+
+  const updateModalTransition = useModalTransition(Boolean(isUpdateModalOpen && availableUpdate));
+  const aboutModalTransition = useModalTransition(isAboutModalOpen);
 
   useEffect(() => {
     syncBrowserPermissions();
@@ -218,19 +274,21 @@ export const SettingsView: React.FC = () => {
     permissions.camera === 'granted',
   ].filter(Boolean).length;
 
+  const parsedChangelog = parseCleanChangelog(availableUpdate?.changelog);
+
   return (
-    <div className="relative max-w-2xl mx-auto pt-4 lg:pt-0 pb-48 lg:pb-12 space-y-5">
+    <div className="relative max-w-2xl mx-auto pt-3 sm:pt-4 lg:pt-0 pb-6 lg:pb-6 space-y-3.5 sm:space-y-5">
       {/* Compact iOS Settings Header */}
       <div className="flex items-center gap-3">
         <button
           type="button"
           onClick={() => setActiveView('home')}
           aria-label="Kembali ke Beranda"
-          className="w-10 h-10 rounded-full bg-white/90 dark:bg-[#141417] border border-white/80 dark:border-white/[0.09] shadow-[0_8px_24px_rgba(15,23,42,0.06)] dark:shadow-none flex items-center justify-center text-[#007AFF] dark:text-white/85 hover:text-[#0066D6] dark:hover:text-white active:scale-[0.96] transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] shrink-0"
+          className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/90 dark:bg-[#141417] border border-white/80 dark:border-white/[0.09] shadow-[0_8px_24px_rgba(15,23,42,0.06)] dark:shadow-none flex items-center justify-center text-[#007AFF] dark:text-white/85 hover:text-[#0066D6] dark:hover:text-white active:scale-[0.96] transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] shrink-0"
         >
           <ChevronLeft className="w-5 h-5" strokeWidth={2} />
         </button>
-        <h1 className="font-display text-2xl font-bold tracking-tight text-white">
+        <h1 className="font-display text-[20px] sm:text-2xl font-bold tracking-tight text-white">
           Pengaturan
         </h1>
       </div>
@@ -238,7 +296,7 @@ export const SettingsView: React.FC = () => {
       {/* Kartu Header Status */}
       <section
         aria-label="Status Aplikasi Nocty"
-        className="ios-liquid-glass rounded-[22px] p-4 space-y-3.5"
+        className="ios-liquid-glass rounded-[22px] p-3.5 sm:p-4 space-y-3"
       >
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -605,13 +663,13 @@ export const SettingsView: React.FC = () => {
       </section>
 
       {/* Modal Pembaruan Nocty (Tahoe 26 Liquid Glass + Cover Color Bleed) */}
-      {isUpdateModalOpen && availableUpdate && (
+      {updateModalTransition.shouldRender && availableUpdate && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label={`Pembaruan Nocty ${availableUpdate.tagName}`}
           onClick={() => setIsUpdateModalOpen(false)}
-          className="fixed inset-0 z-[82] flex items-center justify-center p-4 bg-black/30 dark:bg-black/45"
+          className={`fixed inset-0 z-[82] flex items-center justify-center p-3 sm:p-4 bg-black/65 backdrop-blur-md ${updateModalTransition.backdropClass}`}
         >
           <div className="relative w-full max-w-md" onClick={(e) => e.stopPropagation()}>
             {currentTrack && (
@@ -623,25 +681,27 @@ export const SettingsView: React.FC = () => {
                 }}
               />
             )}
-            <div className="tahoe-modal-glass ios-drawer-enter relative w-full rounded-[26px] border border-white/80 dark:border-white/30 p-5 sm:p-6 space-y-4">
+            <div
+              className={`tahoe-modal-glass relative w-full max-h-[80dvh] flex flex-col rounded-[24px] border border-white/80 dark:border-white/30 p-4 sm:p-6 gap-3.5 overflow-hidden ${updateModalTransition.panelClass}`}
+            >
               <button
                 type="button"
                 onClick={() => setIsUpdateModalOpen(false)}
                 aria-label="Tutup modal pembaruan"
-                className="absolute top-4 right-4 w-8 h-8 rounded-full bg-black/[0.06] dark:bg-white/10 hover:bg-black/[0.12] dark:hover:bg-white/16 flex items-center justify-center text-white/75 hover:text-white active:scale-[0.96] transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+                className="absolute top-3.5 right-3.5 w-8 h-8 rounded-full bg-black/[0.06] dark:bg-white/10 hover:bg-black/[0.12] dark:hover:bg-white/16 flex items-center justify-center text-white/75 hover:text-white active:scale-[0.96] transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] z-10"
               >
                 <X className="w-4 h-4" strokeWidth={2} />
               </button>
 
-              <div className="flex items-center gap-3.5 pr-8">
-                <div className="on-artwork w-12 h-12 rounded-[15px] bg-[#08080A] border border-white/15 flex items-center justify-center shrink-0">
-                  <AudioWaveform className="w-6 h-6 text-white" strokeWidth={2.1} />
+              <div className="flex items-center gap-3 pr-9 shrink-0">
+                <div className="on-artwork w-11 h-11 sm:w-12 sm:h-12 rounded-[14px] bg-[#08080A] border border-white/15 flex items-center justify-center shrink-0">
+                  <AudioWaveform className="w-5 h-5 sm:w-6 sm:h-6 text-white" strokeWidth={2.1} />
                 </div>
                 <div className="min-w-0">
                   <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#34C759]/18 border border-[#34C759]/40 text-[#34C759]">
                     Update v{availableUpdate.version} Tersedia
                   </span>
-                  <h3 className="font-display text-lg font-bold text-white truncate mt-1">
+                  <h3 className="font-display text-[17px] sm:text-lg font-bold text-white truncate mt-1">
                     {availableUpdate.title}
                   </h3>
                   <p className="text-[11px] text-white/55">
@@ -650,23 +710,61 @@ export const SettingsView: React.FC = () => {
                 </div>
               </div>
 
-              <div className="rounded-2xl bg-[#F4F6FA]/90 dark:bg-white/[0.06] border border-slate-200/70 dark:border-white/[0.12] p-3.5 space-y-1.5">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-white/55">
+              <div className="rounded-2xl bg-[#F4F6FA]/90 dark:bg-white/[0.06] border border-slate-200/70 dark:border-white/[0.12] p-3.5 space-y-2 min-h-0 flex flex-col">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-white/55 shrink-0">
                   Catatan Pembaruan
                 </p>
-                <div className="nocty-scroll-container max-h-48 overflow-y-auto text-xs text-white/85 leading-relaxed whitespace-pre-wrap">
-                  {availableUpdate.changelog ||
-                    'Pembaruan performa, peningkatan stabilitas pemutar audio, dan perbaikan antarmuka terbaru.'}
+                <div className="nocty-scroll-container max-h-[28dvh] sm:max-h-44 overflow-y-auto space-y-1.5 pr-1">
+                  {parsedChangelog.length > 0 ? (
+                    parsedChangelog.map((line, idx) => {
+                      if (line.type === 'heading') {
+                        return (
+                          <p
+                            key={idx}
+                            className="text-[12px] font-semibold text-white pt-1 first:pt-0"
+                          >
+                            {line.text}
+                          </p>
+                        );
+                      }
+                      if (line.type === 'bullet') {
+                        return (
+                          <div
+                            key={idx}
+                            className="flex items-start gap-2 text-[12px] sm:text-xs text-white/85 leading-relaxed"
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="w-1.5 h-1.5 rounded-full bg-[#007AFF] dark:bg-white/65 shrink-0 mt-[7px]"
+                            />
+                            <span className="flex-1">{line.text}</span>
+                          </div>
+                        );
+                      }
+                      return (
+                        <p
+                          key={idx}
+                          className="text-[12px] sm:text-xs text-white/85 leading-relaxed"
+                        >
+                          {line.text}
+                        </p>
+                      );
+                    })
+                  ) : (
+                    <p className="text-[12px] sm:text-xs text-white/85 leading-relaxed">
+                      Pembaruan performa, peningkatan stabilitas pemutar audio, dan perbaikan antarmuka terbaru.
+                    </p>
+                  )}
                 </div>
               </div>
 
-              <div className="flex flex-col gap-2 pt-1">
+              <div className="flex flex-col gap-1.5 shrink-0">
                 <a
                   href={availableUpdate.apkUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={() => setIsUpdateModalOpen(false)}
-                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-[#FFFFFF] dark:bg-white dark:text-[#0B0B0D] dark:hover:bg-white/90 text-xs font-semibold active:scale-[0.96] transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] shadow-[0_6px_18px_rgba(0,122,255,0.24)] dark:shadow-sm"
+                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-[#FFFFFF] dark:bg-white dark:text-[#0B0B0D] dark:hover:bg-white/90 text-[13.5px] sm:text-xs font-semibold active:scale-[0.96] transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] shadow-[0_6px_18px_rgba(0,122,255,0.24)] dark:shadow-sm"
                 >
                   <Download className="w-3.5 h-3.5" strokeWidth={2} />
                   <span>Unduh &amp; Pasang Update</span>
@@ -686,13 +784,13 @@ export const SettingsView: React.FC = () => {
       )}
 
       {/* Modal Tentang Nocty (Tahoe 26 Liquid Glass + Cover Color Bleed) */}
-      {isAboutModalOpen && (
+      {aboutModalTransition.shouldRender && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label={`Tentang Nocty ${currentVersionTag}`}
           onClick={() => setIsAboutModalOpen(false)}
-          className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/30 dark:bg-black/45"
+          className={`fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-4 bg-black/65 backdrop-blur-md ${aboutModalTransition.backdropClass}`}
         >
           <div className="relative w-full max-w-md" onClick={(e) => e.stopPropagation()}>
             {currentTrack && (
@@ -704,52 +802,56 @@ export const SettingsView: React.FC = () => {
                 }}
               />
             )}
-            <div className="tahoe-modal-glass ios-drawer-enter relative w-full rounded-[26px] border border-white/80 dark:border-white/30 p-5 sm:p-6 space-y-5">
+            <div
+              className={`tahoe-modal-glass relative w-full max-h-[80dvh] flex flex-col rounded-[24px] border border-white/80 dark:border-white/30 p-4 sm:p-6 gap-3 sm:gap-4 overflow-hidden ${aboutModalTransition.panelClass}`}
+            >
               <button
                 type="button"
                 onClick={() => setIsAboutModalOpen(false)}
                 aria-label="Tutup informasi Tentang Nocty"
-                className="absolute top-4 right-4 w-8 h-8 rounded-full bg-black/[0.06] dark:bg-white/10 hover:bg-black/[0.12] dark:hover:bg-white/16 flex items-center justify-center text-white/75 hover:text-white active:scale-[0.96] transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+                className="absolute top-3.5 right-3.5 w-8 h-8 rounded-full bg-black/[0.06] dark:bg-white/10 hover:bg-black/[0.12] dark:hover:bg-white/16 flex items-center justify-center text-white/75 hover:text-white active:scale-[0.96] transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] z-10"
               >
                 <X className="w-4 h-4" strokeWidth={2} />
               </button>
 
-              <div className="flex flex-col items-center text-center pt-1">
-                <div className="on-artwork w-16 h-16 rounded-[20px] bg-[#08080A] border border-white/15 flex items-center justify-center shadow-[0_10px_26px_rgba(15,23,42,0.22)] mb-3.5">
-                  <AudioWaveform className="w-8 h-8 text-white" strokeWidth={2.2} />
+              <div className="nocty-scroll-container flex-1 min-h-0 overflow-y-auto space-y-3 sm:space-y-4">
+                <div className="flex flex-col items-center text-center pt-0.5">
+                  <div className="on-artwork w-12 h-12 sm:w-14 sm:h-14 rounded-[16px] sm:rounded-[18px] bg-[#08080A] border border-white/15 flex items-center justify-center shadow-[0_10px_26px_rgba(15,23,42,0.22)] mb-2.5">
+                    <AudioWaveform className="w-6 h-6 sm:w-7 sm:h-7 text-white" strokeWidth={2.2} />
+                  </div>
+
+                  <h3 className="font-display text-lg sm:text-xl font-bold text-white tracking-tight">
+                    Nocty Audio Studio
+                  </h3>
+
+                  <span className="mt-1.5 inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#007AFF]/10 dark:bg-white/[0.10] border border-[#007AFF]/20 dark:border-white/[0.20] text-[#007AFF] dark:text-white/90">
+                    {currentVersionTag} • True Liquid Glass Edition
+                  </span>
                 </div>
 
-                <h3 className="font-display text-xl font-bold text-white tracking-tight">
-                  Nocty Audio Studio
-                </h3>
+                <p className="text-[12.5px] sm:text-[13px] text-white/70 text-center leading-relaxed">
+                  Platform musik editorial lintas web &amp; Android yang dirancang untuk mendengarkan
+                  rilisan resmi dengan lirik sinkron, penyimpanan audio lokal native, dan antarmuka
+                  60fps yang sangat ringan.
+                </p>
 
-                <span className="mt-2 inline-flex items-center px-3 py-1 rounded-full text-[11px] font-semibold bg-[#007AFF]/10 dark:bg-white/[0.10] border border-[#007AFF]/20 dark:border-white/[0.20] text-[#007AFF] dark:text-white/90">
-                  {currentVersionTag} • True Liquid Glass Edition
-                </span>
+                <div className="rounded-2xl bg-[#F4F6FA]/90 dark:bg-white/[0.05] border border-slate-200/70 dark:border-white/[0.10] p-3 space-y-1">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-white/50">
+                    Pembaruan Versi {currentVersion}
+                  </p>
+                  <p className="text-[12px] sm:text-xs text-white/80 leading-relaxed">
+                    Tahoe 26 &amp; iOS 26 True Liquid Glass, Lensa Navigasi 3D Refraktif, Settings
+                    Serene Pastel Light Mode, &amp; Cek Pembaruan GitHub Releases.
+                  </p>
+                </div>
               </div>
 
-              <p className="text-xs sm:text-[13px] text-white/70 text-center leading-relaxed">
-                Platform musik editorial lintas web &amp; Android yang dirancang untuk mendengarkan
-                rilisan resmi dengan lirik sinkron, penyimpanan audio lokal native, dan antarmuka
-                60fps yang sangat ringan.
-              </p>
-
-              <div className="rounded-2xl bg-[#F4F6FA]/90 dark:bg-white/[0.05] border border-slate-200/70 dark:border-white/[0.10] p-3.5 space-y-1.5">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-white/50">
-                  Pembaruan Versi {currentVersion}
-                </p>
-                <p className="text-xs text-white/80 leading-relaxed">
-                  Tahoe 26 &amp; iOS 26 True Liquid Glass, Lensa Navigasi 3D Refraktif, Settings
-                  Serene Pastel Light Mode, &amp; Cek Pembaruan GitHub Releases.
-                </p>
-              </div>
-
-              <div className="flex flex-col gap-2 pt-1">
+              <div className="flex flex-col gap-1.5 shrink-0">
                 <a
                   href="https://t.me/noctycomunity"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-[#FFFFFF] dark:bg-white dark:text-[#0B0B0D] dark:hover:bg-white/90 text-xs font-semibold active:scale-[0.96] transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] shadow-[0_6px_18px_rgba(0,122,255,0.24)] dark:shadow-sm"
+                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-[#FFFFFF] dark:bg-white dark:text-[#0B0B0D] dark:hover:bg-white/90 text-[13px] sm:text-xs font-semibold active:scale-[0.96] transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] shadow-[0_6px_18px_rgba(0,122,255,0.24)] dark:shadow-sm"
                 >
                   <ExternalLink className="w-3.5 h-3.5" strokeWidth={2} />
                   <span>Komunitas Telegram: t.me/noctycomunity</span>

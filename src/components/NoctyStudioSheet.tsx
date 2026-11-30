@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
+import { useModalTransition } from '../hooks/useModalTransition';
 import { AppleEmoji } from './AppleEmoji';
 
 export const NoctyStudioSheet: React.FC = () => {
@@ -24,6 +25,8 @@ export const NoctyStudioSheet: React.FC = () => {
     pushToast,
   } = usePlayer();
 
+  const modalTransition = useModalTransition(isStudioSheetOpen);
+
   useEffect(() => {
     if (!isStudioSheetOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -33,7 +36,7 @@ export const NoctyStudioSheet: React.FC = () => {
     return () => window.removeEventListener('keydown', onKey);
   }, [isStudioSheetOpen, setIsStudioSheetOpen]);
 
-  if (!isStudioSheetOpen) return null;
+  if (!modalTransition.shouldRender) return null;
 
   const { primary, secondary } = ambientPalette;
 
@@ -70,10 +73,10 @@ export const NoctyStudioSheet: React.FC = () => {
       role="dialog"
       aria-modal="true"
       aria-label="Nocty Studio"
-      className="fixed inset-0 z-[65] flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-[65] flex items-end sm:items-center justify-center p-2.5 sm:p-4"
     >
       <div
-        className="fixed inset-0 bg-black/35 dark:bg-black/45"
+        className={`fixed inset-0 bg-black/65 backdrop-blur-md ${modalTransition.backdropClass}`}
         onClick={() => setIsStudioSheetOpen(false)}
         aria-hidden="true"
       />
@@ -89,15 +92,17 @@ export const NoctyStudioSheet: React.FC = () => {
             `,
           }}
         />
-        <div className="tahoe-modal-glass ios-drawer-enter relative w-full max-h-[88vh] flex flex-col rounded-t-[26px] sm:rounded-[26px] border border-white/80 dark:border-white/30 overflow-hidden">
+        <div
+          className={`tahoe-modal-glass relative w-full max-h-[80dvh] flex flex-col rounded-[24px] border border-white/80 dark:border-white/30 p-4 sm:p-6 overflow-hidden ${modalTransition.panelClass}`}
+        >
 
         {/* Mobile Bottom Sheet Handle */}
-        <div className="relative z-10 pt-2.5 pb-1 flex justify-center sm:hidden">
+        <div className="relative z-10 pb-2 flex justify-center sm:hidden shrink-0">
           <div className="w-10 h-1 rounded-full bg-white/30" />
         </div>
 
         {/* Sheet Header */}
-        <header className="relative z-10 flex items-center justify-between gap-3 px-5 py-3.5 border-b border-white/[0.08]">
+        <header className="relative z-10 flex items-center justify-between gap-3 pb-3 border-b border-white/[0.08] shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="w-8 h-8 rounded-[10px] bg-white/[0.12] border border-white/[0.18] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.28)] flex items-center justify-center shrink-0">
               <Sparkles className="w-4 h-4 text-white" strokeWidth={2} />
@@ -123,7 +128,7 @@ export const NoctyStudioSheet: React.FC = () => {
         </header>
 
         {/* Studio Feature Cards */}
-        <div className="relative z-10 flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4">
+        <div className="relative z-10 nocty-scroll-container flex-1 min-h-0 overflow-y-auto pt-3.5 space-y-3.5">
           <div className="space-y-2.5">
             {/* 1. Slip Nocty */}
             <button

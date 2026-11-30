@@ -22,7 +22,7 @@ export const NetworkModePrompt: React.FC = () => {
         <div
           role="status"
           aria-live="polite"
-          className="tahoe-modal-glass ios-drawer-enter rounded-[26px] border border-white/80 dark:border-white/30 p-4 text-white"
+          className="tahoe-modal-glass ios-drawer-enter rounded-[24px] border border-white/80 dark:border-white/30 p-4 text-white"
         >
           <div className="flex items-start gap-3">
             <span className="w-8 h-8 rounded-xl bg-amber-400/15 border border-amber-300/30 flex items-center justify-center shrink-0 mt-0.5 text-amber-500 dark:text-amber-300">
@@ -72,7 +72,7 @@ export const NetworkModePrompt: React.FC = () => {
         <div
           role="status"
           aria-live="polite"
-          className="tahoe-modal-glass ios-drawer-enter rounded-[26px] border border-white/80 dark:border-white/30 p-4 text-white"
+          className="tahoe-modal-glass ios-drawer-enter rounded-[24px] border border-white/80 dark:border-white/30 p-4 text-white"
         >
           <div className="flex items-start gap-3">
             <span className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-center shrink-0 mt-0.5 text-[#34C759]">
