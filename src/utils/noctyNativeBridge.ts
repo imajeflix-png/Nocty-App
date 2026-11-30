@@ -110,17 +110,12 @@ declare global {
   }
 }
 
-const externalNativeRef: NoctyNativeInterface | undefined =
-  typeof window !== 'undefined' && window.NoctyNative && !window.NoctyNative.__isJsBridgeFallback
-    ? window.NoctyNative
-    : undefined;
-
 function getExternalNativeBridge(): NoctyNativeInterface | undefined {
-  if (typeof window === 'undefined') return externalNativeRef;
+  if (typeof window === 'undefined') return undefined;
   if (window.NoctyNative && !window.NoctyNative.__isJsBridgeFallback) {
     return window.NoctyNative;
   }
-  return externalNativeRef;
+  return undefined;
 }
 
 function getCapacitorIslandPlugin(): DynamicIslandCapacitorPlugin | undefined {
@@ -419,9 +414,10 @@ export async function syncNativePermissions(): Promise<NativePermissionsSnapshot
 }
 
 export async function requestNativeNotificationPermission(): Promise<BrowserPermissionState> {
-  if (externalNativeRef?.requestNotificationPermission) {
+  const externalNative = getExternalNativeBridge();
+  if (externalNative?.requestNotificationPermission) {
     try {
-      const res = await Promise.resolve(externalNativeRef.requestNotificationPermission());
+      const res = await Promise.resolve(externalNative.requestNotificationPermission());
       return normalizePermissionResult(res, 'prompt');
     } catch {
       // Fall through
@@ -443,17 +439,18 @@ export async function requestNativeNotificationPermission(): Promise<BrowserPerm
 }
 
 export async function requestNativeBackgroundAudioPermission(): Promise<BrowserPermissionState> {
-  if (externalNativeRef?.requestBatteryOptimizationExemption) {
+  const externalNative = getExternalNativeBridge();
+  if (externalNative?.requestBatteryOptimizationExemption) {
     try {
-      const res = await Promise.resolve(externalNativeRef.requestBatteryOptimizationExemption());
+      const res = await Promise.resolve(externalNative.requestBatteryOptimizationExemption());
       return normalizePermissionResult(res, 'granted');
     } catch {
       // Fall through
     }
   }
-  if (externalNativeRef?.requestBackgroundAudioPermission) {
+  if (externalNative?.requestBackgroundAudioPermission) {
     try {
-      const res = await Promise.resolve(externalNativeRef.requestBackgroundAudioPermission());
+      const res = await Promise.resolve(externalNative.requestBackgroundAudioPermission());
       return normalizePermissionResult(res, 'granted');
     } catch {
       // Fall through
@@ -474,9 +471,10 @@ export async function requestNativeBackgroundAudioPermission(): Promise<BrowserP
 }
 
 export async function requestNativeStoragePermission(): Promise<BrowserPermissionState> {
-  if (externalNativeRef?.requestStoragePermission) {
+  const externalNative = getExternalNativeBridge();
+  if (externalNative?.requestStoragePermission) {
     try {
-      const res = await Promise.resolve(externalNativeRef.requestStoragePermission());
+      const res = await Promise.resolve(externalNative.requestStoragePermission());
       return normalizePermissionResult(res, 'prompt');
     } catch {
       // Fall through
@@ -497,9 +495,10 @@ export async function requestNativeStoragePermission(): Promise<BrowserPermissio
 }
 
 export async function requestNativeCameraPermission(): Promise<BrowserPermissionState> {
-  if (externalNativeRef?.requestCameraPermission) {
+  const externalNative = getExternalNativeBridge();
+  if (externalNative?.requestCameraPermission) {
     try {
-      const res = await Promise.resolve(externalNativeRef.requestCameraPermission());
+      const res = await Promise.resolve(externalNative.requestCameraPermission());
       return normalizePermissionResult(res, 'prompt');
     } catch {
       // Fall through
@@ -530,17 +529,18 @@ export async function requestNativeCameraPermission(): Promise<BrowserPermission
 }
 
 export async function requestNativeOverlayPermission(): Promise<BrowserPermissionState> {
-  if (externalNativeRef?.requestOverlayPermission) {
+  const externalNative = getExternalNativeBridge();
+  if (externalNative?.requestOverlayPermission) {
     try {
-      const res = await Promise.resolve(externalNativeRef.requestOverlayPermission());
+      const res = await Promise.resolve(externalNative.requestOverlayPermission());
       return normalizePermissionResult(res, 'prompt');
     } catch {
       // Fall through
     }
   }
-  if (externalNativeRef?.openOverlaySettings) {
+  if (externalNative?.openOverlaySettings) {
     try {
-      await Promise.resolve(externalNativeRef.openOverlaySettings());
+      await Promise.resolve(externalNative.openOverlaySettings());
       return 'prompt';
     } catch {
       // Fall through
@@ -563,9 +563,10 @@ export async function requestNativeOverlayPermission(): Promise<BrowserPermissio
 }
 
 export async function openNativeAppSettings(): Promise<'opened' | 'web-fallback'> {
-  if (externalNativeRef?.openAppSettings) {
+  const externalNative = getExternalNativeBridge();
+  if (externalNative?.openAppSettings) {
     try {
-      await Promise.resolve(externalNativeRef.openAppSettings());
+      await Promise.resolve(externalNative.openAppSettings());
       return 'opened';
     } catch {
       // Fall through
@@ -586,9 +587,10 @@ export async function openNativeAppSettings(): Promise<'opened' | 'web-fallback'
 }
 
 export async function openNativeOverlaySettings(): Promise<'opened' | 'web-fallback'> {
-  if (externalNativeRef?.openOverlaySettings) {
+  const externalNative = getExternalNativeBridge();
+  if (externalNative?.openOverlaySettings) {
     try {
-      await Promise.resolve(externalNativeRef.openOverlaySettings());
+      await Promise.resolve(externalNative.openOverlaySettings());
       return 'opened';
     } catch {
       // Fall through
@@ -664,9 +666,10 @@ export async function hideNativePlaybackOverlay(): Promise<void> {
 }
 
 export async function requestAllNativePermissions(): Promise<NativePermissionsSnapshot> {
-  if (externalNativeRef?.requestAllPermissions) {
+  const externalNative = getExternalNativeBridge();
+  if (externalNative?.requestAllPermissions) {
     try {
-      const raw = await Promise.resolve(externalNativeRef.requestAllPermissions());
+      const raw = await Promise.resolve(externalNative.requestAllPermissions());
       const parsed =
         typeof raw === 'string' ? (JSON.parse(raw) as Partial<NativePermissionsSnapshot>) : raw;
       const synced = await syncNativePermissions();

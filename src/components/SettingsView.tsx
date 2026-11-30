@@ -213,7 +213,7 @@ export const SettingsView: React.FC = () => {
 
   const grantedCount = [
     permissions.notifications === 'granted',
-    isBackgroundAudioActive,
+    !permissions.isNativeAndroid || permissions.batteryOptimization === 'granted',
     !permissions.isNativeAndroid || permissions.overlay === 'granted',
     permissions.camera === 'granted',
   ].filter(Boolean).length;
