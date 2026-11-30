@@ -42,21 +42,39 @@ jobs:
         id: ver
         env:
           INPUT_VERSION: ${{ github.event.inputs.release_version }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
         run: |
           python3 - << 'PYEOF'
-          import json, os, re, subprocess
+          import json, os, re, urllib.request
 
           manual_input = os.environ.get("INPUT_VERSION", "").strip().lstrip("v")
+          repo = os.environ["REPO"]
+          token = os.environ["GITHUB_TOKEN"]
 
-          tags_out = subprocess.check_output(["git", "tag", "--sort=-v:refname"], text=True).strip()
           latest_tuple = (1, 0, 0)
-          found_tag = False
-          for t in tags_out.splitlines():
-              m = re.match(r"^v?(\d+)\.(\d+)\.(\d+)$", t.strip())
-              if m:
-                  latest_tuple = (int(m.group(1)), int(m.group(2)), int(m.group(3)))
-                  found_tag = True
-                  break
+          latest_tag_str = ""
+          found_release = False
+
+          try:
+              req = urllib.request.Request(
+                  f"https://api.github.com/repos/{repo}/releases/latest",
+                  headers={
+                      "Authorization": f"Bearer {token}",
+                      "Accept": "application/vnd.github+json",
+                      "User-Agent": "Nocty-CI"
+                  }
+              )
+              with urllib.request.urlopen(req, timeout=10) as resp:
+                  data = json.loads(resp.read().decode("utf-8"))
+                  tag = str(data.get("tag_name", "")).strip()
+                  m = re.match(r"^v?(\d+)\.(\d+)\.(\d+)$", tag)
+                  if m:
+                      latest_tuple = (int(m.group(1)), int(m.group(2)), int(m.group(3)))
+                      latest_tag_str = tag if tag.startswith("v") else f"v{tag}"
+                      found_release = True
+          except Exception as e:
+              print(f"Info API Release: {e}")
 
           with open("package.json", "r", encoding="utf-8") as f:
               pkg = json.load(f)
@@ -68,7 +86,7 @@ jobs:
               next_ver = manual_input
           elif pkg_match and tuple(map(int, pkg_match.groups())) > latest_tuple:
               next_ver = pkg_ver
-          elif found_tag:
+          elif found_release:
               major, minor, patch = latest_tuple
               next_ver = f"{major}.{minor}.{patch + 1}"
           else:
@@ -85,9 +103,10 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               out.write(f"version={next_ver}\n")
               out.write(f"code={version_code}\n")
+              out.write(f"prev_tag={latest_tag_str}\n")
 
-          print(f"Tag tertinggi sebelumnya: v{'.'.join(map(str, latest_tuple))}")
-          print(f"Versi rilis otomatis baru: v{next_ver} (Android versionCode: {version_code})")
+          print(f"Rilis terakhir terbaca: {latest_tag_str or 'belum ada'}")
+          print(f"Versi rilis baru: v{next_ver} (Android versionCode: {version_code})")
           PYEOF
 
       - name: Install dependencies & build web
@@ -760,15 +779,14 @@ jobs:
         env:
           INPUT_RELEASE_NOTES: ${{ github.event.inputs.release_notes }}
           CURRENT_TAG: v${{ steps.ver.outputs.version }}
+          PREV_TAG: ${{ steps.ver.outputs.prev_tag }}
         run: |
           python3 - << 'PYEOF'
           import os, subprocess
 
           custom_notes = os.environ.get("INPUT_RELEASE_NOTES", "").strip()
           current_tag = os.environ.get("CURRENT_TAG", "")
-
-          tags_out = subprocess.check_output(["git", "tag", "--sort=-v:refname"], text=True).strip()
-          prev_tag = next((t for t in tags_out.splitlines() if t and t != current_tag), "")
+          prev_tag = os.environ.get("PREV_TAG", "").strip()
 
           lines = [f"### Pembaruan Nocty {current_tag}", ""]
 
