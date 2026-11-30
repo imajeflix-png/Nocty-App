@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       release_version:
-        description: 'Nomor versi rilis baru (contoh: 1.2.5, 1.3.0, atau 2.0.0 — kosongkan untuk ikut package.json)'
+        description: 'Nomor versi rilis baru (contoh: 1.2.6, 1.3.0, atau 2.0.0 — kosongkan untuk ikut package.json)'
         required: false
         default: ''
 
@@ -39,11 +39,11 @@ jobs:
           if [ -n "$INPUT_VER" ]; then
             CLEAN_VER="${INPUT_VER#v}"
           else
-            CLEAN_VER=$(node -p "require('./package.json').version || '1.2.5'")
+            CLEAN_VER=$(node -p "require('./package.json').version || '1.2.6'")
             CLEAN_VER="${CLEAN_VER#v}"
           fi
 
-          # Konversi X.Y.Z menjadi versionCode integer Android (1.2.5 -> 10205, 2.0.0 -> 20000)
+          # Konversi X.Y.Z menjadi versionCode integer Android (1.2.6 -> 10206, 2.0.0 -> 20000)
           IFS='.' read -r MAJOR MINOR PATCH <<< "$CLEAN_VER"
           MAJOR=${MAJOR:-1}
           MINOR=${MINOR:-0}
@@ -501,6 +501,45 @@ jobs:
               }
 
               @JavascriptInterface
+              public String getAppVersion() {
+                  if (activityRef == null) return "1.2.6";
+                  try {
+                      return activityRef.getPackageManager()
+                              .getPackageInfo(activityRef.getPackageName(), 0).versionName;
+                  } catch (Exception e) {
+                      return "1.2.6";
+                  }
+              }
+
+              @JavascriptInterface
+              public boolean hasNotificationPermission() {
+                  if (activityRef == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true;
+                  return ContextCompat.checkSelfPermission(activityRef, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
+              }
+
+              @JavascriptInterface
+              public boolean hasCameraPermission() {
+                  if (activityRef == null) return false;
+                  return ContextCompat.checkSelfPermission(activityRef, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
+              }
+
+              @JavascriptInterface
+              public boolean hasStoragePermission() {
+                  if (activityRef == null) return false;
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                      return ContextCompat.checkSelfPermission(activityRef, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED;
+                  }
+                  return ContextCompat.checkSelfPermission(activityRef, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
+              }
+
+              @JavascriptInterface
+              public boolean isIgnoringBatteryOptimizations() {
+                  if (activityRef == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true;
+                  PowerManager pm = (PowerManager) activityRef.getSystemService(Activity.POWER_SERVICE);
+                  return pm != null && pm.isIgnoringBatteryOptimizations(activityRef.getPackageName());
+              }
+
+              @JavascriptInterface
               public void requestAllPermissions() {
                   if (activityRef == null) return;
                   List<String> perms = new ArrayList<>();
@@ -686,6 +725,7 @@ jobs:
             - True iOS 26 Liquid Glass & Grouped Inset Settings
             - Pemutaran Audio Latar Belakang, Notifikasi Layar Kunci & Dynamic Island Floating Overlay
             - Performa & Grafis Benchmark + Low-Memory Image Cache Guard
+            - Sinkronisasi Versi & Status Izin Native Android
             - Dukungan In-Place Update (langsung timpa tanpa uninstall)
           files: Nocty-v${{ steps.ver.outputs.version }}.apk
           draft: false
