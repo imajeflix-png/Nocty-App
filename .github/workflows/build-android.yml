@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       release_version:
-        description: 'Lompat ke versi tertentu (opsional, misal: 1.3.0 atau 2.0.0 — kosongkan untuk auto +0.0.1)'
+        description: 'Lompat ke versi tertentu (opsional, misal: 1.3.0 — kosongkan untuk auto +0.0.1)'
         required: false
         default: ''
       release_notes:
@@ -46,7 +46,6 @@ jobs:
 
           manual_input = os.environ.get("INPUT_VERSION", "").strip().lstrip("v")
 
-          # Ambil tag semver tertinggi dari Git (contoh: v1.2.6 -> (1, 2, 6))
           tags_out = subprocess.check_output(["git", "tag", "--sort=-v:refname"], text=True).strip()
           latest_tuple = (1, 0, 0)
           found_tag = False
@@ -76,7 +75,6 @@ jobs:
           major, minor, patch = map(int, next_ver.split("."))
           version_code = major * 10000 + minor * 100 + patch
 
-          # Tulis versi otomatis ke package.json sebelum build web & native
           pkg["version"] = next_ver
           with open("package.json", "w", encoding="utf-8") as f:
               json.dump(pkg, f, indent=2)
