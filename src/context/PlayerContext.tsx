@@ -634,7 +634,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const preservesPitchRef = useRef(preservesPitch);
   preservesPitchRef.current = preservesPitch;
   isPlayingRef.current = isPlaying;
-  const intentionalPauseRef = useRef(false);
+  const userInitiatedPauseRef = useRef(false);
   const trackEndedRef = useRef(false);
   const crossfadeDurationRef = useRef(crossfadeDuration);
   crossfadeDurationRef.current = crossfadeDuration;
@@ -1139,12 +1139,18 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
 
     registerHandler('play', () => {
+      userInitiatedPauseRef.current = false;
+      trackEndedRef.current = false;
       if (!isPlayingRef.current) togglePlayPauseRef.current();
     });
     registerHandler('pause', () => {
+      userInitiatedPauseRef.current = true;
+      trackEndedRef.current = false;
       if (isPlayingRef.current) togglePlayPauseRef.current();
     });
     registerHandler('stop', () => {
+      userInitiatedPauseRef.current = true;
+      trackEndedRef.current = false;
       if (isPlayingRef.current) togglePlayPauseRef.current();
     });
     registerHandler('previoustrack', () => playPrevRef.current());
@@ -1226,10 +1232,16 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     const maybePromise = islandPlugin.addListener('islandAction', ({ action }) => {
       if (action === 'togglePlay') {
+        userInitiatedPauseRef.current = isPlayingRef.current;
+        trackEndedRef.current = false;
         togglePlayPauseRef.current();
       } else if (action === 'play') {
+        userInitiatedPauseRef.current = false;
+        trackEndedRef.current = false;
         if (!isPlayingRef.current) togglePlayPauseRef.current();
       } else if (action === 'pause') {
+        userInitiatedPauseRef.current = true;
+        trackEndedRef.current = false;
         if (isPlayingRef.current) togglePlayPauseRef.current();
       } else if (action === 'next') {
         playNextRef.current();
@@ -1415,7 +1427,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (
         !isPlayingBool &&
         isHidden &&
-        !intentionalPauseRef.current &&
+        !userInitiatedPauseRef.current &&
         !trackEndedRef.current
       ) {
         return;
@@ -1540,7 +1552,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (
       !isPlaying &&
       isHidden &&
-      !intentionalPauseRef.current &&
+      !userInitiatedPauseRef.current &&
       !trackEndedRef.current
     ) {
       return;
@@ -1641,10 +1653,12 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   ]);
 
   // Keep WebView HTML5 / YouTube audio & Equalizer AudioContext alive when minimizing to Home Screen
+  // and handle native Android notification / Dynamic Island control events
   useEffect(() => {
     const timers: number[] = [];
+
     const ensureBackgroundAudioAlive = () => {
-      if (intentionalPauseRef.current || trackEndedRef.current) return;
+      if (userInitiatedPauseRef.current || trackEndedRef.current) return;
       if (!currentTrackIdRef.current || !isPlayingRef.current) return;
 
       resumeEqualizerAudioContext();
@@ -1660,7 +1674,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (ytReadyRef.current[deckIdx] && ytPlayer) {
           try {
             const state = ytPlayer.getPlayerState?.();
-            if (state === 2 || state === 5) {
+            if (state !== 1) {
               ytPlayer.playVideo();
             }
           } catch {
@@ -1670,22 +1684,83 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     };
 
+    const scheduleBackgroundKeepAlive = () => {
+      if (userInitiatedPauseRef.current || trackEndedRef.current || !isPlayingRef.current) {
+        return;
+      }
+      ensureBackgroundAudioAlive();
+      timers.push(window.setTimeout(ensureBackgroundAudioAlive, 60));
+      timers.push(window.setTimeout(ensureBackgroundAudioAlive, 180));
+      timers.push(window.setTimeout(ensureBackgroundAudioAlive, 450));
+      timers.push(window.setTimeout(ensureBackgroundAudioAlive, 900));
+    };
+
     const handleVisibility = () => {
-      if (document.visibilityState === 'hidden') {
-        if (!isPlayingRef.current || intentionalPauseRef.current || trackEndedRef.current) {
-          return;
-        }
-        ensureBackgroundAudioAlive();
-        timers.push(window.setTimeout(ensureBackgroundAudioAlive, 80));
-        timers.push(window.setTimeout(ensureBackgroundAudioAlive, 350));
+      if (document.hidden || document.visibilityState === 'hidden') {
+        scheduleBackgroundKeepAlive();
       } else if (document.visibilityState === 'visible' && isPlayingRef.current) {
         resumeEqualizerAudioContext();
+        ensureBackgroundAudioAlive();
       }
     };
 
+    const handleAppBackground = () => {
+      scheduleBackgroundKeepAlive();
+    };
+
+    const handleNativePlay = () => {
+      userInitiatedPauseRef.current = false;
+      trackEndedRef.current = false;
+      if (!isPlayingRef.current) {
+        togglePlayPauseRef.current();
+      } else {
+        ensureBackgroundAudioAlive();
+      }
+    };
+
+    const handleNativePause = () => {
+      userInitiatedPauseRef.current = true;
+      trackEndedRef.current = false;
+      if (isPlayingRef.current) {
+        togglePlayPauseRef.current();
+      }
+    };
+
+    const handleNativeToggle = () => {
+      if (isPlayingRef.current) {
+        userInitiatedPauseRef.current = true;
+        trackEndedRef.current = false;
+      } else {
+        userInitiatedPauseRef.current = false;
+        trackEndedRef.current = false;
+      }
+      togglePlayPauseRef.current();
+    };
+
+    const handleNativeNext = () => {
+      playNextRef.current();
+    };
+
+    const handleNativePrev = () => {
+      playPrevRef.current();
+    };
+
     document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('nocty-app-background', handleAppBackground);
+    window.addEventListener('nocty-native-play', handleNativePlay);
+    window.addEventListener('nocty-native-pause', handleNativePause);
+    window.addEventListener('nocty-native-toggle', handleNativeToggle);
+    window.addEventListener('nocty-native-next', handleNativeNext);
+    window.addEventListener('nocty-native-prev', handleNativePrev);
+
     return () => {
       document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('nocty-app-background', handleAppBackground);
+      window.removeEventListener('nocty-native-play', handleNativePlay);
+      window.removeEventListener('nocty-native-pause', handleNativePause);
+      window.removeEventListener('nocty-native-toggle', handleNativeToggle);
+      window.removeEventListener('nocty-native-next', handleNativeNext);
+      window.removeEventListener('nocty-native-prev', handleNativePrev);
       timers.forEach((id) => window.clearTimeout(id));
     };
   }, []);
@@ -2213,7 +2288,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       startSeconds = 0
     ) => {
       const reqSeq = ++playRequestSeqRef.current;
-      intentionalPauseRef.current = false;
+      userInitiatedPauseRef.current = false;
       trackEndedRef.current = false;
       crossfadeTriggeredSeqRef.current = -1;
       fallbackAttemptIndexRef.current = 0;
@@ -2263,6 +2338,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           prevEngine === 'html5' ? (prevHtml5Slot === 0 ? 1 : 0) : prevHtml5Slot;
         const incomingAudio = html5PoolRef.current[nextSlot];
 
+        activeEngineRef.current = 'html5';
+        setActiveEngine('html5');
+        activeHtml5SlotRef.current = nextSlot;
+        pendingYtVideoIdsRef.current = [null, null];
+
         // Ensure no lingering 3rd track keeps playing if user skips rapidly
         const otherYtDeck: 0 | 1 = prevYtDeck === 0 ? 1 : 0;
         fadeOutYtDeck(otherYtDeck, 0);
@@ -2274,11 +2354,6 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (prevEngine === 'html5' && prevHtml5Slot !== nextSlot) {
           fadeOutHtml5Slot(prevHtml5Slot, fadeOutMs);
         }
-
-        activeEngineRef.current = 'html5';
-        setActiveEngine('html5');
-        activeHtml5SlotRef.current = nextSlot;
-        pendingYtVideoIdsRef.current = [null, null];
 
         clearHtml5Fade(nextSlot);
         if (!incomingAudio || !track.audioUrl) {
@@ -2354,6 +2429,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             ? candidateDeck
             : prevYtDeck;
 
+        activeEngineRef.current = 'youtube';
+        setActiveEngine('youtube');
+        activeYtDeckRef.current = nextDeck;
+        setActiveYtDeck(nextDeck);
+
         // Silence older HTML5 slot or fade out active HTML5 slot when cross-fading across engines
         const otherHtml5Slot: 0 | 1 = prevHtml5Slot === 0 ? 1 : 0;
         fadeOutHtml5Slot(otherHtml5Slot, 0);
@@ -2366,11 +2446,6 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (prevEngine === 'youtube' && prevYtDeck !== nextDeck) {
           fadeOutYtDeck(prevYtDeck, fadeOutMs);
         }
-
-        activeEngineRef.current = 'youtube';
-        setActiveEngine('youtube');
-        activeYtDeckRef.current = nextDeck;
-        setActiveYtDeck(nextDeck);
 
         clearYtFade(nextDeck);
 
@@ -2398,6 +2473,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         prevEngine === 'html5' ? (prevHtml5Slot === 0 ? 1 : 0) : prevHtml5Slot;
       const incomingAudio = html5PoolRef.current[nextSlot];
 
+      activeEngineRef.current = 'html5';
+      setActiveEngine('html5');
+      activeHtml5SlotRef.current = nextSlot;
+      pendingYtVideoIdsRef.current = [null, null];
+
       const otherYtDeck: 0 | 1 = prevYtDeck === 0 ? 1 : 0;
       fadeOutYtDeck(otherYtDeck, 0);
       if (prevEngine === 'youtube') {
@@ -2408,11 +2488,6 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (prevEngine === 'html5' && prevHtml5Slot !== nextSlot) {
         fadeOutHtml5Slot(prevHtml5Slot, fadeOutMs);
       }
-
-      activeEngineRef.current = 'html5';
-      setActiveEngine('html5');
-      activeHtml5SlotRef.current = nextSlot;
-      pendingYtVideoIdsRef.current = [null, null];
 
       const srcUrl = resolved.audioUrl || track.audioUrl || track.fallbackAudioUrls?.[0];
       clearHtml5Fade(nextSlot);
@@ -2515,7 +2590,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         sleepTimerEndAtRef.current = null;
         setSleepTimerMode('off');
         setSleepTimerRemaining(null);
-        intentionalPauseRef.current = true;
+        userInitiatedPauseRef.current = true;
         trackEndedRef.current = false;
         setIsPlaying(false);
         setIsBuffering(false);
@@ -2528,6 +2603,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const curId = currentTrackIdRef.current;
 
       if (mode === 'one' && curId) {
+        userInitiatedPauseRef.current = false;
+        trackEndedRef.current = false;
         if (activeEngineRef.current === 'youtube') {
           const deck = ytPlayersRef.current[activeYtDeckRef.current];
           if (deck) {
@@ -2612,13 +2689,13 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 }
               }
               trackEndedRef.current = true;
-              intentionalPauseRef.current = false;
+              userInitiatedPauseRef.current = true;
               setIsPlaying(false);
               setIsBuffering(false);
             })
             .catch(() => {
               trackEndedRef.current = true;
-              intentionalPauseRef.current = false;
+              userInitiatedPauseRef.current = true;
               setIsPlaying(false);
               setIsBuffering(false);
             });
@@ -2627,7 +2704,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       trackEndedRef.current = true;
-      intentionalPauseRef.current = false;
+      userInitiatedPauseRef.current = true;
       setIsPlaying(false);
       setIsBuffering(false);
     };
@@ -2712,7 +2789,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                   }
                 }
               } else if (event.data === YTState.PLAYING) {
-                intentionalPauseRef.current = false;
+                userInitiatedPauseRef.current = false;
                 trackEndedRef.current = false;
                 setIsPlaying(true);
                 setIsBuffering(false);
@@ -2786,10 +2863,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 }
               } else if (event.data === YTState.PAUSED) {
                 if (
-                  typeof document !== 'undefined' &&
-                  document.visibilityState === 'hidden' &&
-                  !intentionalPauseRef.current &&
+                  !userInitiatedPauseRef.current &&
                   !trackEndedRef.current &&
+                  isPlayingRef.current &&
                   currentTrackIdRef.current
                 ) {
                   try {
@@ -2797,11 +2873,31 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                   } catch {
                     // Ignore YT background resume error
                   }
+                  window.setTimeout(() => {
+                    if (
+                      mounted &&
+                      activeEngineRef.current === 'youtube' &&
+                      activeYtDeckRef.current === deckIdx &&
+                      !userInitiatedPauseRef.current &&
+                      !trackEndedRef.current &&
+                      isPlayingRef.current
+                    ) {
+                      try {
+                        if (event.target.getPlayerState?.() !== 1) {
+                          event.target.playVideo();
+                        }
+                      } catch {
+                        // Ignore
+                      }
+                    }
+                  }, 100);
                   return;
                 }
                 setIsPlaying(false);
                 setIsBuffering(false);
               } else if (event.data === YTState.ENDED) {
+                trackEndedRef.current = true;
+                userInitiatedPauseRef.current = true;
                 advanceQueueOnEndOrSkipRef.current();
               }
             },
@@ -3023,9 +3119,15 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       };
 
+      const handlePlay = () => {
+        if (!isActiveSlot()) return;
+        userInitiatedPauseRef.current = false;
+        trackEndedRef.current = false;
+      };
+
       const handlePlaying = () => {
         if (!isActiveSlot()) return;
-        intentionalPauseRef.current = false;
+        userInitiatedPauseRef.current = false;
         trackEndedRef.current = false;
         setIsPlaying(true);
         setIsBuffering(false);
@@ -3034,10 +3136,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const handlePause = () => {
         if (!isActiveSlot()) return;
         if (
-          typeof document !== 'undefined' &&
-          document.visibilityState === 'hidden' &&
-          !intentionalPauseRef.current &&
+          !userInitiatedPauseRef.current &&
           !trackEndedRef.current &&
+          isPlayingRef.current &&
           currentTrackIdRef.current &&
           !audio.ended
         ) {
@@ -3066,6 +3167,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       const handleEnded = () => {
         if (!isActiveSlot()) return;
+        trackEndedRef.current = true;
+        userInitiatedPauseRef.current = true;
         advanceQueueOnEndOrSkipRef.current();
       };
 
@@ -3091,6 +3194,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       audio.addEventListener('timeupdate', handleTimeUpdate);
       audio.addEventListener('loadedmetadata', handleLoadedMetadata);
+      audio.addEventListener('play', handlePlay);
       audio.addEventListener('playing', handlePlaying);
       audio.addEventListener('pause', handlePause);
       audio.addEventListener('waiting', handleWaiting);
@@ -3105,6 +3209,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         audio.src = '';
         audio.removeEventListener('timeupdate', handleTimeUpdate);
         audio.removeEventListener('loadedmetadata', handleLoadedMetadata);
+        audio.removeEventListener('play', handlePlay);
         audio.removeEventListener('playing', handlePlaying);
         audio.removeEventListener('pause', handlePause);
         audio.removeEventListener('waiting', handleWaiting);
@@ -3168,16 +3273,21 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const ytPlayer = ytPlayersRef.current[deckIdx];
         if (activeEngineRef.current === 'youtube' && ytReadyRef.current[deckIdx] && ytPlayer) {
           if (isPlayingRef.current) {
-            intentionalPauseRef.current = true;
+            userInitiatedPauseRef.current = true;
             trackEndedRef.current = false;
+            isPlayingRef.current = false;
+            setIsPlaying(false);
+            setIsBuffering(false);
             syncPlaybackStateToNative(track, false, activeLyricLineRef.current, {
               durationSec: duration,
               positionSec: currentTimeRef.current,
             });
             ytPlayer.pauseVideo();
           } else {
-            intentionalPauseRef.current = false;
+            userInitiatedPauseRef.current = false;
             trackEndedRef.current = false;
+            isPlayingRef.current = true;
+            setIsPlaying(true);
             syncPlaybackStateToNative(track, true, activeLyricLineRef.current, {
               durationSec: duration,
               positionSec: currentTimeRef.current,
@@ -3191,16 +3301,21 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const audio = html5PoolRef.current[slot];
         if (activeEngineRef.current === 'html5' && audio?.src) {
           if (isPlayingRef.current) {
-            intentionalPauseRef.current = true;
+            userInitiatedPauseRef.current = true;
             trackEndedRef.current = false;
+            isPlayingRef.current = false;
+            setIsPlaying(false);
+            setIsBuffering(false);
             syncPlaybackStateToNative(track, false, activeLyricLineRef.current, {
               durationSec: duration,
               positionSec: currentTimeRef.current,
             });
             audio.pause();
           } else {
-            intentionalPauseRef.current = false;
+            userInitiatedPauseRef.current = false;
             trackEndedRef.current = false;
+            isPlayingRef.current = true;
+            setIsPlaying(true);
             syncPlaybackStateToNative(track, true, activeLyricLineRef.current, {
               durationSec: duration,
               positionSec: currentTimeRef.current,
@@ -3213,7 +3328,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       // Immediately start Foreground Service inside user-gesture when launching a track
-      intentionalPauseRef.current = false;
+      userInitiatedPauseRef.current = false;
       trackEndedRef.current = false;
       syncPlaybackStateToNative(track, true, '', {
         durationSec: track.duration || 0,
@@ -3343,7 +3458,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const playTrackAtTime = useCallback(
     (track: Track, startSeconds = 0) => {
       releaseTransitionLock();
-      intentionalPauseRef.current = false;
+      userInitiatedPauseRef.current = false;
       trackEndedRef.current = false;
       syncPlaybackStateToNative(track, true, '', {
         durationSec: track.duration || 0,
@@ -3428,9 +3543,14 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
 
     // Invoke native bridge synchronously inside user gesture so Android starts Foreground Service immediately
-    const nextPlayingState = !isPlaying;
-    intentionalPauseRef.current = !nextPlayingState;
+    const nextPlayingState = !isPlayingRef.current;
+    userInitiatedPauseRef.current = !nextPlayingState;
     trackEndedRef.current = false;
+    isPlayingRef.current = nextPlayingState;
+    setIsPlaying(nextPlayingState);
+    if (!nextPlayingState) {
+      setIsBuffering(false);
+    }
     syncPlaybackStateToNative(currentTrack, nextPlayingState, activeLyricLineRef.current, {
       durationSec: duration,
       positionSec: currentTimeRef.current,
@@ -3439,7 +3559,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const deckIdx = activeYtDeckRef.current;
     const ytPlayer = ytPlayersRef.current[deckIdx];
     if (activeEngineRef.current === 'youtube' && ytReadyRef.current[deckIdx] && ytPlayer) {
-      if (isPlaying) {
+      if (!nextPlayingState) {
         ytPlayer.pauseVideo();
       } else {
         setIsBuffering(true);
@@ -3450,7 +3570,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     const audio = html5PoolRef.current[activeHtml5SlotRef.current];
     if (activeEngineRef.current === 'html5' && audio) {
-      if (isPlaying) {
+      if (!nextPlayingState) {
         audio.pause();
       } else if (audio.src) {
         setIsBuffering(true);
@@ -3977,8 +4097,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [pushToast]);
 
   const pauseActivePlayback = useCallback(() => {
-    intentionalPauseRef.current = true;
+    userInitiatedPauseRef.current = true;
     trackEndedRef.current = false;
+    isPlayingRef.current = false;
     ([0, 1] as const).forEach((idx) => {
       clearYtFade(idx);
       clearHtml5Fade(idx);
