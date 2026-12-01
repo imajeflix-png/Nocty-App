@@ -31,6 +31,7 @@ import {
   getCurrentAppVersionTag,
 } from '../services/updateService';
 import { IosLiquidGlassSwitch } from './IosLiquidGlassSwitch';
+import { IslandAndLockSettingsSection } from './IslandAndLockSettingsSection';
 
 type ParsedChangelogLine = {
   type: 'heading' | 'bullet' | 'text';
@@ -667,6 +668,8 @@ export const SettingsView: React.FC = () => {
           </div>
         </div>
       </section>
+
+      <IslandAndLockSettingsSection />
 
       {/* Grup 3: Data & Info */}
       <section className="space-y-1.5">

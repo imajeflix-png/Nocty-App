@@ -15,8 +15,13 @@ import {
   getCurrentAppVersion,
 } from '../services/updateService';
 import {
+  NativeIslandShape,
+  NativeIslandStyle,
+  NativeLockTheme,
   ensureNoctyNativeBridgeRegistered,
+  getNativeIslandAndLockConfig,
   isNativeAndroidRuntime,
+  openNativeAccessibilitySettings,
   openNativeAppSettings,
   openNativeOverlaySettings,
   openNativeXiaomiOrAppBatterySettings,
@@ -41,6 +46,9 @@ const TEMP_CACHE_KEYS = [
 
 export type BrowserPermissionState = 'granted' | 'prompt' | 'denied' | 'unsupported';
 export type NotifVisualMode = 'cover' | 'mv';
+export type IslandShape = NativeIslandShape;
+export type IslandStyle = NativeIslandStyle;
+export type LockScreenTheme = NativeLockTheme;
 
 export interface AppSettingsState {
   // A. Izin Sistem & Aksesibilitas
@@ -53,6 +61,11 @@ export interface AppSettingsState {
   adaptiveNetworkEnabled: boolean;
   dynamicIslandEnabled: boolean;
   notifVisualMode: NotifVisualMode;
+  islandShape: IslandShape;
+  islandStyle: IslandStyle;
+  islandOffsetX: number;
+  customLockEnabled: boolean;
+  lockTheme: LockScreenTheme;
   // C. Sosial & Studio
   twinNotificationsEnabled: boolean;
   slipAutoVibeEnabled: boolean;
@@ -67,6 +80,11 @@ const DEFAULT_SETTINGS: AppSettingsState = {
   adaptiveNetworkEnabled: true,
   dynamicIslandEnabled: true,
   notifVisualMode: 'cover',
+  islandShape: 'pill',
+  islandStyle: 'oled',
+  islandOffsetX: 0,
+  customLockEnabled: true,
+  lockTheme: 'ios',
   twinNotificationsEnabled: true,
   slipAutoVibeEnabled: true,
 };
@@ -131,6 +149,7 @@ export interface BrowserPermissionsStatus {
   storage: BrowserPermissionState;
   camera: BrowserPermissionState;
   overlay: BrowserPermissionState;
+  accessibility: BrowserPermissionState;
   storagePersisted: boolean;
   wakeLockSupported: boolean;
   isNativeAndroid: boolean;
@@ -176,11 +195,16 @@ interface SettingsContextValue {
   toggleDynamicIsland: () => Promise<void>;
   setNotifVisualMode: (mode: NotifVisualMode) => void;
   toggleNotifVisualMode: () => NotifVisualMode;
+  setIslandShapeAndStyle: (shape: IslandShape, style: IslandStyle) => void;
+  nudgeIslandHorizontal: (deltaPx: number) => void;
+  setLockScreenSettings: (enabled: boolean, theme: LockScreenTheme) => void;
+  openLockScreenPreview: () => Promise<'opened' | 'web-fallback'>;
   toggleTwinNotifications: () => void;
   toggleSlipAutoVibe: () => void;
   openSystemSettings: () => Promise<'opened' | 'web-fallback'>;
   openOverlayPermissionSettings: () => Promise<'opened' | 'web-fallback'>;
   openXiaomiBatterySettings: () => Promise<'opened' | 'web-fallback'>;
+  openAccessibilityPermissionSettings: () => Promise<'opened' | 'web-fallback'>;
   clearAppCache: () => Promise<number>;
   availableUpdate: NoctyReleaseUpdate | null;
   isCheckingUpdate: boolean;
@@ -213,6 +237,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       storage: 'prompt',
       camera: 'prompt',
       overlay: nativeAndroid ? 'prompt' : 'granted',
+      accessibility: nativeAndroid ? 'prompt' : 'unsupported',
       storagePersisted: false,
       wakeLockSupported: typeof navigator !== 'undefined' && 'wakeLock' in navigator,
       isNativeAndroid: nativeAndroid,
@@ -281,6 +306,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         storage: nativeSnap.storage,
         camera: nativeSnap.camera,
         overlay: nativeSnap.overlay,
+        accessibility: nativeSnap.accessibility || 'prompt',
         storagePersisted,
         wakeLockSupported: typeof navigator !== 'undefined' && 'wakeLock' in navigator,
         isNativeAndroid: true,
@@ -367,6 +393,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       storage: storagePersisted ? 'granted' : 'prompt',
       camera: cameraState,
       overlay: 'granted',
+      accessibility: 'unsupported',
       storagePersisted,
       wakeLockSupported: typeof navigator !== 'undefined' && 'wakeLock' in navigator,
       isNativeAndroid: false,
@@ -428,6 +455,33 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     syncBrowserPermissions();
     refreshCacheEstimate();
 
+    if (isNativeAndroidRuntime()) {
+      getNativeIslandAndLockConfig()
+        .then((nativeCfg) => {
+          if (!nativeCfg) return;
+          updateSettings((prev) => ({
+            ...prev,
+            islandShape: nativeCfg.islandShape === 'notch' ? 'notch' : nativeCfg.islandShape === 'pill' ? 'pill' : prev.islandShape,
+            islandStyle: nativeCfg.islandStyle === 'glass' ? 'glass' : nativeCfg.islandStyle === 'oled' ? 'oled' : prev.islandStyle,
+            islandOffsetX:
+              typeof nativeCfg.islandOffsetX === 'number' && Number.isFinite(nativeCfg.islandOffsetX)
+                ? nativeCfg.islandOffsetX
+                : prev.islandOffsetX,
+            customLockEnabled:
+              typeof nativeCfg.customLockEnabled === 'boolean'
+                ? nativeCfg.customLockEnabled
+                : prev.customLockEnabled,
+            lockTheme:
+              nativeCfg.lockTheme === 'coverflow'
+                ? 'coverflow'
+                : nativeCfg.lockTheme === 'ios'
+                  ? 'ios'
+                  : prev.lockTheme,
+          }));
+        })
+        .catch(() => {});
+    }
+
     const onVisible = () => {
       if (document.visibilityState === 'visible') {
         syncBrowserPermissions();
@@ -442,7 +496,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('focus', onFocus);
     };
-  }, [syncBrowserPermissions, refreshCacheEstimate]);
+  }, [syncBrowserPermissions, refreshCacheEstimate, updateSettings]);
 
   // Keep adaptive telemetry & haptic flags synced with settings
   useEffect(() => {
@@ -725,6 +779,74 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return next;
   }, [settings.notifVisualMode, updateSettings]);
 
+  const setIslandShapeAndStyle = useCallback(
+    (shape: IslandShape, style: IslandStyle) => {
+      const normalizedShape: IslandShape = shape === 'notch' ? 'notch' : 'pill';
+      const normalizedStyle: IslandStyle = style === 'glass' ? 'glass' : 'oled';
+      updateSettings((prev) => ({
+        ...prev,
+        islandShape: normalizedShape,
+        islandStyle: normalizedStyle,
+      }));
+      try {
+        window.NoctyNative?.setIslandConfig?.(normalizedShape, normalizedStyle);
+      } catch {
+        // Ignore bridge error
+      }
+    },
+    [updateSettings]
+  );
+
+  const nudgeIslandHorizontal = useCallback(
+    (deltaPx: number) => {
+      const delta = Number.isFinite(deltaPx) ? Math.round(deltaPx) : 0;
+      updateSettings((prev) => ({
+        ...prev,
+        islandOffsetX: delta === 0 ? 0 : prev.islandOffsetX + delta,
+      }));
+      try {
+        window.NoctyNative?.nudgeIslandX?.(delta);
+      } catch {
+        // Ignore bridge error
+      }
+    },
+    [updateSettings]
+  );
+
+  const setLockScreenSettings = useCallback(
+    (enabled: boolean, theme: LockScreenTheme) => {
+      const normalizedTheme: LockScreenTheme = theme === 'coverflow' ? 'coverflow' : 'ios';
+      const normalizedEnabled = Boolean(enabled);
+      updateSettings((prev) => ({
+        ...prev,
+        customLockEnabled: normalizedEnabled,
+        lockTheme: normalizedTheme,
+      }));
+      try {
+        window.NoctyNative?.setLockScreenConfig?.(normalizedEnabled, normalizedTheme);
+      } catch {
+        // Ignore bridge error
+      }
+    },
+    [updateSettings]
+  );
+
+  const openLockScreenPreview = useCallback(async (): Promise<'opened' | 'web-fallback'> => {
+    if (
+      typeof window !== 'undefined' &&
+      isNativeAndroidRuntime() &&
+      typeof window.NoctyNative?.openLockScreenPreview === 'function'
+    ) {
+      try {
+        await Promise.resolve(window.NoctyNative.openLockScreenPreview());
+        return 'opened';
+      } catch {
+        return 'web-fallback';
+      }
+    }
+    return 'web-fallback';
+  }, []);
+
   const toggleTwinNotifications = useCallback(() => {
     updateSettings((prev) => ({
       ...prev,
@@ -753,6 +875,25 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const openXiaomiBatterySettings = useCallback(
     async (): Promise<'opened' | 'web-fallback'> => {
       return openNativeXiaomiOrAppBatterySettings();
+    },
+    []
+  );
+
+  const openAccessibilityPermissionSettings = useCallback(
+    async (): Promise<'opened' | 'web-fallback'> => {
+      if (
+        typeof window !== 'undefined' &&
+        isNativeAndroidRuntime() &&
+        typeof window.NoctyNative?.openAccessibilitySettings === 'function'
+      ) {
+        try {
+          await Promise.resolve(window.NoctyNative.openAccessibilitySettings());
+          return 'opened';
+        } catch {
+          // Fall through
+        }
+      }
+      return openNativeAccessibilitySettings();
     },
     []
   );
@@ -839,11 +980,16 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       toggleDynamicIsland,
       setNotifVisualMode,
       toggleNotifVisualMode,
+      setIslandShapeAndStyle,
+      nudgeIslandHorizontal,
+      setLockScreenSettings,
+      openLockScreenPreview,
       toggleTwinNotifications,
       toggleSlipAutoVibe,
       openSystemSettings,
       openOverlayPermissionSettings,
       openXiaomiBatterySettings,
+      openAccessibilityPermissionSettings,
       clearAppCache,
       availableUpdate,
       isCheckingUpdate,
@@ -856,6 +1002,9 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       clearAppCache,
       isCheckingUpdate,
       isClearingCache,
+      nudgeIslandHorizontal,
+      openAccessibilityPermissionSettings,
+      openLockScreenPreview,
       openOverlayPermissionSettings,
       openSystemSettings,
       openXiaomiBatterySettings,
@@ -865,6 +1014,8 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       requestBackgroundAudioAccess,
       requestNotificationAccess,
       requestStorageAccess,
+      setIslandShapeAndStyle,
+      setLockScreenSettings,
       setNotifVisualMode,
       settings,
       syncBrowserPermissions,

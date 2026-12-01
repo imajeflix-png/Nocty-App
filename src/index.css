@@ -939,6 +939,117 @@ html.light .on-artwork.bg-black\/35 {
   animation: twinHeartRing 0.95s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
+/* Settings Dynamic Island Live Mockup Animations (60fps GPU transform + opacity) */
+@keyframes noctyMockupPillCycle {
+  0%,
+  20%,
+  85%,
+  100% {
+    transform: translate3d(0, 5px, 0) scaleX(0.48) scaleY(0.34);
+    border-radius: 999px;
+  }
+  34%,
+  68% {
+    transform: translate3d(0, 18px, 0) scaleX(1) scaleY(1);
+    border-radius: 14px;
+  }
+}
+
+@keyframes noctyMockupPillExpandedFade {
+  0%,
+  25%,
+  80%,
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0) scale(0.92);
+  }
+  37%,
+  66% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes noctyMockupPillCompactFade {
+  0%,
+  21%,
+  83%,
+  100% {
+    opacity: 1;
+  }
+  31%,
+  71% {
+    opacity: 0;
+  }
+}
+
+@keyframes noctyMockupNotchCycle {
+  0%,
+  20%,
+  85%,
+  100% {
+    transform: translate3d(0, 0, 0) scaleX(0.54) scaleY(0.30);
+  }
+  34%,
+  68% {
+    transform: translate3d(0, 0, 0) scaleX(1) scaleY(1);
+  }
+}
+
+@keyframes noctyMockupNotchContent {
+  0%,
+  25%,
+  80%,
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0);
+  }
+  37%,
+  66% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes noctyMockupNotchCompactFade {
+  0%,
+  21%,
+  83%,
+  100% {
+    opacity: 1;
+  }
+  31%,
+  71% {
+    opacity: 0;
+  }
+}
+
+.animate-mockup-pill-box {
+  animation: noctyMockupPillCycle 4.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  transform-origin: top center;
+}
+
+.animate-mockup-pill-expanded {
+  animation: noctyMockupPillExpandedFade 4.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.animate-mockup-pill-compact {
+  animation: noctyMockupPillCompactFade 4.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.animate-mockup-notch-box {
+  animation: noctyMockupNotchCycle 4.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  transform-origin: top center;
+}
+
+.animate-mockup-notch-content {
+  animation: noctyMockupNotchContent 4.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.animate-mockup-notch-compact {
+  animation: noctyMockupNotchCompactFade 4.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-disc-spin,
   .eq-bar-1,
@@ -950,6 +1061,12 @@ html.light .on-artwork.bg-black\/35 {
   .animate-orb-pulse,
   .animate-twin-tempo-ring,
   .animate-twin-heart-ring,
+  .animate-mockup-pill-box,
+  .animate-mockup-pill-expanded,
+  .animate-mockup-pill-compact,
+  .animate-mockup-notch-box,
+  .animate-mockup-notch-content,
+  .animate-mockup-notch-compact,
   .ios-tab-enter,
   .ios-island-enter,
   .ios-drawer-enter {

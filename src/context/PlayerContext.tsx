@@ -80,6 +80,7 @@ import {
 import { generateSimulatedWeeklyHistory } from '../utils/weeklyAuraUtils';
 import {
   DynamicIslandCapacitorPlugin,
+  NativeQueueItem,
   dispatchNativePlaybackUpdate,
   ensureNoctyNativeBridgeRegistered,
   hideNativePlaybackOverlay,
@@ -1782,6 +1783,62 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       window.clearInterval(timerId);
     };
   }, [currentTrack?.id, dispatchRichNativeTick, getLivePlaybackTiming]);
+
+  const lastNativeQueueJsonRef = useRef<string>('');
+
+  // Sync ordered queue metadata to native Android bridge for 3D Cover Flow lock screen
+  useEffect(() => {
+    try {
+      const resolvedTracks: Track[] = queueIds
+        .map((id) => trackRegistry[id])
+        .filter((t): t is Track => Boolean(t));
+
+      if (resolvedTracks.length === 0 && currentTrack) {
+        resolvedTracks.push(currentTrack);
+      }
+
+      let orderedTracks = resolvedTracks;
+      if (resolvedTracks.length >= 2 && currentTrack) {
+        const curIdx = resolvedTracks.findIndex((t) => t.id === currentTrack.id);
+        if (curIdx !== -1) {
+          const len = resolvedTracks.length;
+          const prevIdx = (curIdx - 1 + len) % len;
+          const nextIdx = (curIdx + 1) % len;
+          if (len === 2) {
+            orderedTracks = [
+              resolvedTracks[prevIdx],
+              resolvedTracks[curIdx],
+              resolvedTracks[nextIdx],
+            ];
+          } else {
+            const middle = resolvedTracks.filter(
+              (_, idx) => idx !== prevIdx && idx !== curIdx && idx !== nextIdx
+            );
+            orderedTracks = [
+              resolvedTracks[prevIdx],
+              resolvedTracks[curIdx],
+              ...middle,
+              resolvedTracks[nextIdx],
+            ];
+          }
+        }
+      }
+
+      const queuePayload: NativeQueueItem[] = orderedTracks.map((track) => ({
+        title: track.title || '',
+        artist: track.artist || 'Nocty',
+        coverUrl: resolveTrackCoverUrl(track),
+      }));
+
+      const queueJson = JSON.stringify(queuePayload);
+      if (queueJson !== lastNativeQueueJsonRef.current) {
+        lastNativeQueueJsonRef.current = queueJson;
+        window.NoctyNative?.updatePlaybackQueue?.(queueJson);
+      }
+    } catch (err) {
+      console.warn('Native queue bridge skipped:', err);
+    }
+  }, [currentTrack, queueIds, resolveTrackCoverUrl, trackRegistry]);
 
   // Keep WebView HTML5 / YouTube audio & Equalizer AudioContext alive when minimizing to Home Screen
   // and handle native Android notification / Dynamic Island control events

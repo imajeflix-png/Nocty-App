@@ -6,6 +6,25 @@ export interface NativePermissionsSnapshot {
   storage: BrowserPermissionState;
   camera: BrowserPermissionState;
   overlay: BrowserPermissionState;
+  accessibility?: BrowserPermissionState;
+}
+
+export type NativeIslandShape = 'pill' | 'notch';
+export type NativeIslandStyle = 'oled' | 'glass';
+export type NativeLockTheme = 'ios' | 'coverflow';
+
+export interface NativeConfigSnapshot {
+  islandShape: NativeIslandShape;
+  islandStyle: NativeIslandStyle;
+  islandOffsetX: number;
+  customLockEnabled: boolean;
+  lockTheme: NativeLockTheme;
+}
+
+export interface NativeQueueItem {
+  title: string;
+  artist: string;
+  coverUrl: string;
 }
 
 export type NativeNotifVisualMode = 'cover' | 'mv';
@@ -59,7 +78,14 @@ export interface NoctyNativeInterface {
   openAppSettings?: () => Promise<void> | void;
   openOverlaySettings?: () => Promise<void> | void;
   openXiaomiOrAppBatterySettings?: () => Promise<void> | void;
+  openAccessibilitySettings?: () => Promise<void> | void;
   getAppVersion?: () => string;
+  getNativeConfigJson?: () => Promise<string> | string;
+  setIslandConfig?: (shape: NativeIslandShape, style: NativeIslandStyle) => Promise<void> | void;
+  nudgeIslandX?: (deltaPx: number) => Promise<void> | void;
+  setLockScreenConfig?: (enabled: boolean, theme: NativeLockTheme) => Promise<void> | void;
+  openLockScreenPreview?: () => Promise<void> | void;
+  hasAccessibilityPermission?: () => Promise<boolean | string> | boolean | string;
   hasNotificationPermission?: () => Promise<boolean | string> | boolean | string;
   hasCameraPermission?: () => Promise<boolean | string> | boolean | string;
   hasStoragePermission?: () => Promise<boolean | string> | boolean | string;
@@ -73,6 +99,7 @@ export interface NoctyNativeInterface {
     | Promise<Partial<NativePermissionsSnapshot> | string>
     | Partial<NativePermissionsSnapshot>
     | string;
+  updatePlaybackQueue?: (queueJson: string) => Promise<void> | void;
   updatePlaybackState?: {
     (
       title: string,
@@ -238,6 +265,7 @@ export async function syncNativePermissions(): Promise<NativePermissionsSnapshot
     storage: 'prompt',
     camera: 'prompt',
     overlay: 'prompt',
+    accessibility: 'prompt',
   };
 
   if (!isNativeAndroidRuntime()) return result;
@@ -251,6 +279,15 @@ export async function syncNativePermissions(): Promise<NativePermissionsSnapshot
 
   // 1. Direct NoctyNative individual boolean/string check methods (if exposed by Android APK bridge)
   if (externalNative) {
+    if (typeof externalNative.hasAccessibilityPermission === 'function') {
+      try {
+        const val = await Promise.resolve(externalNative.hasAccessibilityPermission());
+        result.accessibility = normalizeBooleanCheckResult(val);
+      } catch {
+        // Ignore bridge check failure
+      }
+    }
+
     if (typeof externalNative.hasNotificationPermission === 'function') {
       try {
         const val = await Promise.resolve(externalNative.hasNotificationPermission());
@@ -668,6 +705,106 @@ export async function openNativeXiaomiOrAppBatterySettings(): Promise<'opened' |
   return openNativeAppSettings();
 }
 
+export async function openNativeAccessibilitySettings(): Promise<'opened' | 'web-fallback'> {
+  const externalNative = getExternalNativeBridge();
+  if (externalNative?.openAccessibilitySettings) {
+    try {
+      await Promise.resolve(externalNative.openAccessibilitySettings());
+      return 'opened';
+    } catch {
+      // Fall through
+    }
+  }
+
+  return openNativeAppSettings();
+}
+
+export async function getNativeIslandAndLockConfig(): Promise<Partial<NativeConfigSnapshot> | null> {
+  try {
+    const externalNative = getExternalNativeBridge();
+    if (!externalNative?.getNativeConfigJson) return null;
+    const raw = await Promise.resolve(externalNative.getNativeConfigJson());
+    if (!raw || typeof raw !== 'string') return null;
+    const parsed = JSON.parse(raw) as Partial<NativeConfigSnapshot>;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function setNativeIslandConfig(shape: NativeIslandShape, style: NativeIslandStyle): void {
+  try {
+    const externalNative = getExternalNativeBridge();
+    if (typeof externalNative?.setIslandConfig === 'function') {
+      Promise.resolve(externalNative.setIslandConfig(shape, style)).catch((err) => {
+        console.warn('Native bridge skipped:', err);
+      });
+    }
+  } catch (err) {
+    console.warn('Native bridge skipped:', err);
+  }
+}
+
+export function nudgeNativeIslandX(deltaPx: number): void {
+  try {
+    const externalNative = getExternalNativeBridge();
+    if (typeof externalNative?.nudgeIslandX === 'function') {
+      Promise.resolve(externalNative.nudgeIslandX(deltaPx)).catch((err) => {
+        console.warn('Native bridge skipped:', err);
+      });
+    }
+  } catch (err) {
+    console.warn('Native bridge skipped:', err);
+  }
+}
+
+export function setNativeLockScreenConfig(enabled: boolean, theme: NativeLockTheme): void {
+  try {
+    const externalNative = getExternalNativeBridge();
+    if (typeof externalNative?.setLockScreenConfig === 'function') {
+      Promise.resolve(externalNative.setLockScreenConfig(Boolean(enabled), theme)).catch((err) => {
+        console.warn('Native bridge skipped:', err);
+      });
+    }
+  } catch (err) {
+    console.warn('Native bridge skipped:', err);
+  }
+}
+
+export async function openNativeLockScreenPreview(): Promise<'opened' | 'web-fallback'> {
+  const externalNative = getExternalNativeBridge();
+  if (typeof externalNative?.openLockScreenPreview === 'function') {
+    try {
+      await Promise.resolve(externalNative.openLockScreenPreview());
+      return 'opened';
+    } catch {
+      // Fall through
+    }
+  }
+  return 'web-fallback';
+}
+
+export function dispatchNativePlaybackQueue(items: NativeQueueItem[]): string {
+  try {
+    const sanitized = items.map((item) => ({
+      title: item.title || '',
+      artist: item.artist || 'Nocty',
+      coverUrl: item.coverUrl || '',
+    }));
+    const queueJson = JSON.stringify(sanitized);
+    const externalNative = getExternalNativeBridge();
+    if (typeof externalNative?.updatePlaybackQueue === 'function') {
+      Promise.resolve(externalNative.updatePlaybackQueue(queueJson)).catch((err) => {
+        console.warn('Native bridge skipped:', err);
+      });
+    }
+    return queueJson;
+  } catch (err) {
+    console.warn('Native bridge skipped:', err);
+    return '[]';
+  }
+}
+
 function clampProgressPct(value: unknown): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
   return Math.min(100, Math.max(0, Math.round(value)));
@@ -985,6 +1122,15 @@ export function ensureNoctyNativeBridgeRegistered(): void {
     openXiaomiOrAppBatterySettings: async () => {
       await openNativeXiaomiOrAppBatterySettings();
     },
+    openAccessibilitySettings: async () => {
+      await openNativeAccessibilitySettings();
+    },
+    hasAccessibilityPermission: async () => false,
+    setIslandConfig: () => {},
+    nudgeIslandX: () => {},
+    setLockScreenConfig: () => {},
+    openLockScreenPreview: () => {},
+    updatePlaybackQueue: () => {},
     checkAllPermissions: syncNativePermissions,
     updatePlaybackState: async (
       titleOrPayload: string | NativePlaybackPayload,
