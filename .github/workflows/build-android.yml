@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       release_version:
-        description: 'Lompat ke versi tertentu (opsional, misal: 1.3.0 — kosongkan untuk auto +0.0.1)'
+        description: 'Lompat ke versi tertentu (opsional — kosongkan untuk auto)'
         required: false
         default: ''
       release_notes:
@@ -88,7 +88,10 @@ jobs:
               next_ver = pkg_ver
           elif found_release:
               major, minor, patch = latest_tuple
-              next_ver = f"{major}.{minor}.{patch + 1}"
+              if patch >= 9:
+                  next_ver = f"{major}.{minor + 1}.0"
+              else:
+                  next_ver = f"{major}.{minor}.{patch + 1}"
           else:
               next_ver = "1.0.0"
 
@@ -132,10 +135,8 @@ jobs:
         run: |
           mkdir -p android/app/keystore
           if [ -f "assets/nocty.keystore" ]; then
-            echo "Menggunakan nocty.keystore permanen dari repositori..."
             cp assets/nocty.keystore android/app/keystore/nocty.keystore
           else
-            echo "Membuat nocty.keystore baru..."
             keytool -genkeypair -v -keystore android/app/keystore/nocty.keystore -alias nocty -keyalg RSA -keysize 2048 -validity 10000 -storepass nocty2026 -keypass nocty2026 -dname "CN=Nocty, OU=Studio, O=BikinKarya, L=Kendal, S=JawaTengah, C=ID"
           fi
 
@@ -244,16 +245,28 @@ jobs:
           import android.app.Service;
           import android.content.Intent;
           import android.content.pm.ServiceInfo;
+          import android.graphics.Bitmap;
+          import android.graphics.BitmapFactory;
+          import android.media.AudioAttributes;
+          import android.media.AudioFocusRequest;
+          import android.media.AudioManager;
           import android.os.Build;
+          import android.os.Handler;
           import android.os.IBinder;
+          import android.os.Looper;
           import android.os.PowerManager;
           import android.support.v4.media.MediaMetadataCompat;
           import android.support.v4.media.session.MediaSessionCompat;
           import android.support.v4.media.session.PlaybackStateCompat;
           import androidx.core.app.NotificationCompat;
+          import java.io.InputStream;
+          import java.net.HttpURLConnection;
+          import java.net.URL;
+          import java.util.concurrent.ExecutorService;
+          import java.util.concurrent.Executors;
 
           public class NoctyMediaService extends Service {
-              public static final String CHANNEL_ID = "nocty_media_transport_v2";
+              public static final String CHANNEL_ID = "nocty_media_transport_v3";
               public static final String ACTION_PLAY_PAUSE = "NOCTY_ACTION_PLAY_PAUSE";
               public static final String ACTION_NEXT = "NOCTY_ACTION_NEXT";
               public static final String ACTION_PREV = "NOCTY_ACTION_PREV";
@@ -261,6 +274,13 @@ jobs:
 
               private MediaSessionCompat mediaSession;
               private PowerManager.WakeLock wakeLock;
+              private AudioManager audioManager;
+              private AudioFocusRequest focusRequest;
+              private final ExecutorService executor = Executors.newSingleThreadExecutor();
+              private final Handler mainHandler = new Handler(Looper.getMainLooper());
+
+              private String lastCoverUrl = "";
+              private Bitmap cachedArtwork = null;
 
               @Override
               public void onCreate() {
@@ -271,6 +291,9 @@ jobs:
                       wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Nocty::AudioWakeLock");
                       if (!wakeLock.isHeld()) wakeLock.acquire();
                   }
+
+                  audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
+                  requestMusicAudioFocus();
 
                   mediaSession = new MediaSessionCompat(this, "NoctyMediaSession");
                   mediaSession.setCallback(new MediaSessionCompat.Callback() {
@@ -284,6 +307,25 @@ jobs:
                       public void onSkipToPrevious() { NoctyNativeBridge.dispatchJsEvent("nocty-native-prev"); }
                   });
                   mediaSession.setActive(true);
+              }
+
+              private void requestMusicAudioFocus() {
+                  if (audioManager == null) return;
+                  AudioManager.OnAudioFocusChangeListener listener = focusChange -> {};
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      AudioAttributes attrs = new AudioAttributes.Builder()
+                              .setUsage(AudioAttributes.USAGE_MEDIA)
+                              .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                              .build();
+                      focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                              .setAudioAttributes(attrs)
+                              .setAcceptsDelayedFocusGain(true)
+                              .setOnAudioFocusChangeListener(listener)
+                              .build();
+                      audioManager.requestAudioFocus(focusRequest);
+                  } else {
+                      audioManager.requestAudioFocus(listener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
+                  }
               }
 
               @Override
@@ -302,28 +344,64 @@ jobs:
                       }
                   }
 
-                  String title = intent != null && intent.hasExtra("title") ? intent.getStringExtra("title") : "Nocty";
-                  String artist = intent != null && intent.hasExtra("artist") ? intent.getStringExtra("artist") : "Memutar di latar belakang";
-                  boolean isPlaying = intent == null || intent.getBooleanExtra("isPlaying", true);
+                  final String title = intent != null && intent.hasExtra("title") ? intent.getStringExtra("title") : "Nocty";
+                  final String artist = intent != null && intent.hasExtra("artist") ? intent.getStringExtra("artist") : "Memutar di latar belakang";
+                  final boolean isPlaying = intent == null || intent.getBooleanExtra("isPlaying", true);
+                  final String coverUrl = intent != null && intent.hasExtra("coverUrl") ? intent.getStringExtra("coverUrl") : "";
 
-                  updateMediaSession(title, artist, isPlaying);
-                  Notification notification = buildNotification(title, artist, isPlaying);
+                  if (isPlaying) requestMusicAudioFocus();
 
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                      startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
-                  } else {
-                      startForeground(NOTIFICATION_ID, notification);
+                  Bitmap initialArt = getFallbackBitmap();
+                  if (coverUrl != null && !coverUrl.isEmpty() && coverUrl.equals(lastCoverUrl) && cachedArtwork != null) {
+                      initialArt = cachedArtwork;
+                  }
+
+                  postNotification(title, artist, isPlaying, initialArt);
+
+                  if (coverUrl != null && !coverUrl.isEmpty() && !coverUrl.equals(lastCoverUrl)) {
+                      lastCoverUrl = coverUrl;
+                      executor.execute(() -> {
+                          Bitmap downloaded = downloadArtwork(coverUrl);
+                          if (downloaded != null) {
+                              cachedArtwork = downloaded;
+                              mainHandler.post(() -> postNotification(title, artist, isPlaying, downloaded));
+                          }
+                      });
                   }
                   return START_STICKY;
               }
 
-              private void updateMediaSession(String title, String artist, boolean isPlaying) {
-                  MediaMetadataCompat metadata = new MediaMetadataCompat.Builder()
+              private Bitmap getFallbackBitmap() {
+                  if (cachedArtwork != null) return cachedArtwork;
+                  return BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher);
+              }
+
+              private Bitmap downloadArtwork(String urlStr) {
+                  try {
+                      URL url = new URL(urlStr);
+                      HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                      conn.setConnectTimeout(5000);
+                      conn.setReadTimeout(5000);
+                      conn.setDoInput(true);
+                      conn.connect();
+                      try (InputStream is = conn.getInputStream()) {
+                          return BitmapFactory.decodeStream(is);
+                      }
+                  } catch (Exception e) {
+                      return null;
+                  }
+              }
+
+              private void postNotification(String title, String artist, boolean isPlaying, Bitmap artwork) {
+                  MediaMetadataCompat.Builder metaBuilder = new MediaMetadataCompat.Builder()
                           .putString(MediaMetadataCompat.METADATA_KEY_TITLE, title)
                           .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, artist)
-                          .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, -1L)
-                          .build();
-                  mediaSession.setMetadata(metadata);
+                          .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, -1L);
+                  if (artwork != null) {
+                      metaBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, artwork);
+                      metaBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_ART, artwork);
+                  }
+                  mediaSession.setMetadata(metaBuilder.build());
 
                   int state = isPlaying ? PlaybackStateCompat.STATE_PLAYING : PlaybackStateCompat.STATE_PAUSED;
                   PlaybackStateCompat playbackState = new PlaybackStateCompat.Builder()
@@ -333,9 +411,7 @@ jobs:
                           .setState(state, PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN, 1.0f)
                           .build();
                   mediaSession.setPlaybackState(playbackState);
-              }
 
-              private Notification buildNotification(String title, String artist, boolean isPlaying) {
                   Intent openIntent = new Intent(this, MainActivity.class);
                   openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
                   PendingIntent contentIntent = PendingIntent.getActivity(this, 0, openIntent, PendingIntent.FLAG_IMMUTABLE);
@@ -349,7 +425,7 @@ jobs:
 
                   int toggleIcon = isPlaying ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play;
 
-                  return new NotificationCompat.Builder(this, CHANNEL_ID)
+                  NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
                           .setSmallIcon(R.mipmap.ic_launcher)
                           .setContentTitle(title)
                           .setContentText(artist)
@@ -367,8 +443,18 @@ jobs:
                           .addAction(android.R.drawable.ic_media_next, "Berikutnya", nextIntent)
                           .setStyle(new androidx.media.app.NotificationCompat.MediaStyle()
                                   .setMediaSession(mediaSession.getSessionToken())
-                                  .setShowActionsInCompactView(0, 1, 2))
-                          .build();
+                                  .setShowActionsInCompactView(0, 1, 2));
+
+                  if (artwork != null) {
+                      builder.setLargeIcon(artwork);
+                  }
+
+                  Notification notification = builder.build();
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                      startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+                  } else {
+                      startForeground(NOTIFICATION_ID, notification);
+                  }
               }
 
               private void createNotificationChannel() {
@@ -390,6 +476,7 @@ jobs:
               public void onDestroy() {
                   if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
                   if (mediaSession != null) mediaSession.release();
+                  executor.shutdownNow();
                   super.onDestroy();
               }
 
@@ -401,15 +488,25 @@ jobs:
           cat << EOF > "$PACKAGE_PATH/NoctyOverlayService.java"
           package ${PACKAGE_NAME};
 
+          import android.animation.ValueAnimator;
           import android.app.Service;
           import android.content.Intent;
           import android.content.SharedPreferences;
+          import android.graphics.Bitmap;
+          import android.graphics.BitmapFactory;
+          import android.graphics.BitmapShader;
+          import android.graphics.Canvas;
           import android.graphics.Color;
+          import android.graphics.Paint;
           import android.graphics.PixelFormat;
+          import android.graphics.RectF;
+          import android.graphics.Shader;
           import android.graphics.Typeface;
           import android.graphics.drawable.GradientDrawable;
           import android.os.Build;
+          import android.os.Handler;
           import android.os.IBinder;
+          import android.os.Looper;
           import android.provider.Settings;
           import android.text.TextUtils;
           import android.util.DisplayMetrics;
@@ -417,21 +514,46 @@ jobs:
           import android.view.MotionEvent;
           import android.view.View;
           import android.view.WindowManager;
+          import android.widget.ImageView;
           import android.widget.LinearLayout;
           import android.widget.TextView;
+          import java.io.InputStream;
+          import java.net.HttpURLConnection;
+          import java.net.URL;
+          import java.util.concurrent.ExecutorService;
+          import java.util.concurrent.Executors;
 
           public class NoctyOverlayService extends Service {
               private static final String PREFS_NAME = "nocty_island_prefs";
               private WindowManager windowManager;
-              private LinearLayout islandView;
+              private LinearLayout rootPill;
+              private ImageView coverImage;
               private TextView titleView;
               private TextView lyricView;
+              private View[] eqBars = new View[3];
+              private ValueAnimator eqAnimator;
               private WindowManager.LayoutParams params;
+
+              private final ExecutorService executor = Executors.newSingleThreadExecutor();
+              private final Handler mainHandler = new Handler(Looper.getMainLooper());
+              private String lastCoverUrl = "";
 
               private int getAdaptiveTopOffset() {
                   int resId = getResources().getIdentifier("status_bar_height", "dimen", "android");
                   int statusBarHeight = resId > 0 ? getResources().getDimensionPixelSize(resId) : 72;
-                  return Math.max(18, (int) (statusBarHeight * 0.22f));
+                  return Math.max(14, (int) (statusBarHeight * 0.18f));
+              }
+
+              private Bitmap getRoundedBitmap(Bitmap src, int sizePx) {
+                  if (src == null) return null;
+                  Bitmap scaled = Bitmap.createScaledBitmap(src, sizePx, sizePx, true);
+                  Bitmap output = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888);
+                  Canvas canvas = new Canvas(output);
+                  Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                  paint.setShader(new BitmapShader(scaled, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
+                  RectF rect = new RectF(0, 0, sizePx, sizePx);
+                  canvas.drawRoundRect(rect, sizePx / 2f, sizePx / 2f, paint);
+                  return output;
               }
 
               @Override
@@ -445,43 +567,96 @@ jobs:
                   windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
                   DisplayMetrics dm = getResources().getDisplayMetrics();
                   float density = dm.density;
-                  int maxIslandWidth = (int) (dm.widthPixels * 0.72f);
+                  int maxTextWidth = (int) (dm.widthPixels * 0.48f);
+                  int coverSize = (int) (26 * density);
 
-                  islandView = new LinearLayout(this);
-                  islandView.setOrientation(LinearLayout.VERTICAL);
-                  islandView.setGravity(Gravity.CENTER_HORIZONTAL);
-                  int padH = (int) (16 * density);
-                  int padV = (int) (7 * density);
-                  islandView.setPadding(padH, padV, padH, padV);
-                  islandView.setElevation(12 * density);
+                  rootPill = new LinearLayout(this);
+                  rootPill.setOrientation(LinearLayout.HORIZONTAL);
+                  rootPill.setGravity(Gravity.CENTER_VERTICAL);
+                  rootPill.setPadding((int) (8 * density), (int) (6 * density), (int) (12 * density), (int) (6 * density));
+                  rootPill.setElevation(14 * density);
 
                   GradientDrawable bg = new GradientDrawable();
-                  bg.setColor(Color.parseColor("#F208080C"));
+                  bg.setColor(Color.parseColor("#F509090D"));
                   bg.setCornerRadius(999f);
-                  bg.setStroke((int) Math.max(1, 1 * density), Color.parseColor("#3DFFFFFF"));
-                  islandView.setBackground(bg);
+                  bg.setStroke((int) Math.max(1, 1.2f * density), Color.parseColor("#40FFFFFF"));
+                  rootPill.setBackground(bg);
+
+                  // 1. Sampul Album Bulat (Kiri)
+                  coverImage = new ImageView(this);
+                  LinearLayout.LayoutParams coverParams = new LinearLayout.LayoutParams(coverSize, coverSize);
+                  coverParams.setMarginEnd((int) (8 * density));
+                  coverImage.setLayoutParams(coverParams);
+                  Bitmap defaultIcon = BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher);
+                  coverImage.setImageBitmap(getRoundedBitmap(defaultIcon, coverSize));
+
+                  // 2. Judul & Lirik Sinkron (Tengah)
+                  LinearLayout textCol = new LinearLayout(this);
+                  textCol.setOrientation(LinearLayout.VERTICAL);
+                  textCol.setGravity(Gravity.CENTER_VERTICAL);
 
                   titleView = new TextView(this);
                   titleView.setTextColor(Color.WHITE);
                   titleView.setTypeface(Typeface.DEFAULT_BOLD);
-                  titleView.setTextSize(11.5f);
+                  titleView.setTextSize(11f);
                   titleView.setMaxLines(1);
-                  titleView.setMaxWidth(maxIslandWidth);
+                  titleView.setMaxWidth(maxTextWidth);
                   titleView.setEllipsize(TextUtils.TruncateAt.END);
-                  titleView.setGravity(Gravity.CENTER);
-                  titleView.setText("♫ Nocty");
+                  titleView.setText("Nocty");
 
                   lyricView = new TextView(this);
-                  lyricView.setTextColor(Color.parseColor("#B8FFFFFF"));
+                  lyricView.setTextColor(Color.parseColor("#A8FFFFFF"));
                   lyricView.setTextSize(9.5f);
                   lyricView.setMaxLines(1);
-                  lyricView.setMaxWidth(maxIslandWidth);
+                  lyricView.setMaxWidth(maxTextWidth);
                   lyricView.setEllipsize(TextUtils.TruncateAt.END);
-                  lyricView.setGravity(Gravity.CENTER);
                   lyricView.setVisibility(View.GONE);
 
-                  islandView.addView(titleView);
-                  islandView.addView(lyricView);
+                  textCol.addView(titleView);
+                  textCol.addView(lyricView);
+
+                  // 3. Visualizer Equalizer 3-Bar (Kanan)
+                  LinearLayout eqContainer = new LinearLayout(this);
+                  eqContainer.setOrientation(LinearLayout.HORIZONTAL);
+                  eqContainer.setGravity(Gravity.CENTER_VERTICAL);
+                  LinearLayout.LayoutParams eqBoxParams = new LinearLayout.LayoutParams(
+                          LinearLayout.LayoutParams.WRAP_CONTENT,
+                          (int) (16 * density));
+                  eqBoxParams.setMarginStart((int) (10 * density));
+                  eqContainer.setLayoutParams(eqBoxParams);
+
+                  for (int i = 0; i < 3; i++) {
+                      View bar = new View(this);
+                      GradientDrawable barBg = new GradientDrawable();
+                      barBg.setColor(Color.parseColor("#E5E7EB"));
+                      barBg.setCornerRadius(99f);
+                      bar.setBackground(barBg);
+                      LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
+                              (int) (2.5f * density),
+                              (int) ((8 + i * 3) * density));
+                      if (i > 0) bp.setMarginStart((int) (2 * density));
+                      bar.setLayoutParams(bp);
+                      eqBars[i] = bar;
+                      eqContainer.addView(bar);
+                  }
+
+                  eqAnimator = ValueAnimator.ofFloat(0f, (float) (Math.PI * 2));
+                  eqAnimator.setDuration(900);
+                  eqAnimator.setRepeatCount(ValueAnimator.INFINITE);
+                  eqAnimator.addUpdateListener(anim -> {
+                      float phase = (float) anim.getAnimatedValue();
+                      for (int i = 0; i < 3; i++) {
+                          double wave = Math.abs(Math.sin(phase + i * 1.1));
+                          int h = (int) ((4 + wave * 11) * density);
+                          eqBars[i].getLayoutParams().height = h;
+                          eqBars[i].requestLayout();
+                      }
+                  });
+                  eqAnimator.start();
+
+                  rootPill.addView(coverImage);
+                  rootPill.addView(textCol);
+                  rootPill.addView(eqContainer);
 
                   int layoutFlag = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                           ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -507,7 +682,7 @@ jobs:
                   params.x = prefs.getInt("offset_x", 0);
                   params.y = prefs.getInt("offset_y", getAdaptiveTopOffset());
 
-                  islandView.setOnTouchListener(new View.OnTouchListener() {
+                  rootPill.setOnTouchListener(new View.OnTouchListener() {
                       private int initialX, initialY;
                       private float initialTouchX, initialTouchY;
                       private long touchStartTime;
@@ -525,7 +700,7 @@ jobs:
                               case MotionEvent.ACTION_MOVE:
                                   params.x = initialX + (int) (event.getRawX() - initialTouchX);
                                   params.y = Math.max(0, initialY + (int) (event.getRawY() - initialTouchY));
-                                  windowManager.updateViewLayout(islandView, params);
+                                  windowManager.updateViewLayout(rootPill, params);
                                   return true;
                               case MotionEvent.ACTION_UP:
                                   prefs.edit()
@@ -543,7 +718,7 @@ jobs:
                       }
                   });
 
-                  windowManager.addView(islandView, params);
+                  windowManager.addView(rootPill, params);
               }
 
               @Override
@@ -552,8 +727,10 @@ jobs:
                       String title = intent.getStringExtra("title");
                       String artist = intent.getStringExtra("artist");
                       String lyric = intent.getStringExtra("lyric");
+                      String coverUrl = intent.getStringExtra("coverUrl");
+
                       if (title != null) {
-                          titleView.setText("♫ " + title + (artist != null && !artist.isEmpty() ? " • " + artist : ""));
+                          titleView.setText(title + (artist != null && !artist.isEmpty() ? " • " + artist : ""));
                       }
                       if (lyric != null && !lyric.trim().isEmpty()) {
                           lyricView.setText(lyric);
@@ -561,17 +738,36 @@ jobs:
                       } else {
                           lyricView.setVisibility(View.GONE);
                       }
+
+                      if (coverUrl != null && !coverUrl.isEmpty() && !coverUrl.equals(lastCoverUrl)) {
+                          lastCoverUrl = coverUrl;
+                          int coverSize = (int) (26 * getResources().getDisplayMetrics().density);
+                          executor.execute(() -> {
+                              try {
+                                  HttpURLConnection conn = (HttpURLConnection) new URL(coverUrl).openConnection();
+                                  conn.setConnectTimeout(5000);
+                                  conn.setReadTimeout(5000);
+                                  try (InputStream is = conn.getInputStream()) {
+                                      Bitmap raw = BitmapFactory.decodeStream(is);
+                                      Bitmap rounded = getRoundedBitmap(raw, coverSize);
+                                      if (rounded != null) {
+                                          mainHandler.post(() -> coverImage.setImageBitmap(rounded));
+                                      }
+                                  }
+                              } catch (Exception ignored) {}
+                          });
+                      }
                   }
                   return START_STICKY;
               }
 
               @Override
               public void onDestroy() {
-                  if (islandView != null && windowManager != null) {
-                      try {
-                          windowManager.removeView(islandView);
-                      } catch (Exception ignored) {}
+                  if (eqAnimator != null) eqAnimator.cancel();
+                  if (rootPill != null && windowManager != null) {
+                      try { windowManager.removeView(rootPill); } catch (Exception ignored) {}
                   }
+                  executor.shutdownNow();
                   super.onDestroy();
               }
 
@@ -742,12 +938,18 @@ jobs:
 
               @JavascriptInterface
               public void updatePlaybackState(String title, String artist, boolean isPlaying, String lyric) {
+                  updatePlaybackStateWithCover(title, artist, isPlaying, lyric, "");
+              }
+
+              @JavascriptInterface
+              public void updatePlaybackStateWithCover(String title, String artist, boolean isPlaying, String lyric, String coverUrl) {
                   if (activityRef == null) return;
                   try {
                       Intent mediaIntent = new Intent(activityRef, NoctyMediaService.class);
                       mediaIntent.putExtra("title", title);
                       mediaIntent.putExtra("artist", artist);
                       mediaIntent.putExtra("isPlaying", isPlaying);
+                      mediaIntent.putExtra("coverUrl", coverUrl);
                       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                           activityRef.startForegroundService(mediaIntent);
                       } else {
@@ -761,6 +963,7 @@ jobs:
                           overlayIntent.putExtra("title", title);
                           overlayIntent.putExtra("artist", artist);
                           overlayIntent.putExtra("lyric", lyric);
+                          overlayIntent.putExtra("coverUrl", coverUrl);
                           activityRef.startService(overlayIntent);
                       } else if (!isPlaying) {
                           activityRef.stopService(new Intent(activityRef, NoctyOverlayService.class));
@@ -775,6 +978,7 @@ jobs:
 
           import android.content.ComponentCallbacks2;
           import android.os.Bundle;
+          import android.view.View;
           import android.webkit.WebSettings;
           import android.webkit.WebView;
           import com.getcapacitor.BridgeActivity;
@@ -808,9 +1012,21 @@ jobs:
               @Override
               public void onPause() {
                   super.onPause();
+                  keepWebAudioAlive();
+              }
+
+              @Override
+              public void onStop() {
+                  super.onStop();
+                  keepWebAudioAlive();
+              }
+
+              private void keepWebAudioAlive() {
                   if (getBridge() != null && getBridge().getWebView() != null) {
-                      getBridge().getWebView().onResume();
-                      getBridge().getWebView().resumeTimers();
+                      WebView wv = getBridge().getWebView();
+                      wv.onResume();
+                      wv.resumeTimers();
+                      wv.dispatchWindowVisibilityChanged(View.VISIBLE);
                   }
               }
           }
