@@ -166,14 +166,13 @@ jobs:
           }
           EOF
 
-      - name: Inject Custom iOS Notification UI, Media Service, Dynamic Island & Bridge
+      - name: Inject Full-Bleed Media Notification, Dynamic Island & Native Bridge
         env:
           VER_NAME: ${{ steps.ver.outputs.version }}
         run: |
           PACKAGE_NAME=$(grep -oP 'applicationId "\K[^"]+' android/app/build.gradle | head -n 1)
           PACKAGE_PATH="android/app/src/main/java/${PACKAGE_NAME//.//}"
-          RES_PATH="android/app/src/main/res"
-          mkdir -p "$PACKAGE_PATH" "$RES_PATH/layout" "$RES_PATH/drawable"
+          mkdir -p "$PACKAGE_PATH"
 
           PACKAGE_NAME="$PACKAGE_NAME" python3 - << 'PYEOF'
           import os
@@ -236,345 +235,6 @@ jobs:
           }
           EOF
 
-          # Custom Drawables untuk iOS Liquid Glass Notification Card
-          cat << 'EOF' > "$RES_PATH/drawable/nocty_ios_card_bg.xml"
-          <?xml version="1.0" encoding="utf-8"?>
-          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-              <gradient
-                  android:angle="135"
-                  android:startColor="#F214151C"
-                  android:centerColor="#F50D0E13"
-                  android:endColor="#F708080B" />
-              <corners android:radius="22dp" />
-              <stroke android:width="1dp" android:color="#33FFFFFF" />
-          </shape>
-          EOF
-
-          cat << 'EOF' > "$RES_PATH/drawable/nocty_ios_play_circle.xml"
-          <?xml version="1.0" encoding="utf-8"?>
-          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
-              <solid android:color="#FFFFFFFF" />
-          </shape>
-          EOF
-
-          cat << 'EOF' > "$RES_PATH/drawable/nocty_ios_pill_badge.xml"
-          <?xml version="1.0" encoding="utf-8"?>
-          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-              <solid android:color="#26FFFFFF" />
-              <corners android:radius="99dp" />
-              <stroke android:width="0.7dp" android:color="#40FFFFFF" />
-          </shape>
-          EOF
-
-          cat << 'EOF' > "$RES_PATH/drawable/nocty_ios_progress.xml"
-          <?xml version="1.0" encoding="utf-8"?>
-          <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-              <item android:id="@android:id/background">
-                  <shape android:shape="rectangle">
-                      <corners android:radius="4dp" />
-                      <solid android:color="#33FFFFFF" />
-                  </shape>
-              </item>
-              <item android:id="@android:id/progress">
-                  <clip>
-                      <shape android:shape="rectangle">
-                          <corners android:radius="4dp" />
-                          <solid android:color="#FFFFFFFF" />
-                      </shape>
-                  </clip>
-              </item>
-          </layer-list>
-          EOF
-
-          # Custom Layout 1: Compact iOS Liquid Glass Notification
-          cat << 'EOF' > "$RES_PATH/layout/nocty_notif_compact.xml"
-          <?xml version="1.0" encoding="utf-8"?>
-          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-              android:layout_width="match_parent"
-              android:layout_height="wrap_content"
-              android:background="@drawable/nocty_ios_card_bg"
-              android:gravity="center_vertical"
-              android:orientation="horizontal"
-              android:padding="10dp">
-
-              <FrameLayout
-                  android:layout_width="wrap_content"
-                  android:layout_height="wrap_content">
-
-                  <ImageView
-                      android:id="@+id/notif_art_square"
-                      android:layout_width="46dp"
-                      android:layout_height="46dp"
-                      android:scaleType="centerCrop"
-                      android:src="@mipmap/ic_launcher" />
-
-                  <ImageView
-                      android:id="@+id/notif_art_mv"
-                      android:layout_width="76dp"
-                      android:layout_height="46dp"
-                      android:scaleType="centerCrop"
-                      android:src="@mipmap/ic_launcher"
-                      android:visibility="gone" />
-
-                  <TextView
-                      android:id="@+id/notif_mv_badge"
-                      android:layout_width="wrap_content"
-                      android:layout_height="wrap_content"
-                      android:layout_gravity="bottom|end"
-                      android:layout_margin="3dp"
-                      android:background="@drawable/nocty_ios_pill_badge"
-                      android:paddingLeft="5dp"
-                      android:paddingTop="1dp"
-                      android:paddingRight="5dp"
-                      android:paddingBottom="1dp"
-                      android:text="MV"
-                      android:textColor="#FFFFFFFF"
-                      android:textSize="8sp"
-                      android:textStyle="bold"
-                      android:visibility="gone" />
-              </FrameLayout>
-
-              <LinearLayout
-                  android:layout_width="0dp"
-                  android:layout_height="wrap_content"
-                  android:layout_marginStart="10dp"
-                  android:layout_marginEnd="6dp"
-                  android:layout_weight="1"
-                  android:orientation="vertical">
-
-                  <TextView
-                      android:id="@+id/notif_title"
-                      android:layout_width="match_parent"
-                      android:layout_height="wrap_content"
-                      android:ellipsize="end"
-                      android:maxLines="1"
-                      android:text="Nocty"
-                      android:textColor="#FFFFFFFF"
-                      android:textSize="13sp"
-                      android:textStyle="bold" />
-
-                  <TextView
-                      android:id="@+id/notif_artist"
-                      android:layout_width="match_parent"
-                      android:layout_height="wrap_content"
-                      android:layout_marginTop="1dp"
-                      android:ellipsize="end"
-                      android:maxLines="1"
-                      android:text="Memutar musik"
-                      android:textColor="#B3FFFFFF"
-                      android:textSize="11sp" />
-              </LinearLayout>
-
-              <ImageButton
-                  android:id="@+id/btn_prev"
-                  android:layout_width="32dp"
-                  android:layout_height="32dp"
-                  android:background="@android:color/transparent"
-                  android:contentDescription="Sebelumnya"
-                  android:padding="5dp"
-                  android:scaleType="fitCenter"
-                  android:src="@android:drawable/ic_media_previous"
-                  android:tint="#E6FFFFFF" />
-
-              <ImageButton
-                  android:id="@+id/btn_play_pause"
-                  android:layout_width="36dp"
-                  android:layout_height="36dp"
-                  android:layout_marginStart="4dp"
-                  android:layout_marginEnd="4dp"
-                  android:background="@drawable/nocty_ios_play_circle"
-                  android:contentDescription="Putar atau Jeda"
-                  android:padding="8dp"
-                  android:scaleType="fitCenter"
-                  android:src="@android:drawable/ic_media_pause"
-                  android:tint="#FF09090D" />
-
-              <ImageButton
-                  android:id="@+id/btn_next"
-                  android:layout_width="32dp"
-                  android:layout_height="32dp"
-                  android:background="@android:color/transparent"
-                  android:contentDescription="Berikutnya"
-                  android:padding="5dp"
-                  android:scaleType="fitCenter"
-                  android:src="@android:drawable/ic_media_next"
-                  android:tint="#E6FFFFFF" />
-          </LinearLayout>
-          EOF
-
-          # Custom Layout 2: Expanded iOS Liquid Glass Music Card (Lock Screen & Shade)
-          cat << 'EOF' > "$RES_PATH/layout/nocty_notif_expanded.xml"
-          <?xml version="1.0" encoding="utf-8"?>
-          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-              android:layout_width="match_parent"
-              android:layout_height="wrap_content"
-              android:background="@drawable/nocty_ios_card_bg"
-              android:orientation="vertical"
-              android:padding="14dp">
-
-              <LinearLayout
-                  android:layout_width="match_parent"
-                  android:layout_height="wrap_content"
-                  android:gravity="center_vertical"
-                  android:orientation="horizontal">
-
-                  <FrameLayout
-                      android:layout_width="wrap_content"
-                      android:layout_height="wrap_content">
-
-                      <ImageView
-                          android:id="@+id/notif_art_square"
-                          android:layout_width="64dp"
-                          android:layout_height="64dp"
-                          android:scaleType="centerCrop"
-                          android:src="@mipmap/ic_launcher" />
-
-                      <ImageView
-                          android:id="@+id/notif_art_mv"
-                          android:layout_width="112dp"
-                          android:layout_height="64dp"
-                          android:scaleType="centerCrop"
-                          android:src="@mipmap/ic_launcher"
-                          android:visibility="gone" />
-
-                      <TextView
-                          android:id="@+id/notif_mv_badge"
-                          android:layout_width="wrap_content"
-                          android:layout_height="wrap_content"
-                          android:layout_gravity="bottom|end"
-                          android:layout_margin="4dp"
-                          android:background="@drawable/nocty_ios_pill_badge"
-                          android:paddingLeft="6dp"
-                          android:paddingTop="1dp"
-                          android:paddingRight="6dp"
-                          android:paddingBottom="1dp"
-                          android:text="OFFICIAL MV"
-                          android:textColor="#FFFFFFFF"
-                          android:textSize="8sp"
-                          android:textStyle="bold"
-                          android:visibility="gone" />
-                  </FrameLayout>
-
-                  <LinearLayout
-                      android:layout_width="0dp"
-                      android:layout_height="wrap_content"
-                      android:layout_marginStart="12dp"
-                      android:layout_weight="1"
-                      android:orientation="vertical">
-
-                      <LinearLayout
-                          android:layout_width="match_parent"
-                          android:layout_height="wrap_content"
-                          android:gravity="center_vertical"
-                          android:orientation="horizontal">
-
-                          <TextView
-                              android:id="@+id/notif_mode_pill"
-                              android:layout_width="wrap_content"
-                              android:layout_height="wrap_content"
-                              android:background="@drawable/nocty_ios_pill_badge"
-                              android:paddingLeft="7dp"
-                              android:paddingTop="2dp"
-                              android:paddingRight="7dp"
-                              android:paddingBottom="2dp"
-                              android:text="NOCTY • LIQUID GLASS"
-                              android:textColor="#CCFFFFFF"
-                              android:textSize="8.5sp"
-                              android:textStyle="bold" />
-                      </LinearLayout>
-
-                      <TextView
-                          android:id="@+id/notif_title"
-                          android:layout_width="match_parent"
-                          android:layout_height="wrap_content"
-                          android:layout_marginTop="4dp"
-                          android:ellipsize="end"
-                          android:maxLines="1"
-                          android:text="Nocty"
-                          android:textColor="#FFFFFFFF"
-                          android:textSize="15sp"
-                          android:textStyle="bold" />
-
-                      <TextView
-                          android:id="@+id/notif_artist"
-                          android:layout_width="match_parent"
-                          android:layout_height="wrap_content"
-                          android:layout_marginTop="1dp"
-                          android:ellipsize="end"
-                          android:maxLines="1"
-                          android:text="Artis"
-                          android:textColor="#B8FFFFFF"
-                          android:textSize="12sp" />
-
-                      <TextView
-                          android:id="@+id/notif_lyric"
-                          android:layout_width="match_parent"
-                          android:layout_height="wrap_content"
-                          android:layout_marginTop="3dp"
-                          android:ellipsize="end"
-                          android:maxLines="1"
-                          android:text=""
-                          android:textColor="#8CFFFFFF"
-                          android:textSize="10.5sp"
-                          android:visibility="gone" />
-                  </LinearLayout>
-              </LinearLayout>
-
-              <ProgressBar
-                  android:id="@+id/notif_progress"
-                  style="?android:attr/progressBarStyleHorizontal"
-                  android:layout_width="match_parent"
-                  android:layout_height="3.5dp"
-                  android:layout_marginTop="11dp"
-                  android:max="100"
-                  android:progress="35"
-                  android:progressDrawable="@drawable/nocty_ios_progress" />
-
-              <LinearLayout
-                  android:layout_width="match_parent"
-                  android:layout_height="wrap_content"
-                  android:layout_marginTop="10dp"
-                  android:gravity="center"
-                  android:orientation="horizontal">
-
-                  <ImageButton
-                      android:id="@+id/btn_prev"
-                      android:layout_width="38dp"
-                      android:layout_height="38dp"
-                      android:background="@android:color/transparent"
-                      android:contentDescription="Sebelumnya"
-                      android:padding="7dp"
-                      android:scaleType="fitCenter"
-                      android:src="@android:drawable/ic_media_previous"
-                      android:tint="#F2FFFFFF" />
-
-                  <ImageButton
-                      android:id="@+id/btn_play_pause"
-                      android:layout_width="44dp"
-                      android:layout_height="44dp"
-                      android:layout_marginStart="26dp"
-                      android:layout_marginEnd="26dp"
-                      android:background="@drawable/nocty_ios_play_circle"
-                      android:contentDescription="Putar atau Jeda"
-                      android:padding="10dp"
-                      android:scaleType="fitCenter"
-                      android:src="@android:drawable/ic_media_pause"
-                      android:tint="#FF09090D" />
-
-                  <ImageButton
-                      android:id="@+id/btn_next"
-                      android:layout_width="38dp"
-                      android:layout_height="38dp"
-                      android:background="@android:color/transparent"
-                      android:contentDescription="Berikutnya"
-                      android:padding="7dp"
-                      android:scaleType="fitCenter"
-                      android:src="@android:drawable/ic_media_next"
-                      android:tint="#F2FFFFFF" />
-              </LinearLayout>
-          </LinearLayout>
-          EOF
-
           cat << EOF > "$PACKAGE_PATH/NoctyMediaService.java"
           package ${PACKAGE_NAME};
 
@@ -587,14 +247,6 @@ jobs:
           import android.content.pm.ServiceInfo;
           import android.graphics.Bitmap;
           import android.graphics.BitmapFactory;
-          import android.graphics.BitmapShader;
-          import android.graphics.Canvas;
-          import android.graphics.Paint;
-          import android.graphics.RectF;
-          import android.graphics.Shader;
-          import android.media.AudioAttributes;
-          import android.media.AudioFocusRequest;
-          import android.media.AudioManager;
           import android.os.Build;
           import android.os.Handler;
           import android.os.IBinder;
@@ -604,8 +256,6 @@ jobs:
           import android.support.v4.media.session.MediaSessionCompat;
           import android.support.v4.media.session.PlaybackStateCompat;
           import android.util.Base64;
-          import android.view.View;
-          import android.widget.RemoteViews;
           import androidx.core.app.NotificationCompat;
           import java.io.InputStream;
           import java.net.HttpURLConnection;
@@ -614,7 +264,7 @@ jobs:
           import java.util.concurrent.Executors;
 
           public class NoctyMediaService extends Service {
-              public static final String CHANNEL_ID = "nocty_ios_liquid_glass_v4";
+              public static final String CHANNEL_ID = "nocty_media_fullbleed_v5";
               public static final String ACTION_PLAY_PAUSE = "NOCTY_ACTION_PLAY_PAUSE";
               public static final String ACTION_NEXT = "NOCTY_ACTION_NEXT";
               public static final String ACTION_PREV = "NOCTY_ACTION_PREV";
@@ -622,8 +272,6 @@ jobs:
 
               private MediaSessionCompat mediaSession;
               private PowerManager.WakeLock wakeLock;
-              private AudioManager audioManager;
-              private AudioFocusRequest focusRequest;
               private final ExecutorService executor = Executors.newSingleThreadExecutor();
               private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
@@ -640,9 +288,6 @@ jobs:
                       if (!wakeLock.isHeld()) wakeLock.acquire();
                   }
 
-                  audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
-                  requestMusicAudioFocus();
-
                   mediaSession = new MediaSessionCompat(this, "NoctyMediaSession");
                   mediaSession.setCallback(new MediaSessionCompat.Callback() {
                       @Override
@@ -655,25 +300,6 @@ jobs:
                       public void onSkipToPrevious() { NoctyNativeBridge.dispatchJsEvent("nocty-native-prev"); }
                   });
                   mediaSession.setActive(true);
-              }
-
-              private void requestMusicAudioFocus() {
-                  if (audioManager == null) return;
-                  AudioManager.OnAudioFocusChangeListener listener = focusChange -> {};
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                      AudioAttributes attrs = new AudioAttributes.Builder()
-                              .setUsage(AudioAttributes.USAGE_MEDIA)
-                              .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                              .build();
-                      focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                              .setAudioAttributes(attrs)
-                              .setAcceptsDelayedFocusGain(true)
-                              .setOnAudioFocusChangeListener(listener)
-                              .build();
-                      audioManager.requestAudioFocus(focusRequest);
-                  } else {
-                      audioManager.requestAudioFocus(listener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
-                  }
               }
 
               @Override
@@ -698,9 +324,7 @@ jobs:
                   final String lyric = intent != null && intent.hasExtra("lyric") ? intent.getStringExtra("lyric") : "";
                   final String coverUrl = intent != null && intent.hasExtra("coverUrl") ? intent.getStringExtra("coverUrl") : "";
                   final String visualMode = intent != null && intent.hasExtra("visualMode") ? intent.getStringExtra("visualMode") : "cover";
-                  final int progressPct = intent != null ? intent.getIntExtra("progressPct", 30) : 30;
-
-                  if (isPlaying) requestMusicAudioFocus();
+                  final int progressPct = intent != null ? intent.getIntExtra("progressPct", 0) : 0;
 
                   Bitmap initialArt = getFallbackBitmap();
                   if (coverUrl != null && !coverUrl.isEmpty()) {
@@ -715,7 +339,7 @@ jobs:
                       }
                   }
 
-                  postCustomIosNotification(title, artist, isPlaying, lyric, visualMode, progressPct, initialArt);
+                  postFullBleedMediaNotification(title, artist, isPlaying, lyric, visualMode, progressPct, initialArt);
 
                   if (coverUrl != null && !coverUrl.isEmpty() && !coverUrl.startsWith("data:image") && !coverUrl.equals(lastCoverUrl)) {
                       lastCoverUrl = coverUrl;
@@ -723,7 +347,7 @@ jobs:
                           Bitmap downloaded = downloadArtwork(coverUrl);
                           if (downloaded != null) {
                               cachedArtwork = downloaded;
-                              mainHandler.post(() -> postCustomIosNotification(title, artist, isPlaying, lyric, visualMode, progressPct, downloaded));
+                              mainHandler.post(() -> postFullBleedMediaNotification(title, artist, isPlaying, lyric, visualMode, progressPct, downloaded));
                           }
                       });
                   }
@@ -761,72 +385,25 @@ jobs:
                   }
               }
 
-              private Bitmap roundCorners(Bitmap src, int outW, int outH, float radiusPx) {
-                  if (src == null) return null;
-                  Bitmap scaled = Bitmap.createScaledBitmap(src, outW, outH, true);
-                  Bitmap output = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888);
-                  Canvas canvas = new Canvas(output);
-                  Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-                  paint.setShader(new BitmapShader(scaled, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
-                  canvas.drawRoundRect(new RectF(0, 0, outW, outH), radiusPx, radiusPx, paint);
-                  return output;
-              }
-
-              private void bindRemoteViews(RemoteViews rv, String title, String artist, boolean isPlaying,
-                                           String lyric, boolean isMvMode, int progressPct, Bitmap rawArt,
-                                           PendingIntent prevPi, PendingIntent togglePi, PendingIntent nextPi,
-                                           boolean isExpanded) {
-                  rv.setTextViewText(R.id.notif_title, title);
-                  rv.setTextViewText(R.id.notif_artist, artist);
-
-                  int toggleIcon = isPlaying ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play;
-                  rv.setImageViewResource(R.id.btn_play_pause, toggleIcon);
-
-                  rv.setOnClickPendingIntent(R.id.btn_prev, prevPi);
-                  rv.setOnClickPendingIntent(R.id.btn_play_pause, togglePi);
-                  rv.setOnClickPendingIntent(R.id.btn_next, nextPi);
-
-                  float density = getResources().getDisplayMetrics().density;
-                  if (isMvMode) {
-                      rv.setViewVisibility(R.id.notif_art_square, View.GONE);
-                      rv.setViewVisibility(R.id.notif_art_mv, View.VISIBLE);
-                      rv.setViewVisibility(R.id.notif_mv_badge, View.VISIBLE);
-                      int w = (int) ((isExpanded ? 112 : 76) * density);
-                      int h = (int) ((isExpanded ? 64 : 46) * density);
-                      Bitmap roundedMv = roundCorners(rawArt, w, h, 12 * density);
-                      if (roundedMv != null) rv.setImageViewBitmap(R.id.notif_art_mv, roundedMv);
-                  } else {
-                      rv.setViewVisibility(R.id.notif_art_mv, View.GONE);
-                      rv.setViewVisibility(R.id.notif_mv_badge, View.GONE);
-                      rv.setViewVisibility(R.id.notif_art_square, View.VISIBLE);
-                      int sz = (int) ((isExpanded ? 64 : 46) * density);
-                      Bitmap roundedSq = roundCorners(rawArt, sz, sz, 14 * density);
-                      if (roundedSq != null) rv.setImageViewBitmap(R.id.notif_art_square, roundedSq);
-                  }
-
-                  if (isExpanded) {
-                      rv.setTextViewText(R.id.notif_mode_pill, isMvMode ? "NOCTY • MV VIEW" : "NOCTY • LIQUID GLASS");
-                      if (lyric != null && !lyric.trim().isEmpty()) {
-                          rv.setTextViewText(R.id.notif_lyric, "“" + lyric.trim() + "”");
-                          rv.setViewVisibility(R.id.notif_lyric, View.VISIBLE);
-                      } else {
-                          rv.setViewVisibility(R.id.notif_lyric, View.GONE);
-                      }
-                      int clamped = Math.max(0, Math.min(100, progressPct));
-                      rv.setProgressBar(R.id.notif_progress, 100, clamped, false);
-                  }
-              }
-
-              private void postCustomIosNotification(String title, String artist, boolean isPlaying,
-                                                     String lyric, String visualMode, int progressPct, Bitmap artwork) {
+              private void postFullBleedMediaNotification(String title, String artist, boolean isPlaying,
+                                                          String lyric, String visualMode, int progressPct, Bitmap artwork) {
                   boolean isMvMode = "mv".equalsIgnoreCase(visualMode);
+                  String subtitle = artist;
+                  if (lyric != null && !lyric.trim().isEmpty()) {
+                      subtitle = artist + " • " + lyric.trim();
+                  }
+
+                  long durationMs = 100000L;
+                  long positionMs = Math.max(0L, Math.min(100L, progressPct)) * 1000L;
 
                   MediaMetadataCompat.Builder metaBuilder = new MediaMetadataCompat.Builder()
                           .putString(MediaMetadataCompat.METADATA_KEY_TITLE, title)
-                          .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, artist)
-                          .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, -1L);
+                          .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, subtitle)
+                          .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, isMvMode ? "Nocty Official MV" : "Nocty")
+                          .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, durationMs);
                   if (artwork != null) {
                       metaBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, artwork);
+                      metaBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_ART, artwork);
                   }
                   mediaSession.setMetadata(metaBuilder.build());
 
@@ -835,7 +412,7 @@ jobs:
                           .setActions(PlaybackStateCompat.ACTION_PLAY | PlaybackStateCompat.ACTION_PAUSE |
                                       PlaybackStateCompat.ACTION_PLAY_PAUSE | PlaybackStateCompat.ACTION_SKIP_TO_NEXT |
                                       PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS)
-                          .setState(state, PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN, 1.0f)
+                          .setState(state, positionMs, isPlaying ? 1.0f : 0.0f)
                           .build();
                   mediaSession.setPlaybackState(playbackState);
 
@@ -850,18 +427,13 @@ jobs:
                   PendingIntent nextIntent = PendingIntent.getService(this, 3,
                           new Intent(this, NoctyMediaService.class).setAction(ACTION_NEXT), PendingIntent.FLAG_IMMUTABLE);
 
-                  RemoteViews compactView = new RemoteViews(getPackageName(), R.layout.nocty_notif_compact);
-                  bindRemoteViews(compactView, title, artist, isPlaying, lyric, isMvMode, progressPct, artwork,
-                          prevIntent, toggleIntent, nextIntent, false);
+                  int toggleIcon = isPlaying ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play;
 
-                  RemoteViews expandedView = new RemoteViews(getPackageName(), R.layout.nocty_notif_expanded);
-                  bindRemoteViews(expandedView, title, artist, isPlaying, lyric, isMvMode, progressPct, artwork,
-                          prevIntent, toggleIntent, nextIntent, true);
-
-                  Notification notification = new NotificationCompat.Builder(this, CHANNEL_ID)
+                  NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
                           .setSmallIcon(R.mipmap.ic_launcher)
                           .setContentTitle(title)
-                          .setContentText(artist)
+                          .setContentText(subtitle)
+                          .setSubText(isMvMode ? "Official MV" : "Nocty")
                           .setContentIntent(contentIntent)
                           .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
                           .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -870,11 +442,18 @@ jobs:
                           .setAutoCancel(false)
                           .setOnlyAlertOnce(true)
                           .setShowWhen(false)
-                          .setCustomContentView(compactView)
-                          .setCustomBigContentView(expandedView)
-                          .setCustomHeadsUpContentView(compactView)
-                          .build();
+                          .addAction(android.R.drawable.ic_media_previous, "Sebelumnya", prevIntent)
+                          .addAction(toggleIcon, isPlaying ? "Jeda" : "Putar", toggleIntent)
+                          .addAction(android.R.drawable.ic_media_next, "Berikutnya", nextIntent)
+                          .setStyle(new androidx.media.app.NotificationCompat.MediaStyle()
+                                  .setMediaSession(mediaSession.getSessionToken())
+                                  .setShowActionsInCompactView(0, 1, 2));
 
+                  if (artwork != null) {
+                      builder.setLargeIcon(artwork);
+                  }
+
+                  Notification notification = builder.build();
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                       startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
                   } else {
@@ -885,8 +464,8 @@ jobs:
               private void createNotificationChannel() {
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                       NotificationChannel channel = new NotificationChannel(
-                              CHANNEL_ID, "Pemutar Musik Nocty (iOS Style)", NotificationManager.IMPORTANCE_DEFAULT);
-                      channel.setDescription("Kartu pemutar musik kustom bergaya iOS Liquid Glass");
+                              CHANNEL_ID, "Pemutar Musik Nocty", NotificationManager.IMPORTANCE_DEFAULT);
+                      channel.setDescription("Kartu pemutar musik Nocty di layar kunci & panel notifikasi");
                       channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
                       channel.setBypassDnd(true);
                       channel.setSound(null, null);
@@ -1382,12 +961,12 @@ jobs:
 
               @JavascriptInterface
               public void updatePlaybackState(String title, String artist, boolean isPlaying, String lyric) {
-                  updatePlaybackRich(title, artist, isPlaying, lyric, "", "cover", 30);
+                  updatePlaybackRich(title, artist, isPlaying, lyric, "", "cover", 0);
               }
 
               @JavascriptInterface
               public void updatePlaybackStateWithCover(String title, String artist, boolean isPlaying, String lyric, String coverUrl) {
-                  updatePlaybackRich(title, artist, isPlaying, lyric, coverUrl, "cover", 30);
+                  updatePlaybackRich(title, artist, isPlaying, lyric, coverUrl, "cover", 0);
               }
 
               @JavascriptInterface
