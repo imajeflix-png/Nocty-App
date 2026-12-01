@@ -48,6 +48,7 @@ export type NavView =
   | 'playlist'
   | 'library'
   | 'local'
+  | 'artist'
   | 'settings'
   | 'performance';
 

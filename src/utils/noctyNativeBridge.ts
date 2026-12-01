@@ -8,6 +8,8 @@ export interface NativePermissionsSnapshot {
   overlay: BrowserPermissionState;
 }
 
+export type NativeNotifVisualMode = 'cover' | 'mv';
+
 export interface NativePlaybackPayload {
   title: string;
   artist: string;
@@ -17,6 +19,8 @@ export interface NativePlaybackPayload {
   isPlaying: boolean;
   activeLyric?: string;
   showOverlay: boolean;
+  visualMode?: NativeNotifVisualMode;
+  progressPct?: number;
 }
 
 export interface NoctyNativeInterface {
@@ -75,6 +79,22 @@ export interface NoctyNativeInterface {
     ): Promise<void> | void;
     (payload: NativePlaybackPayload | string): Promise<void> | void;
   };
+  updatePlaybackStateWithCover?: (
+    title: string,
+    artist: string,
+    isPlaying: boolean,
+    activeLyric?: string,
+    coverUrl?: string
+  ) => Promise<void> | void;
+  updatePlaybackRich?: (
+    title: string,
+    artist: string,
+    isPlaying: boolean,
+    activeLyric?: string,
+    coverUrl?: string,
+    visualMode?: NativeNotifVisualMode,
+    progressPct?: number
+  ) => Promise<void> | void;
   hidePlaybackOverlay?: () => Promise<void> | void;
   __isJsBridgeFallback?: boolean;
 }
@@ -89,6 +109,8 @@ export interface DynamicIslandCapacitorPlugin {
     position?: number;
     activeLyric?: string;
     showOverlay?: boolean;
+    visualMode?: NativeNotifVisualMode;
+    progressPct?: number;
   }) => Promise<{ canDrawOverlays?: boolean }>;
   hide?: () => Promise<void>;
   checkOverlayPermission?: () => Promise<{ granted: boolean }>;
@@ -618,22 +640,126 @@ export async function openNativeOverlaySettings(): Promise<'opened' | 'web-fallb
   return openNativeAppSettings();
 }
 
+function clampProgressPct(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
+  return Math.min(100, Math.max(0, Math.round(value)));
+}
+
+export function dispatchNativePlaybackUpdate(params: {
+  title: string;
+  artist?: string;
+  isPlaying: boolean;
+  activeLyric?: string;
+  coverUrl?: string;
+  visualMode?: NativeNotifVisualMode;
+  progressPct?: number;
+}): void {
+  try {
+    const externalNative = getExternalNativeBridge();
+    if (!externalNative) return;
+
+    const title = params.title || '';
+    const artist = params.artist || 'Nocty';
+    const isPlaying = Boolean(params.isPlaying);
+    const activeLyric = params.activeLyric || '';
+    const coverUrl = params.coverUrl || '';
+    const visualMode: NativeNotifVisualMode = params.visualMode === 'mv' ? 'mv' : 'cover';
+    const progressPct = clampProgressPct(params.progressPct);
+
+    if (typeof externalNative.updatePlaybackRich === 'function') {
+      Promise.resolve(
+        externalNative.updatePlaybackRich(
+          title,
+          artist,
+          isPlaying,
+          activeLyric,
+          coverUrl,
+          visualMode,
+          progressPct
+        )
+      ).catch((err) => {
+        console.warn('Native bridge skipped:', err);
+      });
+    } else if (typeof externalNative.updatePlaybackStateWithCover === 'function') {
+      Promise.resolve(
+        externalNative.updatePlaybackStateWithCover(
+          title,
+          artist,
+          isPlaying,
+          activeLyric,
+          coverUrl
+        )
+      ).catch((err) => {
+        console.warn('Native bridge skipped:', err);
+      });
+    } else if (typeof externalNative.updatePlaybackState === 'function') {
+      Promise.resolve(
+        externalNative.updatePlaybackState(title, artist, isPlaying, activeLyric)
+      ).catch((err) => {
+        console.warn('Native bridge skipped:', err);
+      });
+    }
+  } catch (err) {
+    console.warn('Native bridge skipped:', err);
+  }
+}
+
 export async function pushNativePlaybackState(payload: NativePlaybackPayload): Promise<void> {
   if (!isNativeAndroidRuntime()) return;
 
+  const visualMode: NativeNotifVisualMode = payload.visualMode === 'mv' ? 'mv' : 'cover';
+  const progressPct =
+    typeof payload.progressPct === 'number'
+      ? clampProgressPct(payload.progressPct)
+      : payload.duration > 0
+        ? clampProgressPct((payload.position / payload.duration) * 100)
+        : 0;
+
   const externalNative = getExternalNativeBridge();
-  if (externalNative && typeof externalNative.updatePlaybackState === 'function') {
-    try {
-      await Promise.resolve(
-        externalNative.updatePlaybackState(
-          payload.title,
-          payload.artist || 'Nocty',
-          Boolean(payload.isPlaying),
-          payload.activeLyric || ''
-        )
-      );
-    } catch (err) {
-      console.warn('Native bridge skipped:', err);
+  if (externalNative) {
+    if (typeof externalNative.updatePlaybackRich === 'function') {
+      try {
+        await Promise.resolve(
+          externalNative.updatePlaybackRich(
+            payload.title,
+            payload.artist || 'Nocty',
+            Boolean(payload.isPlaying),
+            payload.activeLyric || '',
+            payload.artwork || '',
+            visualMode,
+            progressPct
+          )
+        );
+      } catch (err) {
+        console.warn('Native bridge skipped:', err);
+      }
+    } else if (typeof externalNative.updatePlaybackStateWithCover === 'function') {
+      try {
+        await Promise.resolve(
+          externalNative.updatePlaybackStateWithCover(
+            payload.title,
+            payload.artist || 'Nocty',
+            Boolean(payload.isPlaying),
+            payload.activeLyric || '',
+            payload.artwork || ''
+          )
+        );
+      } catch (err) {
+        console.warn('Native bridge skipped:', err);
+      }
+    } else if (typeof externalNative.updatePlaybackState === 'function') {
+      try {
+        await Promise.resolve(
+          externalNative.updatePlaybackState(
+            payload.title,
+            payload.artist || 'Nocty',
+            Boolean(payload.isPlaying),
+            payload.activeLyric || ''
+          )
+        );
+      } catch (err) {
+        console.warn('Native bridge skipped:', err);
+      }
     }
   }
 
@@ -649,6 +775,8 @@ export async function pushNativePlaybackState(payload: NativePlaybackPayload): P
         position: payload.position,
         activeLyric: payload.activeLyric || '',
         showOverlay: payload.showOverlay,
+        visualMode,
+        progressPct,
       });
     } catch (err) {
       console.warn('Native bridge skipped:', err);
@@ -660,6 +788,13 @@ export async function pushCapacitorIslandState(payload: NativePlaybackPayload): 
   if (typeof window === 'undefined') return;
   const plugin = getCapacitorIslandPlugin();
   if (plugin && typeof plugin.updateState === 'function') {
+    const visualMode: NativeNotifVisualMode = payload.visualMode === 'mv' ? 'mv' : 'cover';
+    const progressPct =
+      typeof payload.progressPct === 'number'
+        ? clampProgressPct(payload.progressPct)
+        : payload.duration > 0
+          ? clampProgressPct((payload.position / payload.duration) * 100)
+          : 0;
     try {
       await plugin.updateState({
         title: payload.title,
@@ -670,6 +805,8 @@ export async function pushCapacitorIslandState(payload: NativePlaybackPayload): 
         position: payload.position,
         activeLyric: payload.activeLyric || '',
         showOverlay: payload.showOverlay,
+        visualMode,
+        progressPct,
       });
     } catch (err) {
       console.warn('Native bridge skipped:', err);
@@ -790,6 +927,54 @@ export function ensureNoctyNativeBridgeRegistered(): void {
           payload = titleOrPayload;
         }
         await pushCapacitorIslandState(payload);
+      } catch (err) {
+        console.warn('Native bridge skipped:', err);
+      }
+    },
+    updatePlaybackStateWithCover: async (
+      title: string,
+      artist: string,
+      isPlaying: boolean,
+      activeLyric?: string,
+      coverUrl?: string
+    ) => {
+      try {
+        await pushCapacitorIslandState({
+          title: title || '',
+          artist: artist || 'Nocty',
+          artwork: coverUrl || '',
+          duration: 0,
+          position: 0,
+          isPlaying: Boolean(isPlaying),
+          activeLyric: activeLyric || '',
+          showOverlay: true,
+        });
+      } catch (err) {
+        console.warn('Native bridge skipped:', err);
+      }
+    },
+    updatePlaybackRich: async (
+      title: string,
+      artist: string,
+      isPlaying: boolean,
+      activeLyric?: string,
+      coverUrl?: string,
+      visualMode?: NativeNotifVisualMode,
+      progressPct?: number
+    ) => {
+      try {
+        await pushCapacitorIslandState({
+          title: title || '',
+          artist: artist || 'Nocty',
+          artwork: coverUrl || '',
+          duration: 100,
+          position: clampProgressPct(progressPct),
+          isPlaying: Boolean(isPlaying),
+          activeLyric: activeLyric || '',
+          showOverlay: true,
+          visualMode: visualMode === 'mv' ? 'mv' : 'cover',
+          progressPct: clampProgressPct(progressPct),
+        });
       } catch (err) {
         console.warn('Native bridge skipped:', err);
       }

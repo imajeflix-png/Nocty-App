@@ -1,8 +1,11 @@
 import React, { useMemo, useRef } from 'react';
-import { ChevronRight, Heart, ListMusic, Plus, Upload } from 'lucide-react';
+import { BadgeCheck, ChevronRight, Heart, ListMusic, Plus, Upload } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
+import { DEFAULT_COVER_URL } from '../data/moods';
+import { getPrimaryArtistKey } from '../utils/audioUtils';
 import { analyzeWeeklyAura } from '../utils/weeklyAuraUtils';
 import { AppleEmoji } from './AppleEmoji';
+import { CoverArt } from './CoverArt';
 import { TrackRow } from './TrackRow';
 
 export const LibraryView: React.FC = () => {
@@ -10,15 +13,55 @@ export const LibraryView: React.FC = () => {
     likedTracks,
     playlists,
     localTracks,
+    followedArtists,
+    trackRegistry,
+    featuredTracks,
+    indonesiaTrending,
+    viralTracks,
+    indieRnbTracks,
     listeningHistory,
     setActiveView,
     openPlaylist,
+    openArtistProfile,
     setIsCreatePlaylistOpen,
     setIsStudioSheetOpen,
     uploadLocalFiles,
   } = usePlayer();
 
   const weeklyReport = useMemo(() => analyzeWeeklyAura(listeningHistory), [listeningHistory]);
+
+  const followedArtistCards = useMemo(() => {
+    if (followedArtists.length === 0) return [];
+    const pool = [
+      ...likedTracks,
+      ...localTracks,
+      ...indonesiaTrending,
+      ...featuredTracks,
+      ...viralTracks,
+      ...indieRnbTracks,
+      ...Object.values(trackRegistry),
+    ];
+    return followedArtists.map((name) => {
+      const key = getPrimaryArtistKey(name);
+      const hit = pool.find((t) => {
+        const k = getPrimaryArtistKey(t.artist);
+        return k === key || k.includes(key) || t.artist.toLowerCase().includes(key);
+      });
+      return {
+        name,
+        coverUrl: hit?.coverUrl || DEFAULT_COVER_URL,
+      };
+    });
+  }, [
+    featuredTracks,
+    followedArtists,
+    indieRnbTracks,
+    indonesiaTrending,
+    likedTracks,
+    localTracks,
+    trackRegistry,
+    viralTracks,
+  ]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -139,6 +182,48 @@ export const LibraryView: React.FC = () => {
           </button>
         ))}
       </div>
+
+      {/* Followed Artists persisted in Library */}
+      {followedArtistCards.length > 0 && (
+        <section className="space-y-2.5 sm:space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-[17px] sm:text-base font-semibold text-white">
+              Artis Diikuti
+            </h2>
+            <span className="font-mono-tabular text-xs text-white/45">
+              {followedArtistCards.length} artis
+            </span>
+          </div>
+
+          <div className="overflow-x-auto flex gap-3 -mx-4 px-4 sm:mx-0 sm:px-0 pb-1 no-scrollbar snap-x snap-mandatory">
+            {followedArtistCards.map((artist) => (
+              <button
+                key={artist.name}
+                type="button"
+                onClick={() => openArtistProfile(artist.name)}
+                className="group w-[112px] sm:w-[128px] shrink-0 snap-start flex flex-col items-center text-center gap-2 p-2.5 rounded-2xl bg-white/[0.05] hover:bg-white/[0.09] border border-white/[0.10] transition-transform active:scale-[0.97]"
+              >
+                <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full overflow-hidden ring-1 ring-white/20">
+                  <CoverArt
+                    src={artist.coverUrl}
+                    alt={artist.name}
+                    sizeHint="sm"
+                    className="w-full h-full group-hover:scale-[1.04] transition-transform"
+                    roundedClass="rounded-full"
+                  />
+                </div>
+                <div className="w-full min-w-0">
+                  <p className="text-xs font-semibold text-white truncate flex items-center justify-center gap-1">
+                    <span className="truncate">{artist.name}</span>
+                    <BadgeCheck className="w-3 h-3 text-sky-400 shrink-0" />
+                  </p>
+                  <p className="text-[10.5px] text-white/50">Artis</p>
+                </div>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Local MP3s stored in nocty-audio-db */}
       <section className="space-y-2.5 sm:space-y-3">

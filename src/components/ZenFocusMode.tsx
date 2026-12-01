@@ -82,6 +82,7 @@ export const ZenFocusMode: React.FC = () => {
     removeFromQueue,
     clearUpcomingQueue,
     setIsStudioSheetOpen,
+    openArtistProfile,
     resolvedTheme,
     isDynamicThemeSync,
     pushToast,
@@ -979,9 +980,19 @@ export const ZenFocusMode: React.FC = () => {
                   <EqualizerBars active={true} barColor={accentStyleColor} />
                 )}
               </div>
-              <p className="mt-1 text-sm text-white/65 truncate">
-                {currentTrack ? currentTrack.artist : 'Pilih lagu untuk mulai'}
-              </p>
+              {currentTrack ? (
+                <button
+                  type="button"
+                  onClick={() => openArtistProfile(currentTrack.artist, currentTrack)}
+                  className="mt-1 text-sm text-white/70 hover:text-white hover:underline underline-offset-4 truncate block text-left max-w-full transition-colors cursor-pointer"
+                >
+                  {currentTrack.artist}
+                </button>
+              ) : (
+                <p className="mt-1 text-sm text-white/65 truncate">
+                  Pilih lagu untuk mulai
+                </p>
+              )}
               {isMoodShuffle && moodSessionProfile && (
                 <p className="mt-1 text-xs text-white/75 flex items-center gap-1.5 truncate">
                   <Sparkles className="w-3 h-3 shrink-0" strokeWidth={2} />

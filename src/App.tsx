@@ -13,6 +13,7 @@ import { LibraryView } from './components/LibraryView';
 import { PerformanceView } from './components/PerformanceView';
 import { StudioView } from './components/StudioView';
 import { SettingsView } from './components/SettingsView';
+import { ArtistProfilePage } from './components/ArtistProfilePage';
 import { RightInspectorPanel } from './components/RightInspectorPanel';
 import { FloatingPlayerDock } from './components/FloatingPlayerDock';
 import { ZenFocusMode } from './components/ZenFocusMode';
@@ -135,6 +136,7 @@ const NoctyShell: React.FC = () => {
               {activeView === 'local' && <CollectionView mode="local" />}
               {activeView === 'playlist' && <CollectionView mode="playlist" />}
               {activeView === 'library' && <LibraryView />}
+              {activeView === 'artist' && <ArtistProfilePage />}
               {activeView === 'settings' && <SettingsView />}
               {activeView === 'performance' && <PerformanceView />}
             </div>

@@ -33,6 +33,7 @@ import {
   getAllLocalTracksFromDb,
   loadAmbientVideoPref,
   loadAutoplayPref,
+  loadFollowedArtists,
   loadLikedIdsFromStorage,
   loadListeningHistory,
   loadPlayerPrefs,
@@ -43,6 +44,7 @@ import {
   removeRecentSearch as removeRecentSearchStorage,
   saveAmbientVideoPref,
   saveAutoplayPref,
+  saveFollowedArtists,
   saveLikedIdsToStorage,
   saveListeningHistory,
   saveLocalTrackToDb,
@@ -68,6 +70,7 @@ import {
   TrackMoodInfo,
   detectTrackMood,
   extractCoverAmbientPalette,
+  extractPrimaryArtistName,
   filterCleanOfficialTracks,
   generateSquircleArtworkDataUrl,
   getPrimaryArtistKey,
@@ -77,6 +80,7 @@ import {
 import { generateSimulatedWeeklyHistory } from '../utils/weeklyAuraUtils';
 import {
   DynamicIslandCapacitorPlugin,
+  dispatchNativePlaybackUpdate,
   ensureNoctyNativeBridgeRegistered,
   hideNativePlaybackOverlay,
   isNativeAndroidRuntime,
@@ -185,6 +189,13 @@ interface PlayerContextValue {
   clearRecentSearches: () => void;
   selectedPlaylistId: string | null;
   openPlaylist: (playlistId: string) => void;
+  selectedArtistName: string | null;
+  artistSeedTrack: Track | null;
+  openArtistProfile: (artistName: string, seedTrack?: Track) => void;
+  goBackFromArtistProfile: () => void;
+  followedArtists: string[];
+  toggleFollowArtist: (artistName: string) => void;
+  isArtistFollowed: (artistName: string) => boolean;
   rightPanelTab: RightPanelTab;
   setRightPanelTab: (tab: RightPanelTab) => void;
   toggleRightPanelTab: (tab: Exclude<RightPanelTab, null>) => void;
@@ -399,6 +410,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [isSearching, setIsSearching] = useState(false);
   const [recentSearches, setRecentSearches] = useState<string[]>(() => loadRecentSearches());
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
+  const [selectedArtistName, setSelectedArtistName] = useState<string | null>(null);
+  const [artistSeedTrack, setArtistSeedTrack] = useState<Track | null>(null);
+  const previousViewBeforeArtistRef = useRef<NavView>('home');
+  const activeViewRef = useRef<NavView>('home');
+  activeViewRef.current = activeView;
   const [rightPanelTab, setRightPanelTab] = useState<RightPanelTab>(null);
   const [isZenMode, setIsZenMode] = useState(false);
   const [isCreatePlaylistOpen, setIsCreatePlaylistOpen] = useState(false);
@@ -476,6 +492,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   });
   const [playlists, setPlaylists] = useState<Playlist[]>(() => loadPlaylistsFromStorage());
   const [likedIds, setLikedIds] = useState<string[]>(() => loadLikedIdsFromStorage());
+  const [followedArtists, setFollowedArtists] = useState<string[]>(() => loadFollowedArtists());
 
   // Home & Explore Dynamic Curated Feeds
   const [featuredTracks, setFeaturedTracks] = useState<Track[]>([]);
@@ -617,6 +634,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const preservesPitchRef = useRef(preservesPitch);
   preservesPitchRef.current = preservesPitch;
   isPlayingRef.current = isPlaying;
+  const intentionalPauseRef = useRef(false);
+  const trackEndedRef = useRef(false);
   const crossfadeDurationRef = useRef(crossfadeDuration);
   crossfadeDurationRef.current = crossfadeDuration;
   const isAutoplayEnabledRef = useRef(isAutoplayEnabled);
@@ -801,6 +820,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     saveLikedIdsToStorage(likedIds);
   }, [likedIds]);
+
+  useEffect(() => {
+    saveFollowedArtists(followedArtists);
+  }, [followedArtists]);
 
   useEffect(() => {
     savePlayerPrefs({ volume, isMuted, isShuffled, loopMode, crossfadeDuration });
@@ -1292,6 +1315,92 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const activeLyricLineRef = useRef(activeLyricLine);
   activeLyricLineRef.current = activeLyricLine;
 
+  const mvCaptureCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [resolvedNotifMvId, setResolvedNotifMvId] = useState<string | null>(null);
+  const resolvedNotifMvRef = useRef<{ trackId: string; videoId: string } | null>(null);
+
+  const resolveTrackCoverUrl = useCallback((track: Track | null): string => {
+    if (!track) return '';
+    const extended = track as Track & { cover?: string; artwork?: string };
+    return extended.coverUrl || extended.cover || extended.artwork || '';
+  }, []);
+
+  const captureHtml5VideoFrameDataUrl = useCallback((): string | null => {
+    if (typeof document === 'undefined') return null;
+    try {
+      const videos = Array.from(document.querySelectorAll('video'));
+      const activeVideo =
+        videos.find(
+          (v) =>
+            !v.paused &&
+            !v.ended &&
+            v.readyState >= 2 &&
+            v.videoWidth > 0 &&
+            v.videoHeight > 0
+        ) ||
+        videos.find((v) => v.readyState >= 2 && v.videoWidth > 0 && v.videoHeight > 0);
+      if (!activeVideo) return null;
+
+      let canvas = mvCaptureCanvasRef.current;
+      if (!canvas) {
+        canvas = document.createElement('canvas');
+        canvas.width = 320;
+        canvas.height = 180;
+        mvCaptureCanvasRef.current = canvas;
+      }
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return null;
+      ctx.drawImage(activeVideo, 0, 0, canvas.width, canvas.height);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+      return dataUrl && dataUrl.startsWith('data:image/') ? dataUrl : null;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const resolveRichPlaybackVisual = useCallback(
+    (track: Track | null): { artworkUrl: string; visualMode: 'cover' | 'mv'; isHtml5Frame: boolean } => {
+      const coverUrl = resolveTrackCoverUrl(track);
+      if (!track || settings.notifVisualMode !== 'mv') {
+        return { artworkUrl: coverUrl, visualMode: 'cover', isHtml5Frame: false };
+      }
+
+      const html5Frame = captureHtml5VideoFrameDataUrl();
+      if (html5Frame) {
+        return { artworkUrl: html5Frame, visualMode: 'mv', isHtml5Frame: true };
+      }
+
+      if (track.sourceType !== 'local') {
+        const cachedMvId =
+          resolvedNotifMvRef.current?.trackId === track.id
+            ? resolvedNotifMvRef.current.videoId
+            : null;
+        const activeMvId = ambientVideoId || resolvedNotifMvId || cachedMvId;
+        if (activeMvId) {
+          return {
+            artworkUrl: `https://i.ytimg.com/vi/${activeMvId}/hqdefault.jpg`,
+            visualMode: 'mv',
+            isHtml5Frame: false,
+          };
+        }
+      }
+
+      return { artworkUrl: coverUrl, visualMode: 'cover', isHtml5Frame: false };
+    },
+    [
+      ambientVideoId,
+      captureHtml5VideoFrameDataUrl,
+      resolveTrackCoverUrl,
+      resolvedNotifMvId,
+      settings.notifVisualMode,
+    ]
+  );
+
+  const computeProgressPct = useCallback((posSec: number, durSec: number): number => {
+    if (!Number.isFinite(durSec) || durSec <= 0 || !Number.isFinite(posSec)) return 0;
+    return Math.min(100, Math.max(0, Math.round((posSec / durSec) * 100)));
+  }, []);
+
   const syncPlaybackStateToNative = useCallback(
     (
       track: Track | null,
@@ -1300,52 +1409,60 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       opts?: { durationSec?: number; positionSec?: number }
     ) => {
       if (!track) return;
-      const title = track.title;
-      const artist = track.artist || 'Nocty';
       const isPlayingBool = Boolean(playing);
-      const activeLyric = lyric || '';
-
-      try {
-        const nativeBridge = window.NoctyNative;
-        if (
-          nativeBridge &&
-          !nativeBridge.__isJsBridgeFallback &&
-          typeof nativeBridge.updatePlaybackState === 'function'
-        ) {
-          Promise.resolve(
-            nativeBridge.updatePlaybackState(title, artist, isPlayingBool, activeLyric)
-          ).catch((err) => {
-            console.warn('Native bridge skipped:', err);
-          });
-        }
-      } catch (err) {
-        console.warn('Native bridge skipped:', err);
+      const isHidden =
+        typeof document !== 'undefined' && document.visibilityState === 'hidden';
+      if (
+        !isPlayingBool &&
+        isHidden &&
+        !intentionalPauseRef.current &&
+        !trackEndedRef.current
+      ) {
+        return;
       }
 
+      const title = track.title;
+      const artist = track.artist || 'Nocty';
+      const activeLyric = lyric || '';
+      const { artworkUrl, visualMode } = resolveRichPlaybackVisual(track);
+      const effDuration =
+        opts?.durationSec && Number.isFinite(opts.durationSec) && opts.durationSec > 0
+          ? opts.durationSec
+          : track.duration || 0;
+      const effPosition =
+        opts?.positionSec && Number.isFinite(opts.positionSec)
+          ? Math.max(0, opts.positionSec)
+          : 0;
+      const progressPct = computeProgressPct(effPosition, effDuration);
+
+      dispatchNativePlaybackUpdate({
+        title,
+        artist,
+        isPlaying: isPlayingBool,
+        activeLyric,
+        coverUrl: artworkUrl,
+        visualMode,
+        progressPct,
+      });
+
       if (isNativeAndroidRuntime()) {
-        const effDuration =
-          opts?.durationSec && Number.isFinite(opts.durationSec) && opts.durationSec > 0
-            ? opts.durationSec
-            : track.duration || 0;
-        const effPosition =
-          opts?.positionSec && Number.isFinite(opts.positionSec)
-            ? Math.max(0, opts.positionSec)
-            : 0;
         pushCapacitorIslandState({
           title,
           artist,
-          artwork: track.coverUrl,
+          artwork: artworkUrl,
           duration: effDuration,
           position: effPosition,
           isPlaying: isPlayingBool,
           activeLyric,
           showOverlay: settings.dynamicIslandEnabled,
+          visualMode,
+          progressPct,
         }).catch((err) => {
           console.warn('Native bridge skipped:', err);
         });
       }
     },
-    [settings.dynamicIslandEnabled]
+    [computeProgressPct, resolveRichPlaybackVisual, settings.dynamicIslandEnabled]
   );
 
   const lastNativeSyncRef = useRef<{
@@ -1353,8 +1470,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     title: string;
     artist: string;
     coverUrl: string;
+    visualMode: 'cover' | 'mv';
     duration: number;
     position: number;
+    progressPct: number;
+    lastProgressDispatchAt: number;
     isPlaying: boolean;
     activeLyric: string;
     showOverlay: boolean;
@@ -1363,8 +1483,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     title: '',
     artist: '',
     coverUrl: '',
+    visualMode: 'cover',
     duration: 0,
     position: -1,
+    progressPct: -1,
+    lastProgressDispatchAt: 0,
     isPlaying: false,
     activeLyric: '',
     showOverlay: false,
@@ -1385,8 +1508,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           title: '',
           artist: '',
           coverUrl: '',
+          visualMode: 'cover',
           duration: 0,
           position: -1,
+          progressPct: -1,
+          lastProgressDispatchAt: 0,
           isPlaying: false,
           activeLyric: '',
           showOverlay: false,
@@ -1409,61 +1535,75 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return;
     }
 
+    const isHidden =
+      typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    if (
+      !isPlaying &&
+      isHidden &&
+      !intentionalPauseRef.current &&
+      !trackEndedRef.current
+    ) {
+      return;
+    }
+
+    const { artworkUrl: effectiveCoverUrl, visualMode: effectiveVisualMode, isHtml5Frame } =
+      resolveRichPlaybackVisual(currentTrack);
     const effectiveDuration =
       Number.isFinite(duration) && duration > 0 ? duration : currentTrack.duration || 0;
     const effectivePosition = Number.isFinite(currentTime) ? Math.max(0, currentTime) : 0;
+    const effectiveProgressPct = computeProgressPct(effectivePosition, effectiveDuration);
+    const nowMs = Date.now();
     const prev = lastNativeSyncRef.current;
 
     const corePlaybackChanged =
       prev.trackId !== currentTrack.id ||
       prev.title !== currentTrack.title ||
       prev.artist !== currentTrack.artist ||
+      prev.visualMode !== effectiveVisualMode ||
+      (!isHtml5Frame && prev.coverUrl !== effectiveCoverUrl) ||
       prev.isPlaying !== isPlaying ||
       prev.activeLyric !== activeLyricLine;
 
+    const progressSyncDue =
+      nowMs - prev.lastProgressDispatchAt >= 3000 &&
+      (effectiveProgressPct !== prev.progressPct || (isHtml5Frame && isPlaying));
+
     const capacitorMetaChanged =
       corePlaybackChanged ||
-      prev.coverUrl !== currentTrack.coverUrl ||
+      progressSyncDue ||
       Math.abs(prev.duration - effectiveDuration) >= 1 ||
       prev.showOverlay !== settings.dynamicIslandEnabled ||
       Math.abs(effectivePosition - prev.position) >= 5;
 
-    if (!corePlaybackChanged && !capacitorMetaChanged) return;
+    if (!corePlaybackChanged && !progressSyncDue && !capacitorMetaChanged) return;
+
+    const shouldDispatchRich = corePlaybackChanged || progressSyncDue;
 
     lastNativeSyncRef.current = {
       trackId: currentTrack.id,
       title: currentTrack.title,
       artist: currentTrack.artist,
-      coverUrl: currentTrack.coverUrl,
+      coverUrl: effectiveCoverUrl,
+      visualMode: effectiveVisualMode,
       duration: effectiveDuration,
       position: effectivePosition,
+      progressPct: effectiveProgressPct,
+      lastProgressDispatchAt: shouldDispatchRich ? nowMs : prev.lastProgressDispatchAt,
       isPlaying,
       activeLyric: activeLyricLine,
       showOverlay: settings.dynamicIslandEnabled,
     };
 
-    if (corePlaybackChanged) {
-      try {
-        const nativeBridge = window.NoctyNative;
-        if (
-          nativeBridge &&
-          !nativeBridge.__isJsBridgeFallback &&
-          typeof nativeBridge.updatePlaybackState === 'function'
-        ) {
-          Promise.resolve(
-            nativeBridge.updatePlaybackState(
-              currentTrack.title,
-              currentTrack.artist || 'Nocty',
-              Boolean(isPlaying),
-              activeLyricLine || ''
-            )
-          ).catch((err) => {
-            console.warn('Native bridge skipped:', err);
-          });
-        }
-      } catch (err) {
-        console.warn('Native bridge skipped:', err);
-      }
+    if (shouldDispatchRich) {
+      dispatchNativePlaybackUpdate({
+        title: currentTrack.title,
+        artist: currentTrack.artist || 'Nocty',
+        isPlaying: Boolean(isPlaying),
+        activeLyric: activeLyricLine || '',
+        coverUrl: effectiveCoverUrl,
+        visualMode: effectiveVisualMode,
+        progressPct: effectiveProgressPct,
+      });
     }
 
     if (
@@ -1473,25 +1613,82 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       pushCapacitorIslandState({
         title: currentTrack.title,
         artist: currentTrack.artist || 'Nocty',
-        artwork: currentTrack.coverUrl,
+        artwork: effectiveCoverUrl,
         duration: effectiveDuration,
         position: effectivePosition,
         isPlaying: Boolean(isPlaying),
         activeLyric: activeLyricLine || '',
         showOverlay: settings.dynamicIslandEnabled,
+        visualMode: effectiveVisualMode,
+        progressPct: effectiveProgressPct,
       }).catch((err) => {
         console.warn('Native bridge skipped:', err);
       });
     }
   }, [
+    ambientVideoId,
+    computeProgressPct,
     currentTrack,
     duration,
     currentTime,
     isPlaying,
     activeLyricLine,
+    resolveRichPlaybackVisual,
+    resolvedNotifMvId,
     settings.dynamicIslandEnabled,
     settings.mediaNotificationsEnabled,
+    settings.notifVisualMode,
   ]);
+
+  // Keep WebView HTML5 / YouTube audio & Equalizer AudioContext alive when minimizing to Home Screen
+  useEffect(() => {
+    const timers: number[] = [];
+    const ensureBackgroundAudioAlive = () => {
+      if (intentionalPauseRef.current || trackEndedRef.current) return;
+      if (!currentTrackIdRef.current || !isPlayingRef.current) return;
+
+      resumeEqualizerAudioContext();
+
+      if (activeEngineRef.current === 'html5') {
+        const audio = html5PoolRef.current[activeHtml5SlotRef.current];
+        if (audio?.src && audio.paused && !audio.ended) {
+          audio.play().catch(() => {});
+        }
+      } else if (activeEngineRef.current === 'youtube') {
+        const deckIdx = activeYtDeckRef.current;
+        const ytPlayer = ytPlayersRef.current[deckIdx];
+        if (ytReadyRef.current[deckIdx] && ytPlayer) {
+          try {
+            const state = ytPlayer.getPlayerState?.();
+            if (state === 2 || state === 5) {
+              ytPlayer.playVideo();
+            }
+          } catch {
+            // Ignore YT state probe failure
+          }
+        }
+      }
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        if (!isPlayingRef.current || intentionalPauseRef.current || trackEndedRef.current) {
+          return;
+        }
+        ensureBackgroundAudioAlive();
+        timers.push(window.setTimeout(ensureBackgroundAudioAlive, 80));
+        timers.push(window.setTimeout(ensureBackgroundAudioAlive, 350));
+      } else if (document.visibilityState === 'visible' && isPlayingRef.current) {
+        resumeEqualizerAudioContext();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      timers.forEach((id) => window.clearTimeout(id));
+    };
+  }, []);
 
   const ambientPalette = useMemo<AmbientPalette>(
     () => (isDynamicThemeSync ? extractedPalette : DEFAULT_AMBIENT_PALETTE),
@@ -1590,24 +1787,43 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
   }, [networkMode]);
 
-  const selectAmbientVideoId = useCallback((videoId: string) => {
-    setAmbientVideoId(videoId);
-  }, []);
+  const selectAmbientVideoId = useCallback(
+    (videoId: string) => {
+      setAmbientVideoId(videoId);
+      if (currentTrack?.id) {
+        resolvedNotifMvRef.current = { trackId: currentTrack.id, videoId };
+        setResolvedNotifMvId(videoId);
+      }
+    },
+    [currentTrack?.id]
+  );
 
   // Resolve real moving YouTube Official Music Video candidates (strictly excluding - Topic, Provided to YouTube, Audio/Static/Lyrics/Cover/Karaoke)
   useEffect(() => {
-    const shouldResolveMv = isAmbientVideoEnabled || (isZenMode && isFocusMvActive);
-    if (
-      !currentTrack ||
-      currentTrack.sourceType === 'local' ||
-      !shouldResolveMv ||
-      networkMode === 'lite' ||
-      isAppInBackground
-    ) {
+    const wantsNotifMv = settings.notifVisualMode === 'mv';
+    const shouldResolveForUi = isAmbientVideoEnabled || (isZenMode && isFocusMvActive);
+    const shouldResolveAnyMv = shouldResolveForUi || wantsNotifMv;
+
+    if (!currentTrack || currentTrack.sourceType === 'local' || !shouldResolveAnyMv || networkMode === 'lite') {
+      setAmbientVideoId(null);
+      setAmbientVideoCandidates([]);
+      setIsResolvingAmbientVideo(false);
+      resolvedNotifMvRef.current = null;
+      setResolvedNotifMvId(null);
+      return;
+    }
+
+    if (isAppInBackground && !wantsNotifMv) {
       setAmbientVideoId(null);
       setAmbientVideoCandidates([]);
       setIsResolvingAmbientVideo(false);
       return;
+    }
+
+    // In background with wantsNotifMv, avoid mounting YouTube MV iframes by keeping ambientVideoId null
+    // while still resolving & caching Official MV videoId for notification/island thumbnails.
+    if (isAppInBackground) {
+      setAmbientVideoId(null);
     }
 
     const expectedDur = duration > 45 ? duration : currentTrack.duration;
@@ -1620,12 +1836,31 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         raw.includes('official video')) &&
       isValidOfficialMusicVideoCandidate(currentTrack, currentTrack.artist, expectedDur);
 
+    const trackIdForResolve = currentTrack.id;
+    const alreadyCachedForTrack =
+      resolvedNotifMvRef.current?.trackId === trackIdForResolve
+        ? resolvedNotifMvRef.current.videoId
+        : null;
+
     if (isAlreadyVerifiedMv && currentTrack.videoId) {
-      setAmbientVideoId(currentTrack.videoId);
+      if (!isAppInBackground && shouldResolveForUi) {
+        setAmbientVideoId(currentTrack.videoId);
+      }
+      resolvedNotifMvRef.current = { trackId: trackIdForResolve, videoId: currentTrack.videoId };
+      setResolvedNotifMvId(currentTrack.videoId);
       setAmbientVideoCandidates([currentTrack]);
       setIsResolvingAmbientVideo(false);
+    } else if (alreadyCachedForTrack) {
+      if (!isAppInBackground && shouldResolveForUi) {
+        setAmbientVideoId(alreadyCachedForTrack);
+      }
+      setResolvedNotifMvId(alreadyCachedForTrack);
+      setIsResolvingAmbientVideo(false);
     } else {
-      setAmbientVideoId(null);
+      if (!isAppInBackground) {
+        setAmbientVideoId(null);
+      }
+      setResolvedNotifMvId(null);
       setAmbientVideoCandidates([]);
       setIsResolvingAmbientVideo(true);
     }
@@ -1649,22 +1884,39 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             : candidates;
 
         setAmbientVideoCandidates(merged);
-        setAmbientVideoId((prev) => {
-          if (prev && merged.some((c) => c.videoId === prev)) {
-            return prev;
-          }
-          if (isAlreadyVerifiedMv && currentTrack.videoId) {
-            return prev || currentTrack.videoId;
-          }
-          return merged[0]?.videoId || null;
-        });
+        const chosenMvId =
+          (alreadyCachedForTrack && merged.some((c) => c.videoId === alreadyCachedForTrack)
+            ? alreadyCachedForTrack
+            : null) ||
+          (isAlreadyVerifiedMv && currentTrack.videoId ? currentTrack.videoId : null) ||
+          merged[0]?.videoId ||
+          null;
+
+        if (chosenMvId) {
+          resolvedNotifMvRef.current = { trackId: trackIdForResolve, videoId: chosenMvId };
+          setResolvedNotifMvId(chosenMvId);
+        } else {
+          resolvedNotifMvRef.current = null;
+          setResolvedNotifMvId(null);
+        }
+
+        if (!isAppInBackground) {
+          setAmbientVideoId((prev) => {
+            if (prev && merged.some((c) => c.videoId === prev)) {
+              return prev;
+            }
+            return chosenMvId;
+          });
+        }
         setIsResolvingAmbientVideo(false);
       })
       .catch(() => {
         if (!controller.signal.aborted) {
-          if (!isAlreadyVerifiedMv) {
+          if (!isAlreadyVerifiedMv && !alreadyCachedForTrack) {
             setAmbientVideoId(null);
             setAmbientVideoCandidates([]);
+            resolvedNotifMvRef.current = null;
+            setResolvedNotifMvId(null);
           }
           setIsResolvingAmbientVideo(false);
         }
@@ -1682,6 +1934,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     isAmbientVideoEnabled,
     isZenMode,
     isFocusMvActive,
+    settings.notifVisualMode,
     networkMode,
     isAppInBackground,
   ]);
@@ -1960,6 +2213,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       startSeconds = 0
     ) => {
       const reqSeq = ++playRequestSeqRef.current;
+      intentionalPauseRef.current = false;
+      trackEndedRef.current = false;
       crossfadeTriggeredSeqRef.current = -1;
       fallbackAttemptIndexRef.current = 0;
       if (!isAutoRecovery) {
@@ -2260,6 +2515,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         sleepTimerEndAtRef.current = null;
         setSleepTimerMode('off');
         setSleepTimerRemaining(null);
+        intentionalPauseRef.current = true;
+        trackEndedRef.current = false;
         setIsPlaying(false);
         setIsBuffering(false);
         pushToast('Sleep timer selesai — pemutaran dijeda', 'info');
@@ -2354,10 +2611,14 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                   return;
                 }
               }
+              trackEndedRef.current = true;
+              intentionalPauseRef.current = false;
               setIsPlaying(false);
               setIsBuffering(false);
             })
             .catch(() => {
+              trackEndedRef.current = true;
+              intentionalPauseRef.current = false;
               setIsPlaying(false);
               setIsBuffering(false);
             });
@@ -2365,6 +2626,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }
 
+      trackEndedRef.current = true;
+      intentionalPauseRef.current = false;
       setIsPlaying(false);
       setIsBuffering(false);
     };
@@ -2449,6 +2712,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                   }
                 }
               } else if (event.data === YTState.PLAYING) {
+                intentionalPauseRef.current = false;
+                trackEndedRef.current = false;
                 setIsPlaying(true);
                 setIsBuffering(false);
                 consecutiveErrorSkipsRef.current = 0;
@@ -2520,6 +2785,20 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                   // Ignore
                 }
               } else if (event.data === YTState.PAUSED) {
+                if (
+                  typeof document !== 'undefined' &&
+                  document.visibilityState === 'hidden' &&
+                  !intentionalPauseRef.current &&
+                  !trackEndedRef.current &&
+                  currentTrackIdRef.current
+                ) {
+                  try {
+                    event.target.playVideo();
+                  } catch {
+                    // Ignore YT background resume error
+                  }
+                  return;
+                }
                 setIsPlaying(false);
                 setIsBuffering(false);
               } else if (event.data === YTState.ENDED) {
@@ -2746,12 +3025,26 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       const handlePlaying = () => {
         if (!isActiveSlot()) return;
+        intentionalPauseRef.current = false;
+        trackEndedRef.current = false;
         setIsPlaying(true);
         setIsBuffering(false);
       };
 
       const handlePause = () => {
         if (!isActiveSlot()) return;
+        if (
+          typeof document !== 'undefined' &&
+          document.visibilityState === 'hidden' &&
+          !intentionalPauseRef.current &&
+          !trackEndedRef.current &&
+          currentTrackIdRef.current &&
+          !audio.ended
+        ) {
+          resumeEqualizerAudioContext();
+          audio.play().catch(() => {});
+          return;
+        }
         setIsPlaying(false);
       };
 
@@ -2875,12 +3168,16 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const ytPlayer = ytPlayersRef.current[deckIdx];
         if (activeEngineRef.current === 'youtube' && ytReadyRef.current[deckIdx] && ytPlayer) {
           if (isPlayingRef.current) {
+            intentionalPauseRef.current = true;
+            trackEndedRef.current = false;
             syncPlaybackStateToNative(track, false, activeLyricLineRef.current, {
               durationSec: duration,
               positionSec: currentTimeRef.current,
             });
             ytPlayer.pauseVideo();
           } else {
+            intentionalPauseRef.current = false;
+            trackEndedRef.current = false;
             syncPlaybackStateToNative(track, true, activeLyricLineRef.current, {
               durationSec: duration,
               positionSec: currentTimeRef.current,
@@ -2894,12 +3191,16 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const audio = html5PoolRef.current[slot];
         if (activeEngineRef.current === 'html5' && audio?.src) {
           if (isPlayingRef.current) {
+            intentionalPauseRef.current = true;
+            trackEndedRef.current = false;
             syncPlaybackStateToNative(track, false, activeLyricLineRef.current, {
               durationSec: duration,
               positionSec: currentTimeRef.current,
             });
             audio.pause();
           } else {
+            intentionalPauseRef.current = false;
+            trackEndedRef.current = false;
             syncPlaybackStateToNative(track, true, activeLyricLineRef.current, {
               durationSec: duration,
               positionSec: currentTimeRef.current,
@@ -2912,6 +3213,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       // Immediately start Foreground Service inside user-gesture when launching a track
+      intentionalPauseRef.current = false;
+      trackEndedRef.current = false;
       syncPlaybackStateToNative(track, true, '', {
         durationSec: track.duration || 0,
         positionSec: 0,
@@ -3040,6 +3343,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const playTrackAtTime = useCallback(
     (track: Track, startSeconds = 0) => {
       releaseTransitionLock();
+      intentionalPauseRef.current = false;
+      trackEndedRef.current = false;
       syncPlaybackStateToNative(track, true, '', {
         durationSec: track.duration || 0,
         positionSec: startSeconds,
@@ -3124,6 +3429,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     // Invoke native bridge synchronously inside user gesture so Android starts Foreground Service immediately
     const nextPlayingState = !isPlaying;
+    intentionalPauseRef.current = !nextPlayingState;
+    trackEndedRef.current = false;
     syncPlaybackStateToNative(currentTrack, nextPlayingState, activeLyricLineRef.current, {
       durationSec: duration,
       positionSec: currentTimeRef.current,
@@ -3670,6 +3977,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [pushToast]);
 
   const pauseActivePlayback = useCallback(() => {
+    intentionalPauseRef.current = true;
+    trackEndedRef.current = false;
     ([0, 1] as const).forEach((idx) => {
       clearYtFade(idx);
       clearHtml5Fade(idx);
@@ -3882,6 +4191,64 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setSelectedPlaylistId(playlistId);
     setActiveView('playlist');
   }, []);
+
+  const openArtistProfile = useCallback(
+    (artistName: string, seedTrack?: Track) => {
+      const cleaned = extractPrimaryArtistName(artistName) || artistName.trim();
+      if (!cleaned) return;
+      if (activeViewRef.current !== 'artist') {
+        previousViewBeforeArtistRef.current = activeViewRef.current;
+      }
+      if (seedTrack) {
+        registerTracks([seedTrack]);
+        setArtistSeedTrack(seedTrack);
+      } else {
+        setArtistSeedTrack(null);
+      }
+      setSelectedArtistName(cleaned);
+      setIsZenMode(false);
+      setIsMobileSearchOrbOpen(false);
+      setIsTwinModalOpen(false);
+      setIsMobileSearchFocused(false);
+      setActiveView('artist');
+    },
+    [registerTracks]
+  );
+
+  const goBackFromArtistProfile = useCallback(() => {
+    const target =
+      previousViewBeforeArtistRef.current && previousViewBeforeArtistRef.current !== 'artist'
+        ? previousViewBeforeArtistRef.current
+        : 'home';
+    setActiveView(target);
+  }, []);
+
+  const isArtistFollowed = useCallback(
+    (artistName: string) => {
+      const key = getPrimaryArtistKey(artistName);
+      if (!key) return false;
+      return followedArtists.some((item) => getPrimaryArtistKey(item) === key);
+    },
+    [followedArtists]
+  );
+
+  const toggleFollowArtist = useCallback(
+    (artistName: string) => {
+      const cleaned = extractPrimaryArtistName(artistName) || artistName.trim();
+      const key = getPrimaryArtistKey(cleaned);
+      if (!key) return;
+      setFollowedArtists((prev) => {
+        const exists = prev.some((item) => getPrimaryArtistKey(item) === key);
+        if (exists) {
+          pushToast(`Berhenti mengikuti ${cleaned}`, 'info');
+          return prev.filter((item) => getPrimaryArtistKey(item) !== key);
+        }
+        pushToast(`Mengikuti ${cleaned}`, 'success');
+        return [cleaned, ...prev];
+      });
+    },
+    [pushToast]
+  );
 
   const toggleRightPanelTab = useCallback((tab: Exclude<RightPanelTab, null>) => {
     setRightPanelTab((prev) => (prev === tab ? null : tab));
@@ -4232,6 +4599,13 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     clearRecentSearches,
     selectedPlaylistId,
     openPlaylist,
+    selectedArtistName,
+    artistSeedTrack,
+    openArtistProfile,
+    goBackFromArtistProfile,
+    followedArtists,
+    toggleFollowArtist,
+    isArtistFollowed,
     rightPanelTab,
     setRightPanelTab,
     toggleRightPanelTab,

@@ -22,6 +22,7 @@ const STORAGE_KEYS = {
   AUTOPLAY: 'nocty_autoplay',
   LISTENING_HISTORY: 'nocty_listening_history',
   RECENT_SEARCHES: 'nocty_recent_searches_v1',
+  FOLLOWED_ARTISTS: 'nocty_followed_artists_v1',
 };
 
 export interface ListeningHistoryEntry {
@@ -544,4 +545,26 @@ export function clearRecentSearches(): string[] {
     // Ignore storage errors
   }
   return [];
+}
+
+export function loadFollowedArtists(): string[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.FOLLOWED_ARTISTS);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+      .map((item) => item.trim());
+  } catch {
+    return [];
+  }
+}
+
+export function saveFollowedArtists(artists: string[]): void {
+  try {
+    localStorage.setItem(STORAGE_KEYS.FOLLOWED_ARTISTS, JSON.stringify(artists));
+  } catch {
+    // Ignore quota errors
+  }
 }

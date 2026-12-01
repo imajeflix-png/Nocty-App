@@ -29,6 +29,7 @@ import {
 } from '../utils/noctyNativeBridge';
 
 const SETTINGS_STORAGE_KEY = 'nocty_app_settings_v1';
+const NOTIF_VISUAL_MODE_STORAGE_KEY = 'nocty_notif_visual_mode';
 
 const TEMP_CACHE_KEYS = [
   'nocty_search_cache_v1',
@@ -38,6 +39,7 @@ const TEMP_CACHE_KEYS = [
 ];
 
 export type BrowserPermissionState = 'granted' | 'prompt' | 'denied' | 'unsupported';
+export type NotifVisualMode = 'cover' | 'mv';
 
 export interface AppSettingsState {
   // A. Izin Sistem & Aksesibilitas
@@ -49,6 +51,7 @@ export interface AppSettingsState {
   // B. Pemutar & Jaringan Pintar
   adaptiveNetworkEnabled: boolean;
   dynamicIslandEnabled: boolean;
+  notifVisualMode: NotifVisualMode;
   // C. Sosial & Studio
   twinNotificationsEnabled: boolean;
   slipAutoVibeEnabled: boolean;
@@ -62,25 +65,58 @@ const DEFAULT_SETTINGS: AppSettingsState = {
   hapticFeedbackEnabled: true,
   adaptiveNetworkEnabled: true,
   dynamicIslandEnabled: true,
+  notifVisualMode: 'cover',
   twinNotificationsEnabled: true,
   slipAutoVibeEnabled: true,
 };
 
+function loadSavedNotifVisualMode(): NotifVisualMode {
+  try {
+    const raw = localStorage.getItem(NOTIF_VISUAL_MODE_STORAGE_KEY);
+    return raw === 'mv' ? 'mv' : 'cover';
+  } catch {
+    return 'cover';
+  }
+}
+
+function saveNotifVisualMode(mode: NotifVisualMode): void {
+  try {
+    localStorage.setItem(NOTIF_VISUAL_MODE_STORAGE_KEY, mode);
+  } catch {
+    // Ignore storage quota / private mode restriction
+  }
+}
+
 function loadSavedSettings(): AppSettingsState {
+  const persistedVisualMode = loadSavedNotifVisualMode();
   try {
     const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
-    if (!raw) return DEFAULT_SETTINGS;
+    if (!raw) {
+      return {
+        ...DEFAULT_SETTINGS,
+        notifVisualMode: persistedVisualMode,
+      };
+    }
     const parsed = JSON.parse(raw) as Partial<AppSettingsState>;
+    const mergedMode: NotifVisualMode =
+      persistedVisualMode === 'mv' || (!localStorage.getItem(NOTIF_VISUAL_MODE_STORAGE_KEY) && parsed.notifVisualMode === 'mv')
+        ? 'mv'
+        : 'cover';
     return {
       ...DEFAULT_SETTINGS,
       ...parsed,
+      notifVisualMode: mergedMode,
     };
   } catch {
-    return DEFAULT_SETTINGS;
+    return {
+      ...DEFAULT_SETTINGS,
+      notifVisualMode: persistedVisualMode,
+    };
   }
 }
 
 function saveSettings(next: AppSettingsState): void {
+  saveNotifVisualMode(next.notifVisualMode);
   try {
     localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(next));
   } catch {
@@ -137,6 +173,8 @@ interface SettingsContextValue {
   toggleHapticFeedback: () => void;
   toggleAdaptiveNetwork: () => void;
   toggleDynamicIsland: () => Promise<void>;
+  setNotifVisualMode: (mode: NotifVisualMode) => void;
+  toggleNotifVisualMode: () => NotifVisualMode;
   toggleTwinNotifications: () => void;
   toggleSlipAutoVibe: () => void;
   openSystemSettings: () => Promise<'opened' | 'web-fallback'>;
@@ -650,6 +688,28 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     updateSettings,
   ]);
 
+  const setNotifVisualMode = useCallback(
+    (mode: NotifVisualMode) => {
+      const normalized: NotifVisualMode = mode === 'mv' ? 'mv' : 'cover';
+      saveNotifVisualMode(normalized);
+      updateSettings((prev) => ({
+        ...prev,
+        notifVisualMode: normalized,
+      }));
+    },
+    [updateSettings]
+  );
+
+  const toggleNotifVisualMode = useCallback((): NotifVisualMode => {
+    const next: NotifVisualMode = settings.notifVisualMode === 'mv' ? 'cover' : 'mv';
+    saveNotifVisualMode(next);
+    updateSettings((prev) => ({
+      ...prev,
+      notifVisualMode: next,
+    }));
+    return next;
+  }, [settings.notifVisualMode, updateSettings]);
+
   const toggleTwinNotifications = useCallback(() => {
     updateSettings((prev) => ({
       ...prev,
@@ -755,6 +815,8 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       toggleHapticFeedback,
       toggleAdaptiveNetwork,
       toggleDynamicIsland,
+      setNotifVisualMode,
+      toggleNotifVisualMode,
       toggleTwinNotifications,
       toggleSlipAutoVibe,
       openSystemSettings,
@@ -779,6 +841,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       requestBackgroundAudioAccess,
       requestNotificationAccess,
       requestStorageAccess,
+      setNotifVisualMode,
       settings,
       syncBrowserPermissions,
       toggleAdaptiveNetwork,
@@ -788,6 +851,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       toggleGalleryStorage,
       toggleHapticFeedback,
       toggleMediaNotifications,
+      toggleNotifVisualMode,
       toggleSlipAutoVibe,
       toggleTwinNotifications,
     ]

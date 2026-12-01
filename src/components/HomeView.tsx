@@ -94,7 +94,7 @@ const HorizontalTrackShelf: React.FC<HorizontalShelfProps> = ({
   isLoading,
   isMoodRefreshing = false,
 }) => {
-  const { currentTrack, isPlaying, isBuffering, playTrack } = usePlayer();
+  const { currentTrack, isPlaying, isBuffering, playTrack, openArtistProfile } = usePlayer();
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const scrollByAmount = (direction: 'left' | 'right') => {
@@ -204,7 +204,16 @@ const HorizontalTrackShelf: React.FC<HorizontalShelfProps> = ({
                 <p className="mt-2.5 px-0.5 text-[13px] sm:text-sm font-semibold text-white truncate">
                   {track.title}
                 </p>
-                <p className="px-0.5 pb-0.5 text-xs text-zinc-400 truncate mt-0.5">{track.artist}</p>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openArtistProfile(track.artist, track);
+                  }}
+                  className="px-0.5 pb-0.5 text-xs text-zinc-400 hover:text-white hover:underline truncate mt-0.5 block max-w-full text-left transition-colors"
+                >
+                  {track.artist}
+                </button>
               </div>
             );
           })}
@@ -229,6 +238,7 @@ export const HomeView: React.FC = () => {
     isBuffering,
     ambientPalette,
     playTrack,
+    openArtistProfile,
     registerTracks,
     isDynamicThemeSync,
     setIsSlipModalOpen,
@@ -392,14 +402,22 @@ export const HomeView: React.FC = () => {
             {quickPicks.map((track) => {
               const active = currentTrack?.id === track.id;
               return (
-                <button
+                <div
                   key={track.id}
-                  type="button"
+                  role="button"
+                  tabIndex={0}
                   onClick={() => {
                     triggerHaptic(10);
                     playTrack(track, quickPicks);
                   }}
-                  className={`group flex items-center gap-2.5 sm:gap-3 p-1.5 pr-2.5 sm:pr-3 rounded-[18px] bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.12] shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] min-h-[58px] text-left transition-all duration-150 active:scale-[0.98] ${
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      triggerHaptic(10);
+                      playTrack(track, quickPicks);
+                    }
+                  }}
+                  className={`group flex items-center gap-2.5 sm:gap-3 p-1.5 pr-2.5 sm:pr-3 rounded-[18px] bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.12] shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] min-h-[58px] text-left cursor-pointer transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/30 ${
                     active ? 'ring-1 ring-white/30 bg-white/[0.10]' : ''
                   }`}
                 >
@@ -415,9 +433,16 @@ export const HomeView: React.FC = () => {
                     <p className="text-[13px] sm:text-sm font-semibold text-white truncate leading-tight">
                       {track.title}
                     </p>
-                    <p className="text-[11px] text-zinc-400 truncate mt-0.5 leading-tight">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openArtistProfile(track.artist, track);
+                      }}
+                      className="text-[11px] text-zinc-400 hover:text-white hover:underline truncate mt-0.5 leading-tight block max-w-full text-left transition-colors"
+                    >
                       {track.artist}
-                    </p>
+                    </button>
                   </div>
 
                   {active && (
@@ -429,7 +454,7 @@ export const HomeView: React.FC = () => {
                       ) : null}
                     </span>
                   )}
-                </button>
+                </div>
               );
             })}
           </div>

@@ -1,16 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
+  ChevronLeft,
   Download,
   Image as ImageIcon,
   Loader2,
   Share2,
   Trash2,
   Type,
-  X,
 } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
-import { useModalTransition } from '../hooks/useModalTransition';
+import { useModalTransition, useRegisterOpenModal } from '../hooks/useModalTransition';
 import { triggerHaptic } from '../utils/haptics';
 import {
   LyricCardBgMode,
@@ -190,7 +190,8 @@ export const LyricCardModal: React.FC = () => {
     return () => window.removeEventListener('keydown', onKey);
   }, [isLyricCardOpen, setIsLyricCardOpen]);
 
-  const { shouldRender, backdropClass, panelClass } = useModalTransition(
+  useRegisterOpenModal(Boolean(isLyricCardOpen && currentTrack));
+  const { shouldRender, backdropClass } = useModalTransition(
     Boolean(isLyricCardOpen && currentTrack)
   );
 
@@ -288,67 +289,71 @@ export const LyricCardModal: React.FC = () => {
       role="dialog"
       aria-modal="true"
       aria-label="Kartu Lirik & Foto Kaca 9:16"
-      className="fixed inset-0 z-[72] flex items-center justify-center p-3 sm:p-4"
+      className={`fixed inset-0 z-[72] bg-[#0B0B0D] flex flex-col overflow-hidden ${backdropClass}`}
     >
+      {/* Subtle Ambient Aura */}
       <div
-        className={`fixed inset-0 bg-black/65 backdrop-blur-md ${backdropClass}`}
-        onClick={() => setIsLyricCardOpen(false)}
         aria-hidden="true"
+        className="pointer-events-none absolute -top-28 inset-x-0 h-[340px] blur-[100px] opacity-30"
+        style={{
+          background: `
+            radial-gradient(ellipse 65% 55% at 22% 20%, rgba(${ambientPalette.primary.r}, ${ambientPalette.primary.g}, ${ambientPalette.primary.b}, 0.85) 0%, transparent 72%),
+            radial-gradient(ellipse 55% 50% at 80% 18%, rgba(${ambientPalette.secondary.r}, ${ambientPalette.secondary.g}, ${ambientPalette.secondary.b}, 0.72) 0%, transparent 70%)
+          `,
+        }}
       />
 
-      <div
-        className={`relative z-10 w-full max-w-4xl max-h-[80dvh] flex flex-col rounded-[24px] bg-[#141417] border border-white/[0.12] shadow-2xl overflow-hidden ${panelClass}`}
-      >
-        {/* Header */}
-        <header className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3 border-b border-white/[0.08] shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-white/10 border border-white/[0.12] flex items-center justify-center shrink-0">
-              <ImageIcon className="w-4 h-4 text-white" strokeWidth={1.9} />
-            </span>
-            <div className="min-w-0">
-              <h2 className="font-display text-[15px] sm:text-base font-bold text-white truncate">
-                Kartu Lirik &amp; Foto Kaca 9:16
-              </h2>
-              <p className="text-[11px] sm:text-xs text-white/55 truncate">
-                Gaya Auvalys &amp; Apple Music siap bagikan ke IG Story
-              </p>
-            </div>
-          </div>
-
+      {/* Full-Screen Top Navigation Header */}
+      <header className="relative z-10 flex items-center justify-between gap-3 px-4 sm:px-6 pt-[max(0.85rem,env(safe-area-inset-top))] pb-3 border-b border-white/[0.08] bg-white/[0.03] backdrop-blur-xl shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
             onClick={() => setIsLyricCardOpen(false)}
-            aria-label="Tutup modal Kartu Lirik"
-            className="w-8 h-8 sm:min-w-[38px] sm:min-h-[38px] rounded-full bg-white/10 hover:bg-white/15 flex items-center justify-center text-white/75 hover:text-white transition-colors shrink-0"
+            aria-label="Kembali dari Kartu Lirik"
+            className="w-10 h-10 rounded-full bg-white/[0.09] hover:bg-white/[0.16] border border-white/[0.16] flex items-center justify-center text-white active:scale-95 transition-transform shrink-0"
           >
-            <X className="w-4 h-4" strokeWidth={2} />
+            <ChevronLeft className="w-5 h-5" strokeWidth={2.1} />
           </button>
-        </header>
 
-        {/* Responsive Workspace: Preview Stage + Scrollable Customizer */}
-        <div className="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-[290px_1fr] overflow-hidden">
-          {/* 9:16 Preview Box */}
-          <div className="shrink-0 flex flex-col items-center justify-center px-4 py-2.5 lg:p-5 border-b border-white/[0.08] lg:border-b-0 lg:border-r lg:border-white/[0.08] bg-black/20">
-            <div className="on-artwork relative h-[24dvh] sm:h-[30vh] lg:h-auto lg:max-h-[58vh] w-auto lg:w-full lg:max-w-[260px] aspect-[9/16] rounded-2xl overflow-hidden bg-black/60 border border-white/[0.14] shadow-2xl flex items-center justify-center">
-              {previewDataUrl ? (
-                <img
-                  src={previewDataUrl}
-                  alt={`Kartu lirik ${currentTrack.title}`}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <Loader2 className="w-6 h-6 text-white/70 animate-spin" />
-              )}
-              {isRendering && previewDataUrl && (
-                <div className="on-artwork absolute inset-0 bg-black/45 flex items-center justify-center">
-                  <Loader2 className="w-5 h-5 text-white animate-spin" />
-                </div>
-              )}
-            </div>
+          <div className="min-w-0">
+            <h2 className="font-display text-[15px] sm:text-base font-bold text-white truncate">
+              Kartu Lirik &amp; Foto Kaca 9:16
+            </h2>
+            <p className="text-[11px] sm:text-xs text-white/55 truncate">
+              {currentTrack.title} · {currentTrack.artist}
+            </p>
           </div>
+        </div>
 
-          {/* Scrollable Customizer Controls (Zero horizontal truncation) */}
-          <div className="flex-1 min-w-0 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4">
+        <span className="w-9 h-9 rounded-full bg-white/[0.07] border border-white/[0.12] flex items-center justify-center shrink-0 text-white/80">
+          <ImageIcon className="w-4 h-4" strokeWidth={1.9} />
+        </span>
+      </header>
+
+      {/* Responsive Full-Screen Workspace: Preview Stage + Scrollable Editor */}
+      <div className="relative z-10 flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-[380px_1fr] overflow-hidden max-w-6xl w-full mx-auto">
+        {/* 9:16 Preview Box */}
+        <div className="shrink-0 flex flex-col items-center justify-center px-4 py-3 lg:p-6 border-b border-white/[0.08] lg:border-b-0 lg:border-r lg:border-white/[0.08] bg-black/25">
+          <div className="on-artwork relative h-[32dvh] sm:h-[36vh] lg:h-auto lg:max-h-[68vh] w-auto lg:w-full lg:max-w-[300px] aspect-[9/16] rounded-2xl overflow-hidden bg-black/60 border border-white/[0.14] shadow-[0_22px_54px_rgba(0,0,0,0.65)] flex items-center justify-center">
+            {previewDataUrl ? (
+              <img
+                src={previewDataUrl}
+                alt={`Kartu lirik ${currentTrack.title}`}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <Loader2 className="w-6 h-6 text-white/70 animate-spin" />
+            )}
+            {isRendering && previewDataUrl && (
+              <div className="on-artwork absolute inset-0 bg-black/45 flex items-center justify-center">
+                <Loader2 className="w-5 h-5 text-white animate-spin" />
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Scrollable Customizer Controls */}
+        <div className="nocty-scroll-container flex-1 min-w-0 min-h-0 overflow-y-auto p-4 sm:p-6 space-y-5">
             {/* 1. 3 Gaya Kartu */}
             <section className="space-y-2 min-w-0">
               <p className="text-xs font-semibold text-white/80">Gaya Kartu</p>
@@ -480,46 +485,47 @@ export const LyricCardModal: React.FC = () => {
                 </span>
               </div>
 
-              {lyricLines.length > 0 ? (
-                <div className="w-full max-h-56 overflow-y-auto overflow-x-hidden rounded-xl bg-black/35 border border-white/[0.08] p-1.5 space-y-1">
-                  {lyricLines.map((line, idx) => {
-                    const isSelected = selectedIndices.includes(idx);
-                    return (
-                      <button
-                        key={`${idx}-${line.slice(0, 12)}`}
-                        type="button"
-                        onClick={() => toggleLine(idx)}
-                        className={`w-full text-left px-3 py-2.5 rounded-lg text-xs sm:text-[13px] leading-snug whitespace-normal break-words transition-colors ${
-                          isSelected
-                            ? 'bg-white text-[#0B0B0D] font-semibold shadow-sm'
-                            : 'text-white/80 hover:text-white hover:bg-white/[0.06]'
-                        }`}
-                      >
-                        {line}
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : (
-                <textarea
-                  rows={4}
-                  value={customText}
-                  onChange={(e) => setCustomText(e.target.value)}
-                  placeholder="Tulis 2–4 baris lirik (pisahkan dengan baris baru)..."
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-white/[0.06] border border-white/[0.10] text-sm text-white placeholder-white/35 focus:outline-none focus:border-white/30 resize-none"
-                />
-              )}
-            </section>
-          </div>
+            {lyricLines.length > 0 ? (
+              <div className="w-full max-h-64 overflow-y-auto overflow-x-hidden rounded-xl bg-black/35 border border-white/[0.08] p-1.5 space-y-1">
+                {lyricLines.map((line, idx) => {
+                  const isSelected = selectedIndices.includes(idx);
+                  return (
+                    <button
+                      key={`${idx}-${line.slice(0, 12)}`}
+                      type="button"
+                      onClick={() => toggleLine(idx)}
+                      className={`w-full text-left px-3 py-2.5 rounded-lg text-xs sm:text-[13px] leading-snug whitespace-normal break-words transition-colors ${
+                        isSelected
+                          ? 'bg-white text-[#0B0B0D] font-semibold shadow-sm'
+                          : 'text-white/80 hover:text-white hover:bg-white/[0.06]'
+                      }`}
+                    >
+                      {line}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <textarea
+                rows={4}
+                value={customText}
+                onChange={(e) => setCustomText(e.target.value)}
+                placeholder="Tulis 2–4 baris lirik (pisahkan dengan baris baru)..."
+                className="w-full px-3.5 py-2.5 rounded-xl bg-white/[0.06] border border-white/[0.10] text-sm text-white placeholder-white/35 focus:outline-none focus:border-white/30 resize-none"
+              />
+            )}
+          </section>
         </div>
+      </div>
 
-        {/* Sticky Bottom Export Actions */}
-        <footer className="sticky bottom-0 z-20 shrink-0 px-4 sm:px-6 py-3 border-t border-white/[0.10] bg-[#141417] flex items-center gap-2.5">
+      {/* Pinned Bottom Export Actions */}
+      <footer className="relative z-20 shrink-0 px-4 sm:px-6 pt-3 pb-[max(0.85rem,env(safe-area-inset-bottom))] border-t border-white/[0.10] bg-[#101014]/95 backdrop-blur-xl">
+        <div className="max-w-6xl mx-auto flex items-center gap-2.5">
           <button
             type="button"
             disabled={isRendering || !renderedBlob}
             onClick={handleShareIgStory}
-            className="flex-1 min-h-[42px] sm:min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2 sm:py-2.5 rounded-full bg-white text-[#0B0B0D] hover:bg-white/90 disabled:opacity-45 text-[13px] sm:text-sm font-semibold transition-transform active:scale-[0.98] shadow-[0_8px_28px_rgba(255,255,255,0.18)] whitespace-nowrap"
+            className="flex-1 min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-white text-[#0B0B0D] hover:bg-white/90 disabled:opacity-45 text-[13px] sm:text-sm font-semibold transition-transform active:scale-[0.98] shadow-[0_8px_28px_rgba(255,255,255,0.18)] whitespace-nowrap"
           >
             <Share2 className="w-4 h-4" strokeWidth={2} />
             <span>Bagikan ke IG Story</span>
@@ -529,13 +535,13 @@ export const LyricCardModal: React.FC = () => {
             type="button"
             disabled={isRendering || !renderedBlob}
             onClick={handleDownload}
-            className="flex-1 min-h-[42px] sm:min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2 sm:py-2.5 rounded-full bg-white/10 hover:bg-white/16 border border-white/[0.14] disabled:opacity-45 text-[13px] sm:text-sm font-semibold text-white transition-transform active:scale-[0.98] whitespace-nowrap"
+            className="flex-1 min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-white/10 hover:bg-white/16 border border-white/[0.14] disabled:opacity-45 text-[13px] sm:text-sm font-semibold text-white transition-transform active:scale-[0.98] whitespace-nowrap"
           >
             <Download className="w-4 h-4" strokeWidth={1.9} />
             <span>Download PNG</span>
           </button>
-        </footer>
-      </div>
+        </div>
+      </footer>
     </div>
   );
 };

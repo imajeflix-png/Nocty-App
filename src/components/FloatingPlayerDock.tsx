@@ -76,6 +76,7 @@ export const FloatingPlayerDock: React.FC = () => {
     toggleRightPanelTab,
     setIsZenMode,
     setIsTwinModalOpen,
+    openArtistProfile,
     isMobileSearchFocused,
     isMobileSearchOrbOpen,
     isMobileKeyboardOpen,
@@ -175,7 +176,7 @@ export const FloatingPlayerDock: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setIsZenMode(true)}
-                    className="w-full text-left active:scale-[0.98] transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+                    className="w-full text-left active:scale-[0.98] transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] block"
                   >
                     <div className="flex items-center gap-1.5 min-w-0">
                       <p className="text-xs font-semibold text-white truncate">
@@ -185,10 +186,21 @@ export const FloatingPlayerDock: React.FC = () => {
                         <EqualizerBars active={true} className="h-2.5" barColor={accentStyleColor} />
                       )}
                     </div>
-                    <p className="text-[11px] text-white/65 truncate">
-                      {currentTrack ? currentTrack.artist : 'Pilih lagu untuk mulai'}
-                    </p>
                   </button>
+                  {currentTrack ? (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openArtistProfile(currentTrack.artist, currentTrack);
+                      }}
+                      className="text-[11px] text-white/65 hover:text-white hover:underline truncate block max-w-full text-left transition-colors"
+                    >
+                      {currentTrack.artist}
+                    </button>
+                  ) : (
+                    <p className="text-[11px] text-white/65 truncate">Pilih lagu untuk mulai</p>
+                  )}
                   {twinRoom && (
                     <button
                       type="button"
@@ -330,38 +342,56 @@ export const FloatingPlayerDock: React.FC = () => {
               />
             )}
 
-            {/* Left (30%): 52x52 Cover, Title, Artist (click to open Now Playing), Heart */}
+            {/* Left (30%): 52x52 Cover, Title (click to open Now Playing), Clickable Artist, Heart */}
             <div className="relative z-10 flex items-center gap-3 w-[30%] min-w-0">
-              <button
-                type="button"
-                onClick={() => setIsZenMode(true)}
-                aria-label="Buka layar Now Playing"
-                className="group flex items-center gap-3.5 min-w-0 text-left rounded-xl p-1 -m-1 hover:bg-white/[0.06] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
-              >
-                <CoverArt
-                  src={currentTrack?.coverUrl}
-                  alt={currentTrack?.title || 'Nocty'}
-                  sizeHint="sm"
-                  className="w-[52px] h-[52px] shadow-[0_6px_18px_rgba(15,23,42,0.18)] dark:shadow-[0_6px_18px_rgba(0,0,0,0.28)] group-hover:scale-[1.03] transition-transform duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
-                  roundedClass="rounded-xl"
-                />
+              <div className="group flex items-center gap-3.5 min-w-0 rounded-xl p-1 -m-1 hover:bg-white/[0.06] transition-colors">
+                <button
+                  type="button"
+                  onClick={() => setIsZenMode(true)}
+                  aria-label="Buka layar Now Playing"
+                  className="shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 rounded-xl"
+                >
+                  <CoverArt
+                    src={currentTrack?.coverUrl}
+                    alt={currentTrack?.title || 'Nocty'}
+                    sizeHint="sm"
+                    className="w-[52px] h-[52px] shadow-[0_6px_18px_rgba(15,23,42,0.18)] dark:shadow-[0_6px_18px_rgba(0,0,0,0.28)] group-hover:scale-[1.03] transition-transform duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+                    roundedClass="rounded-xl"
+                  />
+                </button>
 
-              <div className="min-w-0 max-w-[200px]">
-                <div className="flex items-center gap-2 min-w-0">
-                  <p className="text-sm font-semibold text-white truncate">
-                    {currentTrack ? currentTrack.title : 'Nocty Siap'}
-                  </p>
-                  {currentTrack && isPlaying && (
-                    <EqualizerBars active={true} className="h-3" barColor={accentStyleColor} />
+                <div className="min-w-0 max-w-[200px]">
+                  <button
+                    type="button"
+                    onClick={() => setIsZenMode(true)}
+                    className="flex items-center gap-2 min-w-0 max-w-full text-left focus-visible:outline-none"
+                  >
+                    <p className="text-sm font-semibold text-white truncate">
+                      {currentTrack ? currentTrack.title : 'Nocty Siap'}
+                    </p>
+                    {currentTrack && isPlaying && (
+                      <EqualizerBars active={true} className="h-3" barColor={accentStyleColor} />
+                    )}
+                  </button>
+                  {currentTrack ? (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openArtistProfile(currentTrack.artist, currentTrack);
+                      }}
+                      className="text-xs text-white/55 hover:text-white hover:underline truncate mt-0.5 block max-w-full text-left transition-colors"
+                    >
+                      {currentTrack.artist}
+                      {currentTrack.isPreview ? ' · Preview 30d' : ''}
+                    </button>
+                  ) : (
+                    <p className="text-xs text-white/55 truncate mt-0.5">
+                      Pilih lagu untuk diputar
+                    </p>
                   )}
                 </div>
-                <p className="text-xs text-white/55 truncate mt-0.5">
-                  {currentTrack
-                    ? `${currentTrack.artist}${currentTrack.isPreview ? ' · Preview 30d' : ''}`
-                    : 'Pilih lagu untuk diputar'}
-                </p>
               </div>
-            </button>
 
             {currentTrack && (
               <button

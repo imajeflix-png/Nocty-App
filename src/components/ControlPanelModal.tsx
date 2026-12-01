@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   Check,
   Clock,
+  Disc3,
   Film,
   Gauge,
   HeartHandshake,
@@ -17,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useNetworkMode } from '../context/NetworkModeContext';
 import { usePlayer } from '../context/PlayerContext';
+import { useSettings } from '../context/SettingsContext';
 import { useModalTransition } from '../hooks/useModalTransition';
 import {
   EQ_BANDS,
@@ -84,7 +86,9 @@ export const ControlPanelModal: React.FC<ControlPanelModalProps> = ({
     toggleMoodShuffle,
     setIsTwinModalOpen,
     setIsSlipModalOpen,
+    pushToast,
   } = usePlayer();
+  const { settings, toggleNotifVisualMode } = useSettings();
 
   const [eqState, setEqState] = useState<EqSettingsSnapshot>(() => getEqualizerState());
   const [subView, setSubView] = useState<'main' | 'speed'>('main');
@@ -612,6 +616,55 @@ export const ControlPanelModal: React.FC<ControlPanelModalProps> = ({
                           {playbackRate}x · {preservesPitch ? 'Normal' : 'Vinyl'}
                         </p>
                       </div>
+                    </button>
+
+                    {/* Tampilan Notifikasi & Island (Cover vs MV) */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic(12);
+                        const next = toggleNotifVisualMode();
+                        pushToast(
+                          next === 'mv'
+                            ? 'Notifikasi & Island: Cuplikan MV (Official MV)'
+                            : 'Notifikasi & Island: Sampul Album (Cover)',
+                          'info'
+                        );
+                      }}
+                      className={`col-span-2 rounded-[20px] px-4 py-3 border flex items-center justify-between gap-3 text-left active:scale-[0.98] transition-transform ${
+                        settings.notifVisualMode === 'mv'
+                          ? 'bg-white/[0.15] border-white/30 text-white'
+                          : 'bg-white/[0.07] hover:bg-white/[0.13] border-white/[0.12] text-white'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className="w-8 h-8 rounded-xl bg-white/12 flex items-center justify-center shrink-0">
+                          {settings.notifVisualMode === 'mv' ? (
+                            <Film className="w-4 h-4 text-white" strokeWidth={2} />
+                          ) : (
+                            <Disc3 className="w-4 h-4 text-white" strokeWidth={2} />
+                          )}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold leading-tight">
+                            Tampilan Notifikasi &amp; Island
+                          </p>
+                          <p className="text-[11px] text-white/60 truncate mt-0.5">
+                            {settings.notifVisualMode === 'mv'
+                              ? 'Cuplikan MV (Official MV)'
+                              : 'Sampul Album (Cover)'}
+                          </p>
+                        </div>
+                      </div>
+                      <span
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-semibold shrink-0 whitespace-nowrap ${
+                          settings.notifVisualMode === 'mv'
+                            ? 'bg-white text-[#0B0B0D]'
+                            : 'bg-white/12 text-white/85'
+                        }`}
+                      >
+                        {settings.notifVisualMode === 'mv' ? 'Official MV' : 'Cover'}
+                      </span>
                     </button>
 
                     {/* Nocty Twin (Full Width Row) */}

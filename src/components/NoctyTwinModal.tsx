@@ -153,6 +153,7 @@ export const NoctyTwinModal: React.FC = () => {
     likedTracks,
     ambientPalette,
     moodSessionProfile,
+    openArtistProfile,
     pushToast,
   } = usePlayer();
 
@@ -162,6 +163,7 @@ export const NoctyTwinModal: React.FC = () => {
     setUserName,
     room,
     connectionStatus,
+    isCreatingRoom,
     publicRooms,
     isLoadingPublicRooms,
     refreshPublicRooms,
@@ -754,14 +756,24 @@ export const NoctyTwinModal: React.FC = () => {
 
                 <button
                   type="button"
+                  disabled={isCreatingRoom}
                   onClick={() => {
                     triggerHaptic(14);
                     createRoom(newRoomName, newRoomPublic);
                   }}
-                  className="w-full py-2.5 sm:min-h-[46px] rounded-full bg-white text-[#0B0B0D] hover:bg-white/90 text-[13.5px] sm:text-sm font-semibold inline-flex items-center justify-center gap-2 active:scale-[0.98] transition-transform shadow-[0_8px_24px_rgba(255,255,255,0.18)]"
+                  className="w-full py-2.5 sm:min-h-[46px] rounded-full bg-white text-[#0B0B0D] hover:bg-white/90 disabled:opacity-70 text-[13.5px] sm:text-sm font-semibold inline-flex items-center justify-center gap-2 active:scale-[0.98] transition-transform shadow-[0_8px_24px_rgba(255,255,255,0.18)]"
                 >
-                  <Plus className="w-4 h-4" strokeWidth={2.2} />
-                  <span>Buat Ruang</span>
+                  {isCreatingRoom ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" strokeWidth={2.2} />
+                      <span>Membuat Ruang...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Plus className="w-4 h-4" strokeWidth={2.2} />
+                      <span>Buat Ruang</span>
+                    </>
+                  )}
                 </button>
               </section>
 
@@ -964,17 +976,25 @@ export const NoctyTwinModal: React.FC = () => {
                   className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                     connectionStatus === 'connected'
                       ? 'bg-emerald-400 animate-pulse'
-                      : 'bg-amber-400 animate-pulse'
+                      : connectionStatus === 'idle'
+                        ? 'bg-sky-400'
+                        : 'bg-amber-400 animate-pulse'
                   }`}
                 />
                 <span
                   className={`font-semibold ${
                     connectionStatus === 'connected'
                       ? 'text-emerald-600 dark:text-emerald-300'
-                      : 'text-amber-600 dark:text-amber-300'
+                      : connectionStatus === 'idle'
+                        ? 'text-sky-600 dark:text-sky-300'
+                        : 'text-amber-600 dark:text-amber-300'
                   }`}
                 >
-                  {connectionStatus === 'connected' ? 'Sinkron Siap' : 'Menyambung...'}
+                  {connectionStatus === 'connected'
+                    ? 'Sinkron Siap'
+                    : connectionStatus === 'idle'
+                      ? 'Mode Lokal Siap'
+                      : 'Menyambung...'}
                 </span>
                 <span aria-hidden="true">·</span>
                 <span className="font-mono-tabular font-semibold tracking-wider text-white/75">
@@ -1026,9 +1046,19 @@ export const NoctyTwinModal: React.FC = () => {
                   <p className="font-display text-sm sm:text-base font-bold text-white truncate mt-0.5">
                     {activeTrack ? activeTrack.title : 'Belum ada lagu diputar'}
                   </p>
-                  <p className="text-xs text-white/65 truncate">
-                    {activeTrack ? activeTrack.artist : 'Ketuk + Tambah untuk memutar lagu'}
-                  </p>
+                  {activeTrack ? (
+                    <button
+                      type="button"
+                      onClick={() => openArtistProfile(activeTrack.artist, activeTrack)}
+                      className="text-xs text-white/70 hover:text-white hover:underline underline-offset-2 truncate block text-left max-w-full transition-colors cursor-pointer"
+                    >
+                      {activeTrack.artist}
+                    </button>
+                  ) : (
+                    <p className="text-xs text-white/65 truncate">
+                      Ketuk + Tambah untuk memutar lagu
+                    </p>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">

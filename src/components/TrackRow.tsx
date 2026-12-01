@@ -26,7 +26,15 @@ export const TrackRow: React.FC<TrackRowProps> = ({
   preserveQueueOrder = false,
   isSearchResult = false,
 }) => {
-  const { currentTrack, isPlaying, isBuffering, playTrack, toggleLike, isLiked } = usePlayer();
+  const {
+    currentTrack,
+    isPlaying,
+    isBuffering,
+    playTrack,
+    toggleLike,
+    isLiked,
+    openArtistProfile,
+  } = usePlayer();
 
   const isActive = currentTrack?.id === track.id;
   const liked = isLiked(track.id);
@@ -110,7 +118,16 @@ export const TrackRow: React.FC<TrackRowProps> = ({
           )}
         </div>
         <div className="flex items-center gap-1.5 text-xs text-white/50 truncate">
-          <span className="truncate">{track.artist}</span>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              openArtistProfile(track.artist, track);
+            }}
+            className="truncate hover:text-white hover:underline transition-colors text-left"
+          >
+            {track.artist}
+          </button>
           {track.sourceType === 'local' && (
             <>
               <span aria-hidden="true">·</span>

@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Download,
   ExternalLink,
+  Film,
   Gauge,
   Info,
   Moon,
@@ -99,6 +100,7 @@ export const SettingsView: React.FC = () => {
     toggleHapticFeedback,
     toggleAdaptiveNetwork,
     toggleDynamicIsland,
+    setNotifVisualMode,
     openSystemSettings,
     openOverlayPermissionSettings,
     clearAppCache,
@@ -526,6 +528,70 @@ export const SettingsView: React.FC = () => {
               onToggle={handleToggleDynamicIsland}
               label="Dynamic Island Mengambang"
             />
+          </div>
+
+          {/* Tampilan Notifikasi & Island (Sampul Album vs Cuplikan MV) */}
+          <div className="px-4 py-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <Film
+                  className={`w-[18px] h-[18px] shrink-0 ${
+                    settings.notifVisualMode === 'mv'
+                      ? 'text-[#007AFF] dark:text-white/85'
+                      : 'text-slate-400 dark:text-white/55'
+                  }`}
+                  strokeWidth={1.85}
+                />
+                <div className="min-w-0">
+                  <span className="block text-sm font-medium text-white truncate">
+                    Tampilan Notifikasi &amp; Island
+                  </span>
+                  <span className="block text-[11px] text-white/55 truncate">
+                    Visual pemutar di notifikasi Android &amp; Dynamic Island
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div
+              role="radiogroup"
+              aria-label="Tampilan Notifikasi & Island"
+              className="grid grid-cols-2 p-0.5 rounded-full bg-[#E9EDF5] dark:bg-black/30 border border-slate-200/70 dark:border-white/[0.09]"
+            >
+              {(
+                [
+                  { id: 'cover', label: 'Sampul Album (Cover)' },
+                  { id: 'mv', label: 'Cuplikan MV (Official MV)' },
+                ] as const
+              ).map((opt) => {
+                const active = settings.notifVisualMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => {
+                      if (settings.notifVisualMode === opt.id) return;
+                      setNotifVisualMode(opt.id);
+                      pushToast(
+                        opt.id === 'mv'
+                          ? 'Notifikasi & Island menampilkan Cuplikan MV'
+                          : 'Notifikasi & Island menampilkan Sampul Album',
+                        'info'
+                      );
+                    }}
+                    className={`px-2.5 py-1.5 rounded-full text-[11px] sm:text-xs font-semibold active:scale-[0.96] transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] truncate ${
+                      active
+                        ? 'bg-[#007AFF] text-[#FFFFFF] dark:bg-white dark:text-[#0B0B0D] shadow-[0_2px_8px_rgba(0,122,255,0.22)] dark:shadow-sm'
+                        : 'text-white/65 hover:text-white'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {/* Kamera Pemindai */}

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
+  ChevronLeft,
   Download,
   Eraser,
   Loader2,
@@ -18,7 +19,7 @@ import {
 } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
 import { useSettings } from '../context/SettingsContext';
-import { useModalTransition } from '../hooks/useModalTransition';
+import { useModalTransition, useRegisterOpenModal } from '../hooks/useModalTransition';
 import { getCurrentAppVersionTag } from '../services/updateService';
 import { Track } from '../types/music';
 import { detectTrackMood, formatDuration } from '../utils/audioUtils';
@@ -133,9 +134,12 @@ export const SlipNoctyModal: React.FC = () => {
   const todayDateLabel = useMemo(() => formatSlipDate(new Date()), []);
   const yearLabel = useMemo(() => String(new Date().getFullYear()), []);
 
+  useRegisterOpenModal(isSlipModalOpen);
+  const { shouldRender, backdropClass } = useModalTransition(isSlipModalOpen);
+
   // Measure responsive 9:16 stage width to keep 1:1 fidelity with 1080x1920 PNG export
   useEffect(() => {
-    if (!isSlipModalOpen) return;
+    if (!shouldRender) return;
     const el = stageWrapperRef.current;
     if (!el) return;
 
@@ -150,7 +154,7 @@ export const SlipNoctyModal: React.FC = () => {
     const ro = new ResizeObserver(updateScale);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [isSlipModalOpen]);
+  }, [shouldRender]);
 
   const weeklyAura = useMemo(() => analyzeWeeklyAura(listeningHistory), [listeningHistory]);
   const nocturnalAuraTitle = weeklyAura.hasEnoughData
@@ -607,8 +611,6 @@ export const SlipNoctyModal: React.FC = () => {
     }
   };
 
-  const { shouldRender, backdropClass, panelClass } = useModalTransition(isSlipModalOpen);
-
   if (!shouldRender) return null;
 
   // Scaled geometry matching export 1080x1920 at exact 0.5x virtual coordinates (540x960)
@@ -647,165 +649,62 @@ export const SlipNoctyModal: React.FC = () => {
       role="dialog"
       aria-modal="true"
       aria-label="Slip Nocty — Struk Musik 9:16"
-      className="fixed inset-0 z-[74] flex items-center justify-center p-3 sm:p-4"
+      className={`fixed inset-0 z-[74] bg-[#0B0B0D] flex flex-col overflow-hidden ${backdropClass}`}
     >
+      {/* Subtle Ambient Aura */}
       <div
-        className={`fixed inset-0 bg-black/65 backdrop-blur-md ${backdropClass}`}
-        onClick={() => setIsSlipModalOpen(false)}
         aria-hidden="true"
+        className="pointer-events-none absolute -top-28 inset-x-0 h-[340px] blur-[100px] opacity-30"
+        style={{
+          background: `
+            radial-gradient(ellipse 65% 55% at 22% 20%, rgba(${nocturnalAuraColors.primary.r}, ${nocturnalAuraColors.primary.g}, ${nocturnalAuraColors.primary.b}, 0.85) 0%, transparent 72%),
+            radial-gradient(ellipse 55% 50% at 80% 18%, rgba(${nocturnalAuraColors.secondary.r}, ${nocturnalAuraColors.secondary.g}, ${nocturnalAuraColors.secondary.b}, 0.72) 0%, transparent 70%)
+          `,
+        }}
       />
 
-      <div
-        className={`relative z-10 w-full max-w-5xl max-h-[80dvh] flex flex-col rounded-[24px] bg-[#141417] border border-white/[0.12] shadow-2xl overflow-hidden ${panelClass}`}
-      >
-        {/* Clean Header */}
-        <header className="flex items-center justify-between gap-3 px-4 sm:px-6 py-2.5 sm:py-3 border-b border-white/[0.08] shrink-0">
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-            <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-white/10 border border-white/[0.12] flex items-center justify-center shrink-0">
-              <Receipt className="w-4 h-4 text-white" strokeWidth={1.9} />
-            </span>
-            <div className="min-w-0">
-              <h2 className="font-display text-[15px] sm:text-lg font-bold text-white truncate">
-                Slip Nocty
-              </h2>
-              <p className="text-[11px] sm:text-xs text-white/60 truncate">
-                Struk musik 9:16 siap IG Story &amp; TikTok · {autoVibeReason}
-              </p>
-            </div>
-          </div>
-
+      {/* Full-Screen Top Navigation Header */}
+      <header className="relative z-10 flex items-center justify-between gap-3 px-4 sm:px-6 pt-[max(0.85rem,env(safe-area-inset-top))] pb-3 border-b border-white/[0.08] bg-white/[0.03] backdrop-blur-xl shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
             onClick={() => setIsSlipModalOpen(false)}
-            aria-label="Tutup Slip Nocty"
-            className="min-w-[38px] min-h-[38px] rounded-full bg-white/10 hover:bg-white/15 flex items-center justify-center text-white/75 hover:text-white transition-colors shrink-0"
+            aria-label="Kembali dari Slip Nocty"
+            className="w-10 h-10 rounded-full bg-white/[0.09] hover:bg-white/[0.16] border border-white/[0.16] flex items-center justify-center text-white active:scale-95 transition-transform shrink-0"
           >
-            <X className="w-4 h-4" strokeWidth={2} />
+            <ChevronLeft className="w-5 h-5" strokeWidth={2.1} />
           </button>
-        </header>
 
-        {/* Top 5 Template Cards Strip (Horizontal smooth snap scroll on mobile, 5-col grid on desktop) */}
-        <div className="shrink-0 px-4 sm:px-6 py-2.5 border-b border-white/[0.08] bg-black/25 space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-white/60">
-              Pilih 5 Gaya Slip ({selectedTemplate.maxTracks} lagu maks.)
-            </span>
-            {templateId === autoMatchedId && settings.slipAutoVibeEnabled && (
-              <span className="text-[11px] font-semibold text-emerald-300">
-                Rekomendasi Vibe
-              </span>
-            )}
-          </div>
-
-          <div className="flex lg:grid lg:grid-cols-5 gap-2 overflow-x-auto snap-x snap-mandatory scroll-px-4 touch-pan-x no-scrollbar pb-0.5">
-            {SLIP_TEMPLATE_LIST.map((tpl) => {
-              const active = tpl.id === templateId;
-              const isRecommended = tpl.id === autoMatchedId && settings.slipAutoVibeEnabled;
-              return (
-                <button
-                  key={tpl.id}
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic(10);
-                    setTemplateId(tpl.id);
-                  }}
-                  className={`on-artwork group relative rounded-2xl p-2 border text-left transition-transform active:scale-[0.97] flex items-center gap-2.5 min-w-[162px] sm:min-w-[172px] lg:min-w-0 shrink-0 snap-start ${
-                    active
-                      ? 'border-white ring-1 ring-white/50 bg-white/[0.12]'
-                      : 'border-white/[0.10] bg-white/[0.04] hover:border-white/25'
-                  }`}
-                >
-                  {/* Mini Thumbnail */}
-                  <div className="relative w-9 h-12 rounded-lg overflow-hidden shrink-0 border border-white/15 bg-[#0B0B0D]">
-                    {tpl.kind === 'glass-aura' ? (
-                      <div
-                        className="w-full h-full flex flex-col items-center justify-center p-1 gap-1"
-                        style={{
-                          background: `radial-gradient(circle at 30% 25%, rgba(${nocturnalAuraColors.primary.r}, ${nocturnalAuraColors.primary.g}, ${nocturnalAuraColors.primary.b}, 0.78) 0%, transparent 65%), #0B0B0D`,
-                        }}
-                      >
-                        <span className="w-4 h-4 rounded bg-white/80" />
-                        <span className="w-full h-2 rounded-sm bg-white/20" />
-                      </div>
-                    ) : tpl.kind === 'denim-gingham' ? (
-                      <div className="w-full h-full bg-[#1B3157] p-1 flex items-center justify-center">
-                        <div className="w-full h-full rounded-sm bg-[#FAF6EE] flex flex-col justify-between p-1">
-                          <span className="h-1.5 w-3/4 rounded-full bg-[#2B4C7E]/70" />
-                          <span className="h-2.5 w-2.5 rounded-sm bg-[#1B3157]/80" />
-                          <span className="h-1 w-full rounded-full bg-[#141B29]/45" />
-                        </div>
-                      </div>
-                    ) : tpl.kind === 'editorial-vinyl' ? (
-                      <div className="w-full h-full bg-[#161311] p-1 flex flex-col items-center justify-between relative">
-                        <span className="absolute right-0.5 top-2 w-4 h-4 rounded-full bg-white/25 border border-white/40" />
-                        <span className="relative z-10 w-5 h-6 rounded-[2px] bg-[#F7F3EA] p-0.5 flex flex-col">
-                          <span className="w-full h-3.5 bg-[#2A2420] rounded-[1px]" />
-                        </span>
-                        <span className="w-full h-2 rounded-sm bg-white/15" />
-                      </div>
-                    ) : tpl.kind === 'minimalist-glass' ? (
-                      <div
-                        className="w-full h-full p-1 flex items-center justify-center"
-                        style={{
-                          background: `radial-gradient(circle at 25% 20%, rgba(${nocturnalAuraColors.primary.r}, ${nocturnalAuraColors.primary.g}, ${nocturnalAuraColors.primary.b}, 0.55) 0%, transparent 65%), #0D1017`,
-                        }}
-                      >
-                        <div className="w-full h-full rounded-md bg-white/15 border border-white/35 p-1 flex flex-col justify-between">
-                          <span className="w-2.5 h-2.5 rounded bg-white/75" />
-                          <span className="w-full h-1 rounded-full bg-white/35" />
-                          <span className="w-2/3 h-1 rounded-full bg-white/25" />
-                        </div>
-                      </div>
-                    ) : (
-                      <img
-                        src={tpl.imageUrl}
-                        alt={tpl.name}
-                        className="w-full h-full object-cover"
-                      />
-                    )}
-                  </div>
-
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1">
-                      <p className="text-[11px] font-bold text-white truncate leading-tight">
-                        {tpl.name}
-                      </p>
-                      {isRecommended && (
-                        <span className="px-1 py-0.5 rounded bg-emerald-500/20 text-[8px] font-semibold text-emerald-300 shrink-0">
-                          Auto
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-[10px] text-white/55 truncate mt-0.5">
-                      {tpl.subtitle}
-                    </p>
-                  </div>
-
-                  {active && (
-                    <span className="w-4 h-4 rounded-full bg-white text-[#0B0B0D] flex items-center justify-center shrink-0">
-                      <Check className="w-2.5 h-2.5" strokeWidth={2.6} />
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+          <div className="min-w-0">
+            <h2 className="font-display text-[15px] sm:text-lg font-bold text-white truncate">
+              Slip Nocty
+            </h2>
+            <p className="text-[11px] sm:text-xs text-white/60 truncate">
+              Struk musik 9:16 · {autoVibeReason}
+            </p>
           </div>
         </div>
 
-        {/* Main Workspace: Top Preview (max-h-[52vh] on mobile) + Smooth Scrollable Controls */}
-        <div className="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-[360px_1fr] overflow-hidden">
-          {/* PREVIEW STAGE */}
-          <div className="shrink-0 flex flex-col items-center justify-center px-4 py-2.5 lg:p-5 border-b border-white/[0.08] lg:border-b-0 lg:border-r lg:border-white/[0.08] bg-black/20">
-            <div
-              ref={stageWrapperRef}
-              onPointerDown={handleStagePointerDown}
-              onPointerMove={handleStagePointerMove}
-              onPointerUp={handleStagePointerUp}
-              onPointerCancel={handleStagePointerUp}
-              className={`on-artwork relative h-[28dvh] sm:h-[36vh] max-h-[38vh] w-auto aspect-[9/16] lg:h-auto lg:max-h-[58vh] lg:w-full lg:max-w-[300px] rounded-2xl overflow-hidden bg-[#18181D] border border-white/[0.14] shadow-[0_20px_50px_rgba(0,0,0,0.65)] select-none ${
-                isScribbleActive ? 'cursor-crosshair touch-none' : ''
-              }`}
-            >
+        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.08] border border-white/[0.12] text-[11px] font-mono-tabular font-semibold text-white/85 shrink-0">
+          <Receipt className="w-3.5 h-3.5 text-white/75" strokeWidth={1.9} />
+          <span>#{orderCode}</span>
+        </span>
+      </header>
+
+      {/* Main Full-Screen Workspace: Clear Top Preview + Spacious Scrollable Controls */}
+      <div className="relative z-10 flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-[400px_1fr] overflow-hidden max-w-6xl w-full mx-auto">
+        {/* PREVIEW STAGE */}
+        <div className="shrink-0 flex flex-col items-center justify-center px-4 py-3 lg:p-6 border-b border-white/[0.08] lg:border-b-0 lg:border-r lg:border-white/[0.08] bg-black/25">
+          <div
+            ref={stageWrapperRef}
+            onPointerDown={handleStagePointerDown}
+            onPointerMove={handleStagePointerMove}
+            onPointerUp={handleStagePointerUp}
+            onPointerCancel={handleStagePointerUp}
+            className={`on-artwork relative h-[32dvh] sm:h-[36vh] w-auto aspect-[9/16] lg:h-auto lg:max-h-[68vh] lg:w-full lg:max-w-[320px] rounded-2xl overflow-hidden bg-[#18181D] border border-white/[0.14] shadow-[0_22px_54px_rgba(0,0,0,0.68)] select-none ${
+              isScribbleActive ? 'cursor-crosshair touch-none' : ''
+            }`}
+          >
               {/* Exact 540x960 scaled coordinate stage */}
               <div
                 style={{
@@ -1720,7 +1619,116 @@ export const SlipNoctyModal: React.FC = () => {
           </div>
 
           {/* SCROLLABLE CONTROLS PANEL */}
-          <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-5">
+          <div className="nocty-scroll-container flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 space-y-5">
+            {/* 0. 5 Gaya Kertas & Template (Horizontal snap-x scroll on mobile) */}
+            <section className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-white">
+                  Gaya Kertas &amp; Template ({selectedTemplate.maxTracks} lagu maks.)
+                </h3>
+                {templateId === autoMatchedId && settings.slipAutoVibeEnabled && (
+                  <span className="text-[11px] font-semibold text-emerald-300">
+                    Rekomendasi Vibe
+                  </span>
+                )}
+              </div>
+
+              <div className="flex sm:grid sm:grid-cols-2 xl:grid-cols-3 gap-2 overflow-x-auto snap-x snap-mandatory scroll-px-4 touch-pan-x no-scrollbar pb-0.5">
+                {SLIP_TEMPLATE_LIST.map((tpl) => {
+                  const active = tpl.id === templateId;
+                  const isRecommended = tpl.id === autoMatchedId && settings.slipAutoVibeEnabled;
+                  return (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic(10);
+                        setTemplateId(tpl.id);
+                      }}
+                      className={`on-artwork group relative rounded-2xl p-2.5 border text-left transition-transform active:scale-[0.97] flex items-center gap-2.5 min-w-[172px] sm:min-w-0 shrink-0 snap-start ${
+                        active
+                          ? 'border-white ring-1 ring-white/50 bg-white/[0.12]'
+                          : 'border-white/[0.10] bg-white/[0.04] hover:border-white/25'
+                      }`}
+                    >
+                      {/* Mini Thumbnail */}
+                      <div className="relative w-9 h-12 rounded-lg overflow-hidden shrink-0 border border-white/15 bg-[#0B0B0D]">
+                        {tpl.kind === 'glass-aura' ? (
+                          <div
+                            className="w-full h-full flex flex-col items-center justify-center p-1 gap-1"
+                            style={{
+                              background: `radial-gradient(circle at 30% 25%, rgba(${nocturnalAuraColors.primary.r}, ${nocturnalAuraColors.primary.g}, ${nocturnalAuraColors.primary.b}, 0.78) 0%, transparent 65%), #0B0B0D`,
+                            }}
+                          >
+                            <span className="w-4 h-4 rounded bg-white/80" />
+                            <span className="w-full h-2 rounded-sm bg-white/20" />
+                          </div>
+                        ) : tpl.kind === 'denim-gingham' ? (
+                          <div className="w-full h-full bg-[#1B3157] p-1 flex items-center justify-center">
+                            <div className="w-full h-full rounded-sm bg-[#FAF6EE] flex flex-col justify-between p-1">
+                              <span className="h-1.5 w-3/4 rounded-full bg-[#2B4C7E]/70" />
+                              <span className="h-2.5 w-2.5 rounded-sm bg-[#1B3157]/80" />
+                              <span className="h-1 w-full rounded-full bg-[#141B29]/45" />
+                            </div>
+                          </div>
+                        ) : tpl.kind === 'editorial-vinyl' ? (
+                          <div className="w-full h-full bg-[#161311] p-1 flex flex-col items-center justify-between relative">
+                            <span className="absolute right-0.5 top-2 w-4 h-4 rounded-full bg-white/25 border border-white/40" />
+                            <span className="relative z-10 w-5 h-6 rounded-[2px] bg-[#F7F3EA] p-0.5 flex flex-col">
+                              <span className="w-full h-3.5 bg-[#2A2420] rounded-[1px]" />
+                            </span>
+                            <span className="w-full h-2 rounded-sm bg-white/15" />
+                          </div>
+                        ) : tpl.kind === 'minimalist-glass' ? (
+                          <div
+                            className="w-full h-full p-1 flex items-center justify-center"
+                            style={{
+                              background: `radial-gradient(circle at 25% 20%, rgba(${nocturnalAuraColors.primary.r}, ${nocturnalAuraColors.primary.g}, ${nocturnalAuraColors.primary.b}, 0.55) 0%, transparent 65%), #0D1017`,
+                            }}
+                          >
+                            <div className="w-full h-full rounded-md bg-white/15 border border-white/35 p-1 flex flex-col justify-between">
+                              <span className="w-2.5 h-2.5 rounded bg-white/75" />
+                              <span className="w-full h-1 rounded-full bg-white/35" />
+                              <span className="w-2/3 h-1 rounded-full bg-white/25" />
+                            </div>
+                          </div>
+                        ) : (
+                          <img
+                            src={tpl.imageUrl}
+                            alt={tpl.name}
+                            className="w-full h-full object-cover"
+                          />
+                        )}
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1">
+                          <p className="text-xs font-bold text-white truncate leading-tight">
+                            {tpl.name}
+                          </p>
+                          {isRecommended && (
+                            <span className="px-1 py-0.5 rounded bg-emerald-500/20 text-[8px] font-semibold text-emerald-300 shrink-0">
+                              Auto
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[10.5px] text-white/55 truncate mt-0.5">
+                          {tpl.subtitle}
+                        </p>
+                      </div>
+
+                      {active && (
+                        <span className="w-4 h-4 rounded-full bg-white text-[#0B0B0D] flex items-center justify-center shrink-0">
+                          <Check className="w-2.5 h-2.5" strokeWidth={2.6} />
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            <div className="border-t border-white/[0.08]" />
 
             {/* 1. Sumber Lagu Segmented Control */}
               <section className="space-y-2.5">
@@ -1978,113 +1986,114 @@ export const SlipNoctyModal: React.FC = () => {
         </div>
 
         {/* STICKY BOTTOM THUMB-ZONE BAR (Vibe Auto-Match, Coretan Spidol, Bagikan, Download PNG) */}
-        <footer className="sticky bottom-0 z-20 shrink-0 px-4 sm:px-6 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-white/[0.10] bg-[#141417]/95 space-y-2">
-          {/* Quick Thumb Row: Vibe Auto-Match + Coretan Spidol */}
-          <div className="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic(12);
-                const vibe = detectSlipTemplateForTrack(currentTrack);
-                setTemplateId(vibe.templateId);
-                setAutoMatchedId(vibe.templateId);
-                setAutoVibeReason(vibe.reason);
-                pushToast(
-                  `Vibe Auto-Match: ${SLIP_TEMPLATES[vibe.templateId].name}`,
-                  'success'
-                );
-              }}
-              className={`min-h-[36px] px-3 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 border transition-transform active:scale-[0.96] whitespace-nowrap shrink-0 ${
-                templateId === autoMatchedId
-                  ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/45'
-                  : 'bg-white/[0.08] hover:bg-white/[0.14] text-white border-white/[0.14]'
-              }`}
-            >
-              <Sparkles className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
-              <span>Vibe Auto-Match</span>
-            </button>
-
-            <div className="flex items-center gap-1.5 shrink-0">
+        <footer className="relative z-20 shrink-0 px-4 sm:px-6 pt-2.5 pb-[max(0.85rem,env(safe-area-inset-bottom))] border-t border-white/[0.10] bg-[#101014]/95 backdrop-blur-xl">
+          <div className="max-w-6xl mx-auto space-y-2">
+            {/* Quick Thumb Row: Vibe Auto-Match + Coretan Spidol */}
+            <div className="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
               <button
                 type="button"
                 onClick={() => {
-                  triggerHaptic(10);
-                  setIsScribbleActive((prev) => !prev);
+                  triggerHaptic(12);
+                  const vibe = detectSlipTemplateForTrack(currentTrack);
+                  setTemplateId(vibe.templateId);
+                  setAutoMatchedId(vibe.templateId);
+                  setAutoVibeReason(vibe.reason);
+                  pushToast(
+                    `Vibe Auto-Match: ${SLIP_TEMPLATES[vibe.templateId].name}`,
+                    'success'
+                  );
                 }}
-                aria-pressed={isScribbleActive}
-                className={`min-h-[36px] px-3 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 border transition-transform active:scale-[0.96] whitespace-nowrap ${
-                  isScribbleActive
-                    ? 'bg-white text-[#0B0B0D] border-white shadow-sm'
+                className={`min-h-[36px] px-3 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 border transition-transform active:scale-[0.96] whitespace-nowrap shrink-0 ${
+                  templateId === autoMatchedId
+                    ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/45'
                     : 'bg-white/[0.08] hover:bg-white/[0.14] text-white border-white/[0.14]'
                 }`}
               >
-                <PenTool className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
-                <span>{isScribbleActive ? 'Coretan Aktif' : 'Coretan Spidol'}</span>
+                <Sparkles className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
+                <span>Vibe Auto-Match</span>
               </button>
 
-              {isScribbleActive && (
-                <div className="flex items-center gap-1 px-1.5 py-1 rounded-full bg-white/[0.08] border border-white/[0.12]">
-                  {SCRIBBLE_COLORS.map((c) => {
-                    const active = scribbleColor === c.id;
-                    return (
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic(10);
+                    setIsScribbleActive((prev) => !prev);
+                  }}
+                  aria-pressed={isScribbleActive}
+                  className={`min-h-[36px] px-3 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 border transition-transform active:scale-[0.96] whitespace-nowrap ${
+                    isScribbleActive
+                      ? 'bg-white text-[#0B0B0D] border-white shadow-sm'
+                      : 'bg-white/[0.08] hover:bg-white/[0.14] text-white border-white/[0.14]'
+                  }`}
+                >
+                  <PenTool className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
+                  <span>{isScribbleActive ? 'Coretan Aktif' : 'Coretan Spidol'}</span>
+                </button>
+
+                {isScribbleActive && (
+                  <div className="flex items-center gap-1 px-1.5 py-1 rounded-full bg-white/[0.08] border border-white/[0.12]">
+                    {SCRIBBLE_COLORS.map((c) => {
+                      const active = scribbleColor === c.id;
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => setScribbleColor(c.id)}
+                          aria-label={c.label}
+                          className={`w-5 h-5 rounded-full ${c.swatchClass} border transition-transform ${
+                            active ? 'border-white scale-110' : 'border-white/35'
+                          }`}
+                        />
+                      );
+                    })}
+                    {strokes.length > 0 && (
                       <button
-                        key={c.id}
                         type="button"
-                        onClick={() => setScribbleColor(c.id)}
-                        aria-label={c.label}
-                        className={`w-5 h-5 rounded-full ${c.swatchClass} border transition-transform ${
-                          active ? 'border-white scale-110' : 'border-white/35'
-                        }`}
-                      />
-                    );
-                  })}
-                  {strokes.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setStrokes((prev) => prev.slice(0, -1))}
-                      aria-label="Undo coretan terakhir"
-                      className="w-6 h-6 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center text-white ml-0.5"
-                    >
-                      <Undo2 className="w-3 h-3" strokeWidth={2.1} />
-                    </button>
-                  )}
-                </div>
-              )}
+                        onClick={() => setStrokes((prev) => prev.slice(0, -1))}
+                        aria-label="Undo coretan terakhir"
+                        className="w-6 h-6 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center text-white ml-0.5"
+                      >
+                        <Undo2 className="w-3 h-3" strokeWidth={2.1} />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Primary Export Row: Bagikan + Download PNG */}
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                disabled={isExporting}
+                onClick={handleShareSlipStory}
+                className="flex-1 min-h-[46px] inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-full bg-white text-[#0B0B0D] hover:bg-white/90 disabled:opacity-50 text-sm font-semibold active:scale-[0.98] transition-transform shadow-[0_8px_28px_rgba(255,255,255,0.18)] whitespace-nowrap"
+              >
+                {isExporting ? (
+                  <Loader2 className="w-4 h-4 animate-spin" strokeWidth={2.2} />
+                ) : (
+                  <Share2 className="w-4 h-4" strokeWidth={2} />
+                )}
+                <span>
+                  {isExporting
+                    ? `Merender ${SLIP_EXPORT_WIDTH}×${SLIP_EXPORT_HEIGHT}...`
+                    : 'Bagikan'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                disabled={isExporting}
+                onClick={handleSaveSlipPng}
+                className="flex-1 min-h-[46px] inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-full bg-white/12 hover:bg-white/18 border border-white/[0.16] disabled:opacity-50 text-sm font-semibold text-white active:scale-[0.98] transition-transform whitespace-nowrap"
+              >
+                <Download className="w-4 h-4" strokeWidth={2} />
+                <span>Download PNG</span>
+              </button>
             </div>
           </div>
-
-          {/* Primary Export Row: Bagikan + Download PNG */}
-          <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              disabled={isExporting}
-              onClick={handleShareSlipStory}
-              className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-full bg-white text-[#0B0B0D] hover:bg-white/90 disabled:opacity-50 text-sm font-semibold active:scale-[0.98] transition-transform shadow-[0_8px_28px_rgba(255,255,255,0.18)] whitespace-nowrap"
-            >
-              {isExporting ? (
-                <Loader2 className="w-4 h-4 animate-spin" strokeWidth={2.2} />
-              ) : (
-                <Share2 className="w-4 h-4" strokeWidth={2} />
-              )}
-              <span>
-                {isExporting
-                  ? `Merender ${SLIP_EXPORT_WIDTH}×${SLIP_EXPORT_HEIGHT}...`
-                  : 'Bagikan'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              disabled={isExporting}
-              onClick={handleSaveSlipPng}
-              className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-full bg-white/12 hover:bg-white/18 border border-white/[0.16] disabled:opacity-50 text-sm font-semibold text-white active:scale-[0.98] transition-transform whitespace-nowrap"
-            >
-              <Download className="w-4 h-4" strokeWidth={2} />
-              <span>Download PNG</span>
-            </button>
-          </div>
         </footer>
-      </div>
     </div>
   );
 };

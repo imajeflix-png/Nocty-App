@@ -23,6 +23,7 @@ export const DynamicIslandPill: React.FC = () => {
     isBuffering,
     isZenMode,
     setIsZenMode,
+    openArtistProfile,
     currentTime,
     duration,
     ambientPalette,
@@ -388,9 +389,16 @@ export const DynamicIslandPill: React.FC = () => {
                   <p className="font-display text-sm font-semibold text-white truncate">
                     {currentTrack.title}
                   </p>
-                  <p className="text-xs text-white/65 truncate mt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsExpanded(false);
+                      openArtistProfile(currentTrack.artist, currentTrack);
+                    }}
+                    className="text-xs text-white/65 hover:text-white hover:underline truncate mt-0.5 block max-w-full text-left transition-colors"
+                  >
                     {currentTrack.artist}
-                  </p>
+                  </button>
                 </div>
 
                 <div className="shrink-0 pl-1">

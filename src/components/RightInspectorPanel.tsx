@@ -22,6 +22,7 @@ export const RightInspectorPanel: React.FC = () => {
     moodSessionProfile,
     toggleMoodShuffle,
     playTrack,
+    openArtistProfile,
     removeFromQueue,
     reorderQueue,
     clearUpcomingQueue,
@@ -204,19 +205,26 @@ export const RightInspectorPanel: React.FC = () => {
                         strokeWidth={1.75}
                       />
 
-                      <button
-                        type="button"
-                        onClick={() => playTrack(track)}
-                        className="flex items-center gap-2.5 flex-1 min-w-0 text-left"
-                      >
-                        <CoverArt
-                          src={track.coverUrl}
-                          alt={track.title}
-                          className="w-10 h-10"
-                          roundedClass="rounded-lg"
-                        />
+                      <div className="flex items-center gap-2.5 flex-1 min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => playTrack(track)}
+                          aria-label={`Putar ${track.title}`}
+                          className="shrink-0"
+                        >
+                          <CoverArt
+                            src={track.coverUrl}
+                            alt={track.title}
+                            className="w-10 h-10"
+                            roundedClass="rounded-lg"
+                          />
+                        </button>
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => playTrack(track)}
+                            className="flex items-center gap-1.5 w-full text-left"
+                          >
                             <p
                               className={`text-xs font-medium truncate ${
                                 isCurrent ? 'text-white font-semibold' : 'text-white/90'
@@ -225,13 +233,23 @@ export const RightInspectorPanel: React.FC = () => {
                               {track.title}
                             </p>
                             {isCurrent && isPlaying && <EqualizerBars active={true} className="h-2.5" />}
+                          </button>
+                          <div className="flex items-center gap-1 text-[11px] text-white/50 truncate">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openArtistProfile(track.artist, track);
+                              }}
+                              className="truncate hover:text-white hover:underline transition-colors text-left"
+                            >
+                              {track.artist}
+                            </button>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-mono-tabular shrink-0">{formatDuration(track.duration)}</span>
                           </div>
-                          <p className="text-[11px] text-white/50 truncate">
-                            {track.artist} ·{' '}
-                            <span className="font-mono-tabular">{formatDuration(track.duration)}</span>
-                          </p>
                         </div>
-                      </button>
+                      </div>
 
                       <div className="flex items-center gap-0.5 shrink-0">
                         <button
