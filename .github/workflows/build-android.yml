@@ -317,14 +317,11 @@ jobs:
           import android.widget.SeekBar;
           import android.widget.TextView;
           import org.json.JSONArray;
-          import org.json.JSONObject;
           import java.io.InputStream;
           import java.net.HttpURLConnection;
           import java.net.URL;
           import java.text.SimpleDateFormat;
-          import java.util.ArrayList;
           import java.util.Date;
-          import java.util.List;
           import java.util.Locale;
           import java.util.concurrent.ExecutorService;
           import java.util.concurrent.Executors;
@@ -338,7 +335,6 @@ jobs:
               private TextView clockView;
               private TextView dateView;
 
-              // iOS Glass Card Views
               private LinearLayout iosCardContainer;
               private ImageView iosCoverView;
               private TextView iosTitleView;
@@ -349,7 +345,6 @@ jobs:
               private ImageButton iosPlayBtn;
               private View[] iosWaveBars = new View[4];
 
-              // 3D Cover Flow Views
               private LinearLayout coverFlowContainer;
               private ImageView cfPrevCard;
               private ImageView cfCurrCard;
@@ -424,7 +419,6 @@ jobs:
                   mainCol.setGravity(Gravity.CENTER_HORIZONTAL);
                   mainCol.setPadding((int) (20 * density), (int) (54 * density), (int) (20 * density), (int) (28 * density));
 
-                  // Clock & Date
                   clockView = new TextView(this);
                   clockView.setTextColor(Color.WHITE);
                   clockView.setTextSize(64f);
@@ -443,11 +437,9 @@ jobs:
                   mainCol.addView(clockView);
                   mainCol.addView(dateView);
 
-                  // 1. TEMA KARTU KACA iOS
                   buildIosGlassCard(density);
                   mainCol.addView(iosCardContainer);
 
-                  // 2. TEMA 3D COVER FLOW CAROUSEL
                   buildCoverFlowCarousel(dm.widthPixels, density);
                   mainCol.addView(coverFlowContainer);
 
@@ -463,7 +455,6 @@ jobs:
                   bottomSpacer.setLayoutParams(new LinearLayout.LayoutParams(1, 0, 1f));
                   mainCol.addView(bottomSpacer);
 
-                  // Gesture Swipe Up Unlock Hint
                   TextView unlockHint = new TextView(this);
                   unlockHint.setText("⌃\nGeser ke atas untuk buka kunci");
                   unlockHint.setTextColor(Color.parseColor("#B3FFFFFF"));
@@ -475,7 +466,6 @@ jobs:
                   root.addView(mainCol, new FrameLayout.LayoutParams(
                           FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
-                  // Swipe Up Anywhere on Root to Unlock
                   root.setOnTouchListener(new View.OnTouchListener() {
                       private float startY;
                       @Override
@@ -577,7 +567,6 @@ jobs:
                   topRow.addView(metaCol);
                   topRow.addView(waveBox);
 
-                  // Interactive SeekBar + Timestamps (0:51 / -4:45)
                   iosSeekBar = new SeekBar(this);
                   iosSeekBar.setMax(100);
                   iosSeekBar.setProgressTintList(ColorStateList.valueOf(Color.WHITE));
@@ -623,7 +612,6 @@ jobs:
                   timeRow.addView(iosElapsedView);
                   timeRow.addView(iosRemainingView);
 
-                  // Media Buttons
                   LinearLayout btnRow = new LinearLayout(this);
                   btnRow.setOrientation(LinearLayout.HORIZONTAL);
                   btnRow.setGravity(Gravity.CENTER);
@@ -689,7 +677,6 @@ jobs:
                   cfCurrCard.setLayoutParams(currLp);
                   cfCurrCard.setElevation(16 * density);
 
-                  // Horizontal swipe on Cover Flow stage
                   stage.setOnTouchListener(new View.OnTouchListener() {
                       private float downX;
                       @Override
@@ -733,7 +720,6 @@ jobs:
                   cfArtistView.setMaxLines(1);
                   cfArtistView.setEllipsize(TextUtils.TruncateAt.END);
 
-                  // Floating Glass Pill Control Bar
                   LinearLayout glassPill = new LinearLayout(this);
                   glassPill.setOrientation(LinearLayout.HORIZONTAL);
                   glassPill.setGravity(Gravity.CENTER);
@@ -846,7 +832,6 @@ jobs:
                       });
                   }
 
-                  // Load Prev/Next covers from queue JSON if provided
                   try {
                       if (NoctyNativeBridge.lastQueueJson != null && !NoctyNativeBridge.lastQueueJson.isEmpty()) {
                           JSONArray arr = new JSONArray(NoctyNativeBridge.lastQueueJson);
@@ -1276,7 +1261,6 @@ jobs:
           import android.view.Gravity;
           import android.view.MotionEvent;
           import android.view.View;
-          import android.view.WindowInsets;
           import android.view.WindowManager;
           import android.view.animation.DecelerateInterpolator;
           import android.widget.FrameLayout;
@@ -1321,8 +1305,8 @@ jobs:
               private boolean isAnimating = false;
               private boolean currentPlayingState = true;
 
-              private String islandShape = "pill"; // "pill" (punch-hole) | "notch" (bezel-attached)
-              private String islandStyle = "oled"; // "oled" | "glass"
+              private String islandShape = "pill";
+              private String islandStyle = "oled";
               private int userOffsetX = 0;
 
               private int compactWidthPx;
@@ -1356,7 +1340,7 @@ jobs:
               private int getStatusBarDefaultY(int pillHeightPx) {
                   if ("notch".equals(islandShape)) return 0;
                   int resId = context.getResources().getIdentifier("status_bar_height", "dimen", "android");
-                  int statusBarHeight = resId > 0 ? context.getDimensionPixelSize(resId) : 84;
+                  int statusBarHeight = resId > 0 ? context.getResources().getDimensionPixelSize(resId) : 84;
                   return Math.max(4, (statusBarHeight - pillHeightPx) / 2);
               }
 
@@ -1390,7 +1374,6 @@ jobs:
                           bottomRadius, bottomRadius
                   });
 
-                  // Android 12+ Real-Time Window Background Blur saat mode Liquid Glass Blur
                   if (params != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                       if (isGlass && expandedState) {
                           params.flags |= WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
@@ -1468,7 +1451,7 @@ jobs:
 
                   compactCover = new ImageView(context);
                   compactCover.setLayoutParams(new LinearLayout.LayoutParams(smallCoverSize, smallCoverSize));
-                  Bitmap defaultIcon = BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher);
+                  Bitmap defaultIcon = BitmapFactory.decodeResource(context.getResources(), R.mipmap.ic_launcher);
                   compactCover.setImageBitmap(getRoundedBitmap(defaultIcon, smallCoverSize, smallCoverSize, smallCoverSize / 2f));
 
                   View cameraBridgeSpacer = new View(context);
@@ -1559,7 +1542,7 @@ jobs:
                   expMetaCol.setOrientation(LinearLayout.VERTICAL);
                   expMetaCol.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-                  expandedTitle = new TextView(this.context);
+                  expandedTitle = new TextView(context);
                   expandedTitle.setTextColor(Color.WHITE);
                   expandedTitle.setTypeface(Typeface.DEFAULT_BOLD);
                   expandedTitle.setTextSize(15f);
@@ -1567,7 +1550,7 @@ jobs:
                   expandedTitle.setEllipsize(TextUtils.TruncateAt.END);
                   expandedTitle.setText("Nocty");
 
-                  expandedArtist = new TextView(this.context);
+                  expandedArtist = new TextView(context);
                   expandedArtist.setTextColor(Color.parseColor("#B3FFFFFF"));
                   expandedArtist.setTextSize(12.5f);
                   expandedArtist.setMaxLines(1);
