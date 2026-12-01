@@ -243,6 +243,7 @@ jobs:
           import android.app.PendingIntent;
           import android.app.Service;
           import android.content.Intent;
+          import android.content.pm.ServiceInfo;
           import android.os.Build;
           import android.os.IBinder;
           import android.os.PowerManager;
@@ -252,7 +253,7 @@ jobs:
           import androidx.core.app.NotificationCompat;
 
           public class NoctyMediaService extends Service {
-              public static final String CHANNEL_ID = "nocty_playback_channel";
+              public static final String CHANNEL_ID = "nocty_media_transport_v2";
               public static final String ACTION_PLAY_PAUSE = "NOCTY_ACTION_PLAY_PAUSE";
               public static final String ACTION_NEXT = "NOCTY_ACTION_NEXT";
               public static final String ACTION_PREV = "NOCTY_ACTION_PREV";
@@ -268,7 +269,7 @@ jobs:
                   PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
                   if (pm != null) {
                       wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Nocty::AudioWakeLock");
-                      wakeLock.acquire();
+                      if (!wakeLock.isHeld()) wakeLock.acquire();
                   }
 
                   mediaSession = new MediaSessionCompat(this, "NoctyMediaSession");
@@ -306,7 +307,13 @@ jobs:
                   boolean isPlaying = intent == null || intent.getBooleanExtra("isPlaying", true);
 
                   updateMediaSession(title, artist, isPlaying);
-                  startForeground(NOTIFICATION_ID, buildNotification(title, artist, isPlaying));
+                  Notification notification = buildNotification(title, artist, isPlaying);
+
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                      startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+                  } else {
+                      startForeground(NOTIFICATION_ID, notification);
+                  }
                   return START_STICKY;
               }
 
@@ -314,6 +321,7 @@ jobs:
                   MediaMetadataCompat metadata = new MediaMetadataCompat.Builder()
                           .putString(MediaMetadataCompat.METADATA_KEY_TITLE, title)
                           .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, artist)
+                          .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, -1L)
                           .build();
                   mediaSession.setMetadata(metadata);
 
@@ -329,7 +337,7 @@ jobs:
 
               private Notification buildNotification(String title, String artist, boolean isPlaying) {
                   Intent openIntent = new Intent(this, MainActivity.class);
-                  openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                  openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
                   PendingIntent contentIntent = PendingIntent.getActivity(this, 0, openIntent, PendingIntent.FLAG_IMMUTABLE);
 
                   PendingIntent prevIntent = PendingIntent.getService(this, 1,
@@ -345,9 +353,15 @@ jobs:
                           .setSmallIcon(R.mipmap.ic_launcher)
                           .setContentTitle(title)
                           .setContentText(artist)
+                          .setSubText("Nocty")
                           .setContentIntent(contentIntent)
+                          .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
                           .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                          .setOngoing(isPlaying)
+                          .setPriority(NotificationCompat.PRIORITY_MAX)
+                          .setOngoing(true)
+                          .setAutoCancel(false)
+                          .setOnlyAlertOnce(true)
+                          .setShowWhen(false)
                           .addAction(android.R.drawable.ic_media_previous, "Sebelumnya", prevIntent)
                           .addAction(toggleIcon, isPlaying ? "Jeda" : "Putar", toggleIntent)
                           .addAction(android.R.drawable.ic_media_next, "Berikutnya", nextIntent)
@@ -360,8 +374,12 @@ jobs:
               private void createNotificationChannel() {
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                       NotificationChannel channel = new NotificationChannel(
-                              CHANNEL_ID, "Pemutar Musik Nocty", NotificationManager.IMPORTANCE_LOW);
-                      channel.setDescription("Kontrol pemutaran musik di notifikasi & layar kunci");
+                              CHANNEL_ID, "Pemutar Musik Nocty", NotificationManager.IMPORTANCE_DEFAULT);
+                      channel.setDescription("Kontrol pemutaran musik aktif di layar kunci & panel notifikasi");
+                      channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+                      channel.setBypassDnd(true);
+                      channel.setSound(null, null);
+                      channel.enableVibration(false);
                       channel.setShowBadge(false);
                       NotificationManager manager = getSystemService(NotificationManager.class);
                       if (manager != null) manager.createNotificationChannel(channel);
@@ -385,13 +403,16 @@ jobs:
 
           import android.app.Service;
           import android.content.Intent;
+          import android.content.SharedPreferences;
           import android.graphics.Color;
           import android.graphics.PixelFormat;
+          import android.graphics.Typeface;
           import android.graphics.drawable.GradientDrawable;
           import android.os.Build;
           import android.os.IBinder;
           import android.provider.Settings;
           import android.text.TextUtils;
+          import android.util.DisplayMetrics;
           import android.view.Gravity;
           import android.view.MotionEvent;
           import android.view.View;
@@ -400,11 +421,18 @@ jobs:
           import android.widget.TextView;
 
           public class NoctyOverlayService extends Service {
+              private static final String PREFS_NAME = "nocty_island_prefs";
               private WindowManager windowManager;
               private LinearLayout islandView;
               private TextView titleView;
               private TextView lyricView;
               private WindowManager.LayoutParams params;
+
+              private int getAdaptiveTopOffset() {
+                  int resId = getResources().getIdentifier("status_bar_height", "dimen", "android");
+                  int statusBarHeight = resId > 0 ? getResources().getDimensionPixelSize(resId) : 72;
+                  return Math.max(18, (int) (statusBarHeight * 0.22f));
+              }
 
               @Override
               public void onCreate() {
@@ -415,28 +443,41 @@ jobs:
                   }
 
                   windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
+                  DisplayMetrics dm = getResources().getDisplayMetrics();
+                  float density = dm.density;
+                  int maxIslandWidth = (int) (dm.widthPixels * 0.72f);
+
                   islandView = new LinearLayout(this);
                   islandView.setOrientation(LinearLayout.VERTICAL);
-                  islandView.setPadding(36, 20, 36, 20);
+                  islandView.setGravity(Gravity.CENTER_HORIZONTAL);
+                  int padH = (int) (16 * density);
+                  int padV = (int) (7 * density);
+                  islandView.setPadding(padH, padV, padH, padV);
+                  islandView.setElevation(12 * density);
 
                   GradientDrawable bg = new GradientDrawable();
-                  bg.setColor(Color.parseColor("#E60A0A0D"));
-                  bg.setCornerRadius(60f);
-                  bg.setStroke(2, Color.parseColor("#4DFFFFFF"));
+                  bg.setColor(Color.parseColor("#F208080C"));
+                  bg.setCornerRadius(999f);
+                  bg.setStroke((int) Math.max(1, 1 * density), Color.parseColor("#3DFFFFFF"));
                   islandView.setBackground(bg);
 
                   titleView = new TextView(this);
                   titleView.setTextColor(Color.WHITE);
-                  titleView.setTextSize(12f);
+                  titleView.setTypeface(Typeface.DEFAULT_BOLD);
+                  titleView.setTextSize(11.5f);
                   titleView.setMaxLines(1);
+                  titleView.setMaxWidth(maxIslandWidth);
                   titleView.setEllipsize(TextUtils.TruncateAt.END);
-                  titleView.setText("Nocty • Sedang Memutar");
+                  titleView.setGravity(Gravity.CENTER);
+                  titleView.setText("♫ Nocty");
 
                   lyricView = new TextView(this);
-                  lyricView.setTextColor(Color.parseColor("#B3FFFFFF"));
-                  lyricView.setTextSize(10f);
+                  lyricView.setTextColor(Color.parseColor("#B8FFFFFF"));
+                  lyricView.setTextSize(9.5f);
                   lyricView.setMaxLines(1);
+                  lyricView.setMaxWidth(maxIslandWidth);
                   lyricView.setEllipsize(TextUtils.TruncateAt.END);
+                  lyricView.setGravity(Gravity.CENTER);
                   lyricView.setVisibility(View.GONE);
 
                   islandView.addView(titleView);
@@ -446,14 +487,25 @@ jobs:
                           ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                           : WindowManager.LayoutParams.TYPE_PHONE;
 
+                  int windowFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                          | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                          | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
+
                   params = new WindowManager.LayoutParams(
                           WindowManager.LayoutParams.WRAP_CONTENT,
                           WindowManager.LayoutParams.WRAP_CONTENT,
                           layoutFlag,
-                          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                          windowFlags,
                           PixelFormat.TRANSLUCENT);
                   params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-                  params.y = 48;
+
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                      params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                  }
+
+                  SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+                  params.x = prefs.getInt("offset_x", 0);
+                  params.y = prefs.getInt("offset_y", getAdaptiveTopOffset());
 
                   islandView.setOnTouchListener(new View.OnTouchListener() {
                       private int initialX, initialY;
@@ -472,10 +524,14 @@ jobs:
                                   return true;
                               case MotionEvent.ACTION_MOVE:
                                   params.x = initialX + (int) (event.getRawX() - initialTouchX);
-                                  params.y = initialY + (int) (event.getRawY() - initialTouchY);
+                                  params.y = Math.max(0, initialY + (int) (event.getRawY() - initialTouchY));
                                   windowManager.updateViewLayout(islandView, params);
                                   return true;
                               case MotionEvent.ACTION_UP:
+                                  prefs.edit()
+                                       .putInt("offset_x", params.x)
+                                       .putInt("offset_y", params.y)
+                                       .apply();
                                   if (System.currentTimeMillis() - touchStartTime < 200) {
                                       Intent openIntent = new Intent(NoctyOverlayService.this, MainActivity.class);
                                       openIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -497,7 +553,7 @@ jobs:
                       String artist = intent.getStringExtra("artist");
                       String lyric = intent.getStringExtra("lyric");
                       if (title != null) {
-                          titleView.setText("♫ " + title + (artist != null ? " — " + artist : ""));
+                          titleView.setText("♫ " + title + (artist != null && !artist.isEmpty() ? " • " + artist : ""));
                       }
                       if (lyric != null && !lyric.trim().isEmpty()) {
                           lyricView.setText(lyric);
@@ -512,7 +568,9 @@ jobs:
               @Override
               public void onDestroy() {
                   if (islandView != null && windowManager != null) {
-                      windowManager.removeView(islandView);
+                      try {
+                          windowManager.removeView(islandView);
+                      } catch (Exception ignored) {}
                   }
                   super.onDestroy();
               }
@@ -685,25 +743,29 @@ jobs:
               @JavascriptInterface
               public void updatePlaybackState(String title, String artist, boolean isPlaying, String lyric) {
                   if (activityRef == null) return;
-                  Intent mediaIntent = new Intent(activityRef, NoctyMediaService.class);
-                  mediaIntent.putExtra("title", title);
-                  mediaIntent.putExtra("artist", artist);
-                  mediaIntent.putExtra("isPlaying", isPlaying);
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                      activityRef.startForegroundService(mediaIntent);
-                  } else {
-                      activityRef.startService(mediaIntent);
-                  }
+                  try {
+                      Intent mediaIntent = new Intent(activityRef, NoctyMediaService.class);
+                      mediaIntent.putExtra("title", title);
+                      mediaIntent.putExtra("artist", artist);
+                      mediaIntent.putExtra("isPlaying", isPlaying);
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                          activityRef.startForegroundService(mediaIntent);
+                      } else {
+                          activityRef.startService(mediaIntent);
+                      }
+                  } catch (Exception ignored) {}
 
-                  if (canDrawOverlays() && isPlaying) {
-                      Intent overlayIntent = new Intent(activityRef, NoctyOverlayService.class);
-                      overlayIntent.putExtra("title", title);
-                      overlayIntent.putExtra("artist", artist);
-                      overlayIntent.putExtra("lyric", lyric);
-                      activityRef.startService(overlayIntent);
-                  } else if (!isPlaying) {
-                      activityRef.stopService(new Intent(activityRef, NoctyOverlayService.class));
-                  }
+                  try {
+                      if (canDrawOverlays() && isPlaying) {
+                          Intent overlayIntent = new Intent(activityRef, NoctyOverlayService.class);
+                          overlayIntent.putExtra("title", title);
+                          overlayIntent.putExtra("artist", artist);
+                          overlayIntent.putExtra("lyric", lyric);
+                          activityRef.startService(overlayIntent);
+                      } else if (!isPlaying) {
+                          activityRef.stopService(new Intent(activityRef, NoctyOverlayService.class));
+                      }
+                  } catch (Exception ignored) {}
               }
           }
           EOF
