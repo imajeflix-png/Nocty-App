@@ -21,6 +21,8 @@ export interface NativePlaybackPayload {
   showOverlay: boolean;
   visualMode?: NativeNotifVisualMode;
   progressPct?: number;
+  currentMs?: number;
+  durationMs?: number;
 }
 
 export interface NoctyNativeInterface {
@@ -56,6 +58,7 @@ export interface NoctyNativeInterface {
     | string;
   openAppSettings?: () => Promise<void> | void;
   openOverlaySettings?: () => Promise<void> | void;
+  openXiaomiOrAppBatterySettings?: () => Promise<void> | void;
   getAppVersion?: () => string;
   hasNotificationPermission?: () => Promise<boolean | string> | boolean | string;
   hasCameraPermission?: () => Promise<boolean | string> | boolean | string;
@@ -94,6 +97,17 @@ export interface NoctyNativeInterface {
     coverUrl?: string,
     visualMode?: NativeNotifVisualMode,
     progressPct?: number
+  ) => Promise<void> | void;
+  updatePlaybackFull?: (
+    title: string,
+    artist: string,
+    isPlaying: boolean,
+    activeLyric?: string,
+    coverUrl?: string,
+    visualMode?: NativeNotifVisualMode,
+    progressPct?: number,
+    currentMs?: number,
+    durationMs?: number
   ) => Promise<void> | void;
   hidePlaybackOverlay?: () => Promise<void> | void;
   __isJsBridgeFallback?: boolean;
@@ -640,9 +654,28 @@ export async function openNativeOverlaySettings(): Promise<'opened' | 'web-fallb
   return openNativeAppSettings();
 }
 
+export async function openNativeXiaomiOrAppBatterySettings(): Promise<'opened' | 'web-fallback'> {
+  const externalNative = getExternalNativeBridge();
+  if (externalNative?.openXiaomiOrAppBatterySettings) {
+    try {
+      await Promise.resolve(externalNative.openXiaomiOrAppBatterySettings());
+      return 'opened';
+    } catch {
+      // Fall through
+    }
+  }
+
+  return openNativeAppSettings();
+}
+
 function clampProgressPct(value: unknown): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
   return Math.min(100, Math.max(0, Math.round(value)));
+}
+
+function normalizePlaybackMs(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return -1;
+  return Math.round(value);
 }
 
 export function dispatchNativePlaybackUpdate(params: {
@@ -653,6 +686,8 @@ export function dispatchNativePlaybackUpdate(params: {
   coverUrl?: string;
   visualMode?: NativeNotifVisualMode;
   progressPct?: number;
+  currentMs?: number;
+  durationMs?: number;
 }): void {
   try {
     const externalNative = getExternalNativeBridge();
@@ -665,8 +700,26 @@ export function dispatchNativePlaybackUpdate(params: {
     const coverUrl = params.coverUrl || '';
     const visualMode: NativeNotifVisualMode = params.visualMode === 'mv' ? 'mv' : 'cover';
     const progressPct = clampProgressPct(params.progressPct);
+    const currentMs = normalizePlaybackMs(params.currentMs);
+    const durationMs = normalizePlaybackMs(params.durationMs);
 
-    if (typeof externalNative.updatePlaybackRich === 'function') {
+    if (typeof externalNative.updatePlaybackFull === 'function') {
+      Promise.resolve(
+        externalNative.updatePlaybackFull(
+          title,
+          artist,
+          isPlaying,
+          activeLyric,
+          coverUrl,
+          visualMode,
+          progressPct,
+          currentMs,
+          durationMs
+        )
+      ).catch((err) => {
+        console.warn('Native bridge skipped:', err);
+      });
+    } else if (typeof externalNative.updatePlaybackRich === 'function') {
       Promise.resolve(
         externalNative.updatePlaybackRich(
           title,
@@ -714,10 +767,40 @@ export async function pushNativePlaybackState(payload: NativePlaybackPayload): P
       : payload.duration > 0
         ? clampProgressPct((payload.position / payload.duration) * 100)
         : 0;
+  const currentMs =
+    typeof payload.currentMs === 'number'
+      ? normalizePlaybackMs(payload.currentMs)
+      : Number.isFinite(payload.position) && payload.position >= 0
+        ? Math.round(payload.position * 1000)
+        : -1;
+  const durationMs =
+    typeof payload.durationMs === 'number'
+      ? normalizePlaybackMs(payload.durationMs)
+      : Number.isFinite(payload.duration) && payload.duration > 0
+        ? Math.round(payload.duration * 1000)
+        : -1;
 
   const externalNative = getExternalNativeBridge();
   if (externalNative) {
-    if (typeof externalNative.updatePlaybackRich === 'function') {
+    if (typeof externalNative.updatePlaybackFull === 'function') {
+      try {
+        await Promise.resolve(
+          externalNative.updatePlaybackFull(
+            payload.title,
+            payload.artist || 'Nocty',
+            Boolean(payload.isPlaying),
+            payload.activeLyric || '',
+            payload.artwork || '',
+            visualMode,
+            progressPct,
+            currentMs,
+            durationMs
+          )
+        );
+      } catch (err) {
+        console.warn('Native bridge skipped:', err);
+      }
+    } else if (typeof externalNative.updatePlaybackRich === 'function') {
       try {
         await Promise.resolve(
           externalNative.updatePlaybackRich(
@@ -899,6 +982,9 @@ export function ensureNoctyNativeBridgeRegistered(): void {
     openOverlaySettings: async () => {
       await openNativeOverlaySettings();
     },
+    openXiaomiOrAppBatterySettings: async () => {
+      await openNativeXiaomiOrAppBatterySettings();
+    },
     checkAllPermissions: syncNativePermissions,
     updatePlaybackState: async (
       titleOrPayload: string | NativePlaybackPayload,
@@ -974,6 +1060,40 @@ export function ensureNoctyNativeBridgeRegistered(): void {
           showOverlay: true,
           visualMode: visualMode === 'mv' ? 'mv' : 'cover',
           progressPct: clampProgressPct(progressPct),
+        });
+      } catch (err) {
+        console.warn('Native bridge skipped:', err);
+      }
+    },
+    updatePlaybackFull: async (
+      title: string,
+      artist: string,
+      isPlaying: boolean,
+      activeLyric?: string,
+      coverUrl?: string,
+      visualMode?: NativeNotifVisualMode,
+      progressPct?: number,
+      currentMs?: number,
+      durationMs?: number
+    ) => {
+      try {
+        const normalizedDurMs = normalizePlaybackMs(durationMs);
+        const normalizedCurMs = normalizePlaybackMs(currentMs);
+        const durSec = normalizedDurMs > 0 ? normalizedDurMs / 1000 : 100;
+        const posSec = normalizedCurMs >= 0 ? normalizedCurMs / 1000 : clampProgressPct(progressPct);
+        await pushCapacitorIslandState({
+          title: title || '',
+          artist: artist || 'Nocty',
+          artwork: coverUrl || '',
+          duration: durSec,
+          position: posSec,
+          isPlaying: Boolean(isPlaying),
+          activeLyric: activeLyric || '',
+          showOverlay: true,
+          visualMode: visualMode === 'mv' ? 'mv' : 'cover',
+          progressPct: clampProgressPct(progressPct),
+          currentMs: normalizedCurMs,
+          durationMs: normalizedDurMs,
         });
       } catch (err) {
         console.warn('Native bridge skipped:', err);

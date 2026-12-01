@@ -19,6 +19,7 @@ import {
   isNativeAndroidRuntime,
   openNativeAppSettings,
   openNativeOverlaySettings,
+  openNativeXiaomiOrAppBatterySettings,
   requestAllNativePermissions,
   requestNativeBackgroundAudioPermission,
   requestNativeCameraPermission,
@@ -167,7 +168,7 @@ interface SettingsContextValue {
   ) => Promise<{ permission: BrowserPermissionState }>;
   requestAllPermissions: () => Promise<void>;
   toggleMediaNotifications: () => Promise<{ permission: BrowserPermissionState }>;
-  toggleBackgroundPlayback: () => Promise<void>;
+  toggleBackgroundPlayback: (opts?: { skipNativeExemptionPrompt?: boolean }) => Promise<void>;
   toggleGalleryStorage: () => Promise<void>;
   toggleCameraScanner: () => Promise<{ permission: BrowserPermissionState }>;
   toggleHapticFeedback: () => void;
@@ -179,6 +180,7 @@ interface SettingsContextValue {
   toggleSlipAutoVibe: () => void;
   openSystemSettings: () => Promise<'opened' | 'web-fallback'>;
   openOverlayPermissionSettings: () => Promise<'opened' | 'web-fallback'>;
+  openXiaomiBatterySettings: () => Promise<'opened' | 'web-fallback'>;
   clearAppCache: () => Promise<number>;
   availableUpdate: NoctyReleaseUpdate | null;
   isCheckingUpdate: boolean;
@@ -566,26 +568,39 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     updateSettings,
   ]);
 
-  const toggleBackgroundPlayback = useCallback(async () => {
-    const needsNativeGrant =
-      permissions.isNativeAndroid && permissions.batteryOptimization !== 'granted';
-    const turningOn = !settings.backgroundPlaybackEnabled || needsNativeGrant;
-    if (!turningOn) {
-      updateSettings((prev) => ({
-        ...prev,
-        backgroundPlaybackEnabled: false,
-      }));
-      return;
-    }
+  const toggleBackgroundPlayback = useCallback(
+    async (opts?: { skipNativeExemptionPrompt?: boolean }) => {
+      const needsNativeGrant =
+        permissions.isNativeAndroid && permissions.batteryOptimization !== 'granted';
+      const turningOn = !settings.backgroundPlaybackEnabled || needsNativeGrant;
+      if (!turningOn) {
+        updateSettings((prev) => ({
+          ...prev,
+          backgroundPlaybackEnabled: false,
+        }));
+        if (opts?.skipNativeExemptionPrompt) {
+          await syncBrowserPermissions();
+        }
+        return;
+      }
 
-    await requestBackgroundAudioAccess({ openSettingsIfDenied: false });
-  }, [
-    permissions.batteryOptimization,
-    permissions.isNativeAndroid,
-    requestBackgroundAudioAccess,
-    settings.backgroundPlaybackEnabled,
-    updateSettings,
-  ]);
+      if (opts?.skipNativeExemptionPrompt) {
+        updateSettings((prev) => ({ ...prev, backgroundPlaybackEnabled: true }));
+        await syncBrowserPermissions();
+        return;
+      }
+
+      await requestBackgroundAudioAccess({ openSettingsIfDenied: false });
+    },
+    [
+      permissions.batteryOptimization,
+      permissions.isNativeAndroid,
+      requestBackgroundAudioAccess,
+      settings.backgroundPlaybackEnabled,
+      syncBrowserPermissions,
+      updateSettings,
+    ]
+  );
 
   const toggleGalleryStorage = useCallback(async () => {
     const turningOn = !settings.galleryStorageEnabled;
@@ -735,6 +750,13 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     []
   );
 
+  const openXiaomiBatterySettings = useCallback(
+    async (): Promise<'opened' | 'web-fallback'> => {
+      return openNativeXiaomiOrAppBatterySettings();
+    },
+    []
+  );
+
   const requestAllPermissions = useCallback(async () => {
     if (isNativeAndroidRuntime()) {
       ensureNoctyNativeBridgeRegistered();
@@ -821,6 +843,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       toggleSlipAutoVibe,
       openSystemSettings,
       openOverlayPermissionSettings,
+      openXiaomiBatterySettings,
       clearAppCache,
       availableUpdate,
       isCheckingUpdate,
@@ -835,6 +858,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       isClearingCache,
       openOverlayPermissionSettings,
       openSystemSettings,
+      openXiaomiBatterySettings,
       permissions,
       refreshCacheEstimate,
       requestAllPermissions,

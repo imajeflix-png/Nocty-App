@@ -103,6 +103,7 @@ export const SettingsView: React.FC = () => {
     setNotifVisualMode,
     openSystemSettings,
     openOverlayPermissionSettings,
+    openXiaomiBatterySettings,
     clearAppCache,
     availableUpdate,
     isCheckingUpdate,
@@ -165,12 +166,45 @@ export const SettingsView: React.FC = () => {
   };
 
   const handleToggleBackground = async () => {
-    const next = !settings.backgroundPlaybackEnabled;
-    await toggleBackgroundPlayback();
+    const next = !isBackgroundAudioActive;
+    let invokedDirectBridge = false;
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.NoctyNative?.requestBatteryOptimizationExemption === 'function'
+    ) {
+      invokedDirectBridge = true;
+      try {
+        await Promise.resolve(window.NoctyNative.requestBatteryOptimizationExemption());
+      } catch {
+        // Ignore bridge error
+      }
+    }
+    await toggleBackgroundPlayback({ skipNativeExemptionPrompt: invokedDirectBridge });
     pushToast(
       next ? 'Audio Latar Belakang aktif' : 'Audio Latar Belakang dimatikan',
       next ? 'success' : 'info'
     );
+  };
+
+  const handleOpenXiaomiBatterySettings = async () => {
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.NoctyNative?.openXiaomiOrAppBatterySettings === 'function'
+    ) {
+      try {
+        await Promise.resolve(window.NoctyNative.openXiaomiOrAppBatterySettings());
+        pushToast('Membuka pengaturan baterai Xiaomi/MIUI...', 'info');
+        return;
+      } catch {
+        // Fall through to helper
+      }
+    }
+    const res = await openXiaomiBatterySettings();
+    if (res === 'opened') {
+      pushToast('Membuka pengaturan baterai Xiaomi/MIUI...', 'info');
+    } else {
+      pushToast('Gunakan APK Android Nocty untuk mengatur baterai Xiaomi/MIUI', 'info');
+    }
   };
 
   const handleToggleDynamicIsland = async () => {
@@ -489,23 +523,41 @@ export const SettingsView: React.FC = () => {
           </div>
 
           {/* Audio Latar Belakang */}
-          <div className="h-[52px] px-4 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <Smartphone
-                className={`w-[18px] h-[18px] shrink-0 ${
-                  isBackgroundAudioActive
-                    ? 'text-[#007AFF] dark:text-white/85'
-                    : 'text-slate-400 dark:text-white/55'
-                }`}
-                strokeWidth={1.85}
+          <div className="px-4 py-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <Smartphone
+                  className={`w-[18px] h-[18px] shrink-0 ${
+                    isBackgroundAudioActive
+                      ? 'text-[#007AFF] dark:text-white/85'
+                      : 'text-slate-400 dark:text-white/55'
+                  }`}
+                  strokeWidth={1.85}
+                />
+                <span className="text-sm font-medium text-white truncate">
+                  Audio Latar Belakang
+                </span>
+              </div>
+              <IosLiquidGlassSwitch
+                checked={isBackgroundAudioActive}
+                onToggle={handleToggleBackground}
+                label="Audio Latar Belakang"
               />
-              <span className="text-sm font-medium text-white truncate">Audio Latar Belakang</span>
             </div>
-            <IosLiquidGlassSwitch
-              checked={isBackgroundAudioActive}
-              onToggle={handleToggleBackground}
-              label="Audio Latar Belakang"
-            />
+
+            <div className="pl-[30px] flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] text-white/55">
+                Cegah sistem membisukan audio di latar belakang
+              </span>
+              <button
+                type="button"
+                onClick={handleOpenXiaomiBatterySettings}
+                className="shrink-0 inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[11px] font-medium bg-white/[0.08] hover:bg-white/[0.14] text-white/85 border border-white/[0.12] active:scale-[0.97] transition-all cursor-pointer"
+              >
+                <ExternalLink className="w-3 h-3 text-white/70 shrink-0" strokeWidth={2} />
+                <span>Atur Baterai Xiaomi/MIUI</span>
+              </button>
+            </div>
           </div>
 
           {/* Dynamic Island Mengambang */}

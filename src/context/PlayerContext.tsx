@@ -1413,6 +1413,56 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return Math.min(100, Math.max(0, Math.round((posSec / durSec) * 100)));
   }, []);
 
+  const currentTrackRef = useRef(currentTrack);
+  currentTrackRef.current = currentTrack;
+  const durationRef = useRef(duration);
+  durationRef.current = duration;
+
+  const getLivePlaybackTiming = useCallback(
+    (track: Track | null): { positionSec: number; durationSec: number } => {
+      let livePos = Number.isFinite(currentTimeRef.current) ? Math.max(0, currentTimeRef.current) : 0;
+      let liveDur =
+        Number.isFinite(durationRef.current) && durationRef.current > 0
+          ? durationRef.current
+          : track?.duration || 0;
+
+      if (activeEngineRef.current === 'html5') {
+        const audio = html5PoolRef.current[activeHtml5SlotRef.current];
+        if (audio) {
+          if (Number.isFinite(audio.currentTime) && audio.currentTime >= 0) {
+            livePos = audio.currentTime;
+          }
+          if (Number.isFinite(audio.duration) && audio.duration > 0) {
+            liveDur = audio.duration;
+          }
+        }
+      } else if (activeEngineRef.current === 'youtube') {
+        const deckIdx = activeYtDeckRef.current;
+        const ytPlayer = ytPlayersRef.current[deckIdx];
+        if (ytReadyRef.current[deckIdx] && ytPlayer) {
+          try {
+            const ytPos = ytPlayer.getCurrentTime?.();
+            const ytDur = ytPlayer.getDuration?.();
+            if (typeof ytPos === 'number' && Number.isFinite(ytPos) && ytPos >= 0) {
+              livePos = ytPos;
+            }
+            if (typeof ytDur === 'number' && Number.isFinite(ytDur) && ytDur > 0) {
+              liveDur = ytDur;
+            }
+          } catch {
+            // Fall back to React state refs
+          }
+        }
+      }
+
+      return {
+        positionSec: Math.max(0, livePos),
+        durationSec: Math.max(0, liveDur),
+      };
+    },
+    []
+  );
+
   const syncPlaybackStateToNative = useCallback(
     (
       track: Track | null,
@@ -1438,14 +1488,16 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const activeLyric = lyric || '';
       const { artworkUrl, visualMode } = resolveRichPlaybackVisual(track);
       const effDuration =
-        opts?.durationSec && Number.isFinite(opts.durationSec) && opts.durationSec > 0
+        opts?.durationSec !== undefined && Number.isFinite(opts.durationSec) && opts.durationSec > 0
           ? opts.durationSec
           : track.duration || 0;
       const effPosition =
-        opts?.positionSec && Number.isFinite(opts.positionSec)
+        opts?.positionSec !== undefined && Number.isFinite(opts.positionSec)
           ? Math.max(0, opts.positionSec)
           : 0;
       const progressPct = computeProgressPct(effPosition, effDuration);
+      const currentMs = Math.max(0, Math.round(effPosition * 1000));
+      const durationMs = Math.max(0, Math.round(effDuration * 1000));
 
       dispatchNativePlaybackUpdate({
         title,
@@ -1455,6 +1507,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         coverUrl: artworkUrl,
         visualMode,
         progressPct,
+        currentMs,
+        durationMs,
       });
 
       if (isNativeAndroidRuntime()) {
@@ -1469,6 +1523,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           showOverlay: settings.dynamicIslandEnabled,
           visualMode,
           progressPct,
+          currentMs,
+          durationMs,
         }).catch((err) => {
           console.warn('Native bridge skipped:', err);
         });
@@ -1476,6 +1532,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     },
     [computeProgressPct, resolveRichPlaybackVisual, settings.dynamicIslandEnabled]
   );
+
+  const syncPlaybackStateToNativeRef = useRef(syncPlaybackStateToNative);
+  syncPlaybackStateToNativeRef.current = syncPlaybackStateToNative;
 
   const lastNativeSyncRef = useRef<{
     trackId: string | null;
@@ -1485,8 +1544,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     visualMode: 'cover' | 'mv';
     duration: number;
     position: number;
+    currentSec: number;
+    durationSec: number;
     progressPct: number;
     lastProgressDispatchAt: number;
+    lastHtml5FrameAt: number;
     isPlaying: boolean;
     activeLyric: string;
     showOverlay: boolean;
@@ -1498,12 +1560,139 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     visualMode: 'cover',
     duration: 0,
     position: -1,
+    currentSec: -1,
+    durationSec: -1,
     progressPct: -1,
     lastProgressDispatchAt: 0,
+    lastHtml5FrameAt: 0,
     isPlaying: false,
     activeLyric: '',
     showOverlay: false,
   });
+
+  const dispatchRichNativeTick = useCallback(
+    (track: Track, playing: boolean, lyric: string, posSec: number, durSec: number, force = false) => {
+      const isHidden =
+        typeof document !== 'undefined' && document.visibilityState === 'hidden';
+      if (
+        !playing &&
+        isHidden &&
+        !userInitiatedPauseRef.current &&
+        !trackEndedRef.current
+      ) {
+        return;
+      }
+
+      const nowMs = Date.now();
+      const prev = lastNativeSyncRef.current;
+      const effectiveDuration = Number.isFinite(durSec) && durSec > 0 ? durSec : track.duration || 0;
+      const effectivePosition = Number.isFinite(posSec) ? Math.max(0, posSec) : 0;
+      const effectiveCurrentSec = Math.floor(effectivePosition);
+      const effectiveDurationSec = Math.round(effectiveDuration);
+      const effectiveProgressPct = computeProgressPct(effectivePosition, effectiveDuration);
+      const currentMs = Math.max(0, Math.round(effectivePosition * 1000));
+      const durationMs = Math.max(0, Math.round(effectiveDuration * 1000));
+
+      const coreWithoutCoverChanged =
+        prev.trackId !== track.id ||
+        prev.title !== track.title ||
+        prev.artist !== track.artist ||
+        prev.isPlaying !== playing ||
+        prev.activeLyric !== lyric ||
+        prev.showOverlay !== settings.dynamicIslandEnabled;
+
+      const shouldRefreshHtml5Frame =
+        force ||
+        coreWithoutCoverChanged ||
+        nowMs - prev.lastHtml5FrameAt >= 3000 ||
+        !prev.coverUrl.startsWith('data:image/');
+
+      let effectiveCoverUrl = prev.coverUrl;
+      let effectiveVisualMode: 'cover' | 'mv' = prev.visualMode;
+      let isHtml5Frame = false;
+
+      if (settings.notifVisualMode !== 'mv' || shouldRefreshHtml5Frame) {
+        const resolved = resolveRichPlaybackVisual(track);
+        effectiveCoverUrl = resolved.artworkUrl;
+        effectiveVisualMode = resolved.visualMode;
+        isHtml5Frame = resolved.isHtml5Frame;
+      } else {
+        effectiveVisualMode = 'mv';
+        isHtml5Frame = prev.coverUrl.startsWith('data:image/');
+      }
+
+      const corePlaybackChanged =
+        coreWithoutCoverChanged ||
+        prev.visualMode !== effectiveVisualMode ||
+        (!isHtml5Frame && prev.coverUrl !== effectiveCoverUrl);
+
+      const secondChanged =
+        effectiveCurrentSec !== prev.currentSec || effectiveDurationSec !== prev.durationSec;
+
+      const intervalDue = nowMs - prev.lastProgressDispatchAt >= 950;
+
+      if (!force && !corePlaybackChanged && !secondChanged && !intervalDue) return;
+
+      lastNativeSyncRef.current = {
+        trackId: track.id,
+        title: track.title,
+        artist: track.artist,
+        coverUrl: effectiveCoverUrl,
+        visualMode: effectiveVisualMode,
+        duration: effectiveDuration,
+        position: effectivePosition,
+        currentSec: effectiveCurrentSec,
+        durationSec: effectiveDurationSec,
+        progressPct: effectiveProgressPct,
+        lastProgressDispatchAt: nowMs,
+        lastHtml5FrameAt: isHtml5Frame && shouldRefreshHtml5Frame ? nowMs : prev.lastHtml5FrameAt,
+        isPlaying: playing,
+        activeLyric: lyric,
+        showOverlay: settings.dynamicIslandEnabled,
+      };
+
+      dispatchNativePlaybackUpdate({
+        title: track.title,
+        artist: track.artist || 'Nocty',
+        isPlaying: Boolean(playing),
+        activeLyric: lyric || '',
+        coverUrl: effectiveCoverUrl,
+        visualMode: effectiveVisualMode,
+        progressPct: effectiveProgressPct,
+        currentMs,
+        durationMs,
+      });
+
+      if (
+        isNativeAndroidRuntime() &&
+        (settings.dynamicIslandEnabled || settings.mediaNotificationsEnabled)
+      ) {
+        pushCapacitorIslandState({
+          title: track.title,
+          artist: track.artist || 'Nocty',
+          artwork: effectiveCoverUrl,
+          duration: effectiveDuration,
+          position: effectivePosition,
+          isPlaying: Boolean(playing),
+          activeLyric: lyric || '',
+          showOverlay: settings.dynamicIslandEnabled,
+          visualMode: effectiveVisualMode,
+          progressPct: effectiveProgressPct,
+          currentMs,
+          durationMs,
+        }).catch((err) => {
+          console.warn('Native bridge skipped:', err);
+        });
+      }
+    },
+    [
+      computeProgressPct,
+      resolveRichPlaybackVisual,
+      settings.dynamicIslandEnabled,
+      settings.mediaNotificationsEnabled,
+      settings.notifVisualMode,
+    ]
+  );
 
   // Top-level Android Foreground Service, Persistent Media Notification & Native Dynamic Island sync
   useEffect(() => {
@@ -1523,8 +1712,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           visualMode: 'cover',
           duration: 0,
           position: -1,
+          currentSec: -1,
+          durationSec: -1,
           progressPct: -1,
           lastProgressDispatchAt: 0,
+          lastHtml5FrameAt: 0,
           isPlaying: false,
           activeLyric: '',
           showOverlay: false,
@@ -1547,110 +1739,49 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return;
     }
 
-    const isHidden =
-      typeof document !== 'undefined' && document.visibilityState === 'hidden';
-    if (
-      !isPlaying &&
-      isHidden &&
-      !userInitiatedPauseRef.current &&
-      !trackEndedRef.current
-    ) {
-      return;
-    }
-
-    const { artworkUrl: effectiveCoverUrl, visualMode: effectiveVisualMode, isHtml5Frame } =
-      resolveRichPlaybackVisual(currentTrack);
     const effectiveDuration =
       Number.isFinite(duration) && duration > 0 ? duration : currentTrack.duration || 0;
     const effectivePosition = Number.isFinite(currentTime) ? Math.max(0, currentTime) : 0;
-    const effectiveProgressPct = computeProgressPct(effectivePosition, effectiveDuration);
-    const nowMs = Date.now();
-    const prev = lastNativeSyncRef.current;
 
-    const corePlaybackChanged =
-      prev.trackId !== currentTrack.id ||
-      prev.title !== currentTrack.title ||
-      prev.artist !== currentTrack.artist ||
-      prev.visualMode !== effectiveVisualMode ||
-      (!isHtml5Frame && prev.coverUrl !== effectiveCoverUrl) ||
-      prev.isPlaying !== isPlaying ||
-      prev.activeLyric !== activeLyricLine;
-
-    const progressSyncDue =
-      nowMs - prev.lastProgressDispatchAt >= 3000 &&
-      (effectiveProgressPct !== prev.progressPct || (isHtml5Frame && isPlaying));
-
-    const capacitorMetaChanged =
-      corePlaybackChanged ||
-      progressSyncDue ||
-      Math.abs(prev.duration - effectiveDuration) >= 1 ||
-      prev.showOverlay !== settings.dynamicIslandEnabled ||
-      Math.abs(effectivePosition - prev.position) >= 5;
-
-    if (!corePlaybackChanged && !progressSyncDue && !capacitorMetaChanged) return;
-
-    const shouldDispatchRich = corePlaybackChanged || progressSyncDue;
-
-    lastNativeSyncRef.current = {
-      trackId: currentTrack.id,
-      title: currentTrack.title,
-      artist: currentTrack.artist,
-      coverUrl: effectiveCoverUrl,
-      visualMode: effectiveVisualMode,
-      duration: effectiveDuration,
-      position: effectivePosition,
-      progressPct: effectiveProgressPct,
-      lastProgressDispatchAt: shouldDispatchRich ? nowMs : prev.lastProgressDispatchAt,
+    dispatchRichNativeTick(
+      currentTrack,
       isPlaying,
-      activeLyric: activeLyricLine,
-      showOverlay: settings.dynamicIslandEnabled,
-    };
-
-    if (shouldDispatchRich) {
-      dispatchNativePlaybackUpdate({
-        title: currentTrack.title,
-        artist: currentTrack.artist || 'Nocty',
-        isPlaying: Boolean(isPlaying),
-        activeLyric: activeLyricLine || '',
-        coverUrl: effectiveCoverUrl,
-        visualMode: effectiveVisualMode,
-        progressPct: effectiveProgressPct,
-      });
-    }
-
-    if (
-      isNativeAndroidRuntime() &&
-      (settings.dynamicIslandEnabled || settings.mediaNotificationsEnabled)
-    ) {
-      pushCapacitorIslandState({
-        title: currentTrack.title,
-        artist: currentTrack.artist || 'Nocty',
-        artwork: effectiveCoverUrl,
-        duration: effectiveDuration,
-        position: effectivePosition,
-        isPlaying: Boolean(isPlaying),
-        activeLyric: activeLyricLine || '',
-        showOverlay: settings.dynamicIslandEnabled,
-        visualMode: effectiveVisualMode,
-        progressPct: effectiveProgressPct,
-      }).catch((err) => {
-        console.warn('Native bridge skipped:', err);
-      });
-    }
+      activeLyricLine,
+      effectivePosition,
+      effectiveDuration
+    );
   }, [
     ambientVideoId,
-    computeProgressPct,
     currentTrack,
     duration,
     currentTime,
     isPlaying,
     activeLyricLine,
-    resolveRichPlaybackVisual,
     resolvedNotifMvId,
-    settings.dynamicIslandEnabled,
-    settings.mediaNotificationsEnabled,
-    settings.notifVisualMode,
+    dispatchRichNativeTick,
   ]);
+
+  // Every-second native sync heartbeat (runs while playing OR paused)
+  useEffect(() => {
+    if (!currentTrack) return;
+
+    const timerId = window.setInterval(() => {
+      const activeTrack = currentTrackRef.current;
+      if (!activeTrack) return;
+      const { positionSec, durationSec } = getLivePlaybackTiming(activeTrack);
+      dispatchRichNativeTick(
+        activeTrack,
+        isPlayingRef.current,
+        activeLyricLineRef.current,
+        positionSec,
+        durationSec
+      );
+    }, 1000);
+
+    return () => {
+      window.clearInterval(timerId);
+    };
+  }, [currentTrack?.id, dispatchRichNativeTick, getLivePlaybackTiming]);
 
   // Keep WebView HTML5 / YouTube audio & Equalizer AudioContext alive when minimizing to Home Screen
   // and handle native Android notification / Dynamic Island control events
@@ -1745,6 +1876,30 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       playPrevRef.current();
     };
 
+    const handleNativeSeek = (e: Event) => {
+      const detail = (e as CustomEvent<unknown>).detail;
+      const seekMs = Number(detail);
+      if (!Number.isFinite(seekMs) || seekMs < 0) return;
+      const seekSec = seekMs / 1000;
+      seekToRef.current(seekSec);
+      const activeTrack = currentTrackRef.current;
+      if (activeTrack) {
+        const effDur =
+          Number.isFinite(durationRef.current) && durationRef.current > 0
+            ? durationRef.current
+            : activeTrack.duration || 0;
+        syncPlaybackStateToNativeRef.current(
+          activeTrack,
+          isPlayingRef.current,
+          activeLyricLineRef.current,
+          {
+            durationSec: effDur,
+            positionSec: seekSec,
+          }
+        );
+      }
+    };
+
     document.addEventListener('visibilitychange', handleVisibility);
     window.addEventListener('nocty-app-background', handleAppBackground);
     window.addEventListener('nocty-native-play', handleNativePlay);
@@ -1752,6 +1907,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     window.addEventListener('nocty-native-toggle', handleNativeToggle);
     window.addEventListener('nocty-native-next', handleNativeNext);
     window.addEventListener('nocty-native-prev', handleNativePrev);
+    window.addEventListener('nocty-native-seek', handleNativeSeek);
 
     return () => {
       document.removeEventListener('visibilitychange', handleVisibility);
@@ -1761,6 +1917,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       window.removeEventListener('nocty-native-toggle', handleNativeToggle);
       window.removeEventListener('nocty-native-next', handleNativeNext);
       window.removeEventListener('nocty-native-prev', handleNativePrev);
+      window.removeEventListener('nocty-native-seek', handleNativeSeek);
       timers.forEach((id) => window.clearTimeout(id));
     };
   }, []);
