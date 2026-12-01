@@ -166,7 +166,7 @@ jobs:
           }
           EOF
 
-      - name: Inject Full-Bleed Media Notification, Dynamic Island & Native Bridge
+      - name: Inject Background Audio Lock, Media Notification, Web-Style Dynamic Island & Bridge
         env:
           VER_NAME: ${{ steps.ver.outputs.version }}
         run: |
@@ -185,6 +185,7 @@ jobs:
 
           perm_list = [
               "android.permission.INTERNET",
+              "android.permission.ACCESS_NETWORK_STATE",
               "android.permission.WAKE_LOCK",
               "android.permission.FOREGROUND_SERVICE",
               "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
@@ -243,10 +244,12 @@ jobs:
           import android.app.NotificationManager;
           import android.app.PendingIntent;
           import android.app.Service;
+          import android.content.Context;
           import android.content.Intent;
           import android.content.pm.ServiceInfo;
           import android.graphics.Bitmap;
           import android.graphics.BitmapFactory;
+          import android.net.wifi.WifiManager;
           import android.os.Build;
           import android.os.Handler;
           import android.os.IBinder;
@@ -264,7 +267,7 @@ jobs:
           import java.util.concurrent.Executors;
 
           public class NoctyMediaService extends Service {
-              public static final String CHANNEL_ID = "nocty_media_fullbleed_v5";
+              public static final String CHANNEL_ID = "nocty_media_fullbleed_v6";
               public static final String ACTION_PLAY_PAUSE = "NOCTY_ACTION_PLAY_PAUSE";
               public static final String ACTION_NEXT = "NOCTY_ACTION_NEXT";
               public static final String ACTION_PREV = "NOCTY_ACTION_PREV";
@@ -272,6 +275,7 @@ jobs:
 
               private MediaSessionCompat mediaSession;
               private PowerManager.WakeLock wakeLock;
+              private WifiManager.WifiLock wifiLock;
               private final ExecutorService executor = Executors.newSingleThreadExecutor();
               private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
@@ -286,6 +290,14 @@ jobs:
                   if (pm != null) {
                       wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Nocty::AudioWakeLock");
                       if (!wakeLock.isHeld()) wakeLock.acquire();
+                  }
+                  WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+                  if (wm != null) {
+                      int lockType = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                              ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                              : WifiManager.WIFI_MODE_FULL_HIGH_PERF;
+                      wifiLock = wm.createWifiLock(lockType, "Nocty::StreamWifiLock");
+                      if (!wifiLock.isHeld()) wifiLock.acquire();
                   }
 
                   mediaSession = new MediaSessionCompat(this, "NoctyMediaSession");
@@ -479,6 +491,7 @@ jobs:
               @Override
               public void onDestroy() {
                   if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+                  if (wifiLock != null && wifiLock.isHeld()) wifiLock.release();
                   if (mediaSession != null) mediaSession.release();
                   executor.shutdownNow();
                   super.onDestroy();
@@ -492,6 +505,8 @@ jobs:
           cat << EOF > "$PACKAGE_PATH/NoctyOverlayService.java"
           package ${PACKAGE_NAME};
 
+          import android.animation.Animator;
+          import android.animation.AnimatorListenerAdapter;
           import android.animation.ValueAnimator;
           import android.app.Service;
           import android.content.Intent;
@@ -519,8 +534,11 @@ jobs:
           import android.view.MotionEvent;
           import android.view.View;
           import android.view.WindowManager;
+          import android.view.animation.DecelerateInterpolator;
+          import android.widget.ImageButton;
           import android.widget.ImageView;
           import android.widget.LinearLayout;
+          import android.widget.ProgressBar;
           import android.widget.TextView;
           import java.io.InputStream;
           import java.net.HttpURLConnection;
@@ -529,24 +547,34 @@ jobs:
           import java.util.concurrent.Executors;
 
           public class NoctyOverlayService extends Service {
-              private static final String PREFS_NAME = "nocty_island_prefs";
+              private static final String PREFS_NAME = "nocty_island_webstyle_v2";
               private WindowManager windowManager;
-              private LinearLayout rootPill;
+              private LinearLayout rootCard;
               private ImageView coverImage;
               private TextView titleView;
-              private TextView lyricView;
+              private TextView subtitleView;
+              private TextView chevronView;
               private View[] eqBars = new View[3];
               private ValueAnimator eqAnimator;
-              private WindowManager.LayoutParams params;
 
+              private LinearLayout expandedSection;
+              private TextView expandedLyricView;
+              private ProgressBar expandedProgress;
+              private ImageButton btnPlayPause;
+              private boolean isExpanded = false;
+              private boolean isAnimating = false;
+              private boolean currentPlayingState = true;
+
+              private WindowManager.LayoutParams params;
               private final ExecutorService executor = Executors.newSingleThreadExecutor();
               private final Handler mainHandler = new Handler(Looper.getMainLooper());
               private String lastCoverUrl = "";
 
-              private int getAdaptiveTopOffset() {
+              private int getSafeCameraTopOffset() {
                   int resId = getResources().getIdentifier("status_bar_height", "dimen", "android");
-                  int statusBarHeight = resId > 0 ? getResources().getDimensionPixelSize(resId) : 72;
-                  return Math.max(14, (int) (statusBarHeight * 0.18f));
+                  int statusBarHeight = resId > 0 ? getResources().getDimensionPixelSize(resId) : 84;
+                  // Tempatkan kapsul memanjang tepat di bawah area kamera punch-hole / status bar
+                  return statusBarHeight + (int) (6 * getResources().getDisplayMetrics().density);
               }
 
               private Bitmap getRoundedBitmap(Bitmap src, int outW, int outH, float radiusPx) {
@@ -571,59 +599,70 @@ jobs:
                   windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
                   DisplayMetrics dm = getResources().getDisplayMetrics();
                   float density = dm.density;
-                  int maxTextWidth = (int) (dm.widthPixels * 0.48f);
-                  int coverSize = (int) (26 * density);
+                  int pillWidth = (int) (dm.widthPixels * 0.88f);
+                  int coverSize = (int) (30 * density);
 
-                  rootPill = new LinearLayout(this);
-                  rootPill.setOrientation(LinearLayout.HORIZONTAL);
-                  rootPill.setGravity(Gravity.CENTER_VERTICAL);
-                  rootPill.setPadding((int) (8 * density), (int) (6 * density), (int) (12 * density), (int) (6 * density));
-                  rootPill.setElevation(14 * density);
+                  rootCard = new LinearLayout(this);
+                  rootCard.setOrientation(LinearLayout.VERTICAL);
+                  rootCard.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+                  rootCard.setPadding((int) (12 * density), (int) (7 * density), (int) (12 * density), (int) (7 * density));
+                  rootCard.setElevation(18 * density);
 
-                  GradientDrawable bg = new GradientDrawable();
-                  bg.setColor(Color.parseColor("#F509090D"));
-                  bg.setCornerRadius(999f);
-                  bg.setStroke((int) Math.max(1, 1.2f * density), Color.parseColor("#40FFFFFF"));
-                  rootPill.setBackground(bg);
+                  GradientDrawable bg = new GradientDrawable(
+                          GradientDrawable.Orientation.TL_BR,
+                          new int[]{Color.parseColor("#F512131A"), Color.parseColor("#FA09090D")});
+                  bg.setCornerRadius(24 * density);
+                  bg.setStroke((int) Math.max(1, 1.1f * density), Color.parseColor("#42FFFFFF"));
+                  rootCard.setBackground(bg);
+
+                  // BARIS UTAMA MEMANJANG (Mirip Dynamic Island Web Nocty)
+                  LinearLayout topRow = new LinearLayout(this);
+                  topRow.setOrientation(LinearLayout.HORIZONTAL);
+                  topRow.setGravity(Gravity.CENTER_VERTICAL);
+                  topRow.setLayoutParams(new LinearLayout.LayoutParams(
+                          LinearLayout.LayoutParams.MATCH_PARENT,
+                          LinearLayout.LayoutParams.WRAP_CONTENT));
 
                   coverImage = new ImageView(this);
                   LinearLayout.LayoutParams coverParams = new LinearLayout.LayoutParams(coverSize, coverSize);
-                  coverParams.setMarginEnd((int) (8 * density));
+                  coverParams.setMarginEnd((int) (10 * density));
                   coverImage.setLayoutParams(coverParams);
                   Bitmap defaultIcon = BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher);
-                  coverImage.setImageBitmap(getRoundedBitmap(defaultIcon, coverSize, coverSize, coverSize / 2f));
+                  coverImage.setImageBitmap(getRoundedBitmap(defaultIcon, coverSize, coverSize, 9 * density));
 
                   LinearLayout textCol = new LinearLayout(this);
                   textCol.setOrientation(LinearLayout.VERTICAL);
                   textCol.setGravity(Gravity.CENTER_VERTICAL);
+                  LinearLayout.LayoutParams textColParams = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                  textColParams.setMarginEnd((int) (8 * density));
+                  textCol.setLayoutParams(textColParams);
 
                   titleView = new TextView(this);
                   titleView.setTextColor(Color.WHITE);
                   titleView.setTypeface(Typeface.DEFAULT_BOLD);
-                  titleView.setTextSize(11f);
+                  titleView.setTextSize(12f);
                   titleView.setMaxLines(1);
-                  titleView.setMaxWidth(maxTextWidth);
                   titleView.setEllipsize(TextUtils.TruncateAt.END);
                   titleView.setText("Nocty");
 
-                  lyricView = new TextView(this);
-                  lyricView.setTextColor(Color.parseColor("#A8FFFFFF"));
-                  lyricView.setTextSize(9.5f);
-                  lyricView.setMaxLines(1);
-                  lyricView.setMaxWidth(maxTextWidth);
-                  lyricView.setEllipsize(TextUtils.TruncateAt.END);
-                  lyricView.setVisibility(View.GONE);
+                  subtitleView = new TextView(this);
+                  subtitleView.setTextColor(Color.parseColor("#B0FFFFFF"));
+                  subtitleView.setTextSize(10f);
+                  subtitleView.setMaxLines(1);
+                  subtitleView.setEllipsize(TextUtils.TruncateAt.END);
+                  subtitleView.setText("Memutar musik");
 
                   textCol.addView(titleView);
-                  textCol.addView(lyricView);
+                  textCol.addView(subtitleView);
 
+                  // Visualizer Equalizer 3-Bar
                   LinearLayout eqContainer = new LinearLayout(this);
                   eqContainer.setOrientation(LinearLayout.HORIZONTAL);
                   eqContainer.setGravity(Gravity.CENTER_VERTICAL);
                   LinearLayout.LayoutParams eqBoxParams = new LinearLayout.LayoutParams(
                           LinearLayout.LayoutParams.WRAP_CONTENT,
                           (int) (16 * density));
-                  eqBoxParams.setMarginStart((int) (10 * density));
+                  eqBoxParams.setMarginEnd((int) (8 * density));
                   eqContainer.setLayoutParams(eqBoxParams);
 
                   for (int i = 0; i < 3; i++) {
@@ -634,8 +673,8 @@ jobs:
                       bar.setBackground(barBg);
                       LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
                               (int) (2.5f * density),
-                              (int) ((8 + i * 3) * density));
-                      if (i > 0) bp.setMarginStart((int) (2 * density));
+                              (int) ((7 + i * 3) * density));
+                      if (i > 0) bp.setMarginStart((int) (2.2f * density));
                       bar.setLayoutParams(bp);
                       eqBars[i] = bar;
                       eqContainer.addView(bar);
@@ -645,6 +684,7 @@ jobs:
                   eqAnimator.setDuration(900);
                   eqAnimator.setRepeatCount(ValueAnimator.INFINITE);
                   eqAnimator.addUpdateListener(anim -> {
+                      if (!currentPlayingState) return;
                       float phase = (float) anim.getAnimatedValue();
                       for (int i = 0; i < 3; i++) {
                           double wave = Math.abs(Math.sin(phase + i * 1.1));
@@ -655,9 +695,103 @@ jobs:
                   });
                   eqAnimator.start();
 
-                  rootPill.addView(coverImage);
-                  rootPill.addView(textCol);
-                  rootPill.addView(eqContainer);
+                  // Tombol Panah Dropdown (⌄)
+                  chevronView = new TextView(this);
+                  chevronView.setText("⌄");
+                  chevronView.setTextColor(Color.parseColor("#CCFFFFFF"));
+                  chevronView.setTextSize(15f);
+                  chevronView.setTypeface(Typeface.DEFAULT_BOLD);
+                  chevronView.setGravity(Gravity.CENTER);
+                  LinearLayout.LayoutParams chevParams = new LinearLayout.LayoutParams((int) (26 * density), (int) (26 * density));
+                  chevronView.setLayoutParams(chevParams);
+
+                  topRow.addView(coverImage);
+                  topRow.addView(textCol);
+                  topRow.addView(eqContainer);
+                  topRow.addView(chevronView);
+
+                  // PANEL DROPDOWN EXPANDED (Terbuka mulus saat diklik)
+                  expandedSection = new LinearLayout(this);
+                  expandedSection.setOrientation(LinearLayout.VERTICAL);
+                  expandedSection.setVisibility(View.GONE);
+                  expandedSection.setAlpha(0f);
+                  LinearLayout.LayoutParams expParams = new LinearLayout.LayoutParams(
+                          LinearLayout.LayoutParams.MATCH_PARENT,
+                          0);
+                  expandedSection.setLayoutParams(expParams);
+
+                  View divider = new View(this);
+                  divider.setBackgroundColor(Color.parseColor("#1FFFFFFF"));
+                  LinearLayout.LayoutParams divParams = new LinearLayout.LayoutParams(
+                          LinearLayout.LayoutParams.MATCH_PARENT,
+                          (int) Math.max(1, 0.8f * density));
+                  divParams.topMargin = (int) (8 * density);
+                  divParams.bottomMargin = (int) (8 * density);
+                  divider.setLayoutParams(divParams);
+
+                  expandedLyricView = new TextView(this);
+                  expandedLyricView.setTextColor(Color.parseColor("#D9FFFFFF"));
+                  expandedLyricView.setTextSize(11f);
+                  expandedLyricView.setMaxLines(1);
+                  expandedLyricView.setEllipsize(TextUtils.TruncateAt.END);
+                  expandedLyricView.setGravity(Gravity.CENTER);
+                  expandedLyricView.setText("Lirik sinkron aktif");
+
+                  expandedProgress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+                  expandedProgress.setMax(100);
+                  expandedProgress.setProgress(35);
+                  LinearLayout.LayoutParams progParams = new LinearLayout.LayoutParams(
+                          LinearLayout.LayoutParams.MATCH_PARENT,
+                          (int) (3 * density));
+                  progParams.topMargin = (int) (8 * density);
+                  progParams.bottomMargin = (int) (8 * density);
+                  expandedProgress.setLayoutParams(progParams);
+
+                  LinearLayout controlsRow = new LinearLayout(this);
+                  controlsRow.setOrientation(LinearLayout.HORIZONTAL);
+                  controlsRow.setGravity(Gravity.CENTER_VERTICAL);
+
+                  TextView openAppBtn = new TextView(this);
+                  openAppBtn.setText("Buka Nocty ↗");
+                  openAppBtn.setTextColor(Color.WHITE);
+                  openAppBtn.setTextSize(10.5f);
+                  openAppBtn.setTypeface(Typeface.DEFAULT_BOLD);
+                  GradientDrawable pillBtnBg = new GradientDrawable();
+                  pillBtnBg.setColor(Color.parseColor("#24FFFFFF"));
+                  pillBtnBg.setCornerRadius(99f);
+                  openAppBtn.setBackground(pillBtnBg);
+                  openAppBtn.setPadding((int) (11 * density), (int) (5 * density), (int) (11 * density), (int) (5 * density));
+                  openAppBtn.setOnClickListener(v -> openMainApp());
+
+                  View spacer = new View(this);
+                  spacer.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+
+                  ImageButton btnPrev = createMediaBtn(android.R.drawable.ic_media_previous, density, false);
+                  btnPrev.setOnClickListener(v -> NoctyNativeBridge.dispatchJsEvent("nocty-native-prev"));
+
+                  btnPlayPause = createMediaBtn(android.R.drawable.ic_media_pause, density, true);
+                  LinearLayout.LayoutParams ppParams = new LinearLayout.LayoutParams((int) (36 * density), (int) (36 * density));
+                  ppParams.setMarginStart((int) (12 * density));
+                  ppParams.setMarginEnd((int) (12 * density));
+                  btnPlayPause.setLayoutParams(ppParams);
+                  btnPlayPause.setOnClickListener(v -> NoctyNativeBridge.dispatchJsEvent("nocty-native-toggle"));
+
+                  ImageButton btnNext = createMediaBtn(android.R.drawable.ic_media_next, density, false);
+                  btnNext.setOnClickListener(v -> NoctyNativeBridge.dispatchJsEvent("nocty-native-next"));
+
+                  controlsRow.addView(openAppBtn);
+                  controlsRow.addView(spacer);
+                  controlsRow.addView(btnPrev);
+                  controlsRow.addView(btnPlayPause);
+                  controlsRow.addView(btnNext);
+
+                  expandedSection.addView(divider);
+                  expandedSection.addView(expandedLyricView);
+                  expandedSection.addView(expandedProgress);
+                  expandedSection.addView(controlsRow);
+
+                  rootCard.addView(topRow);
+                  rootCard.addView(expandedSection);
 
                   int layoutFlag = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                           ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -668,7 +802,7 @@ jobs:
                           | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
 
                   params = new WindowManager.LayoutParams(
-                          WindowManager.LayoutParams.WRAP_CONTENT,
+                          pillWidth,
                           WindowManager.LayoutParams.WRAP_CONTENT,
                           layoutFlag,
                           windowFlags,
@@ -681,12 +815,17 @@ jobs:
 
                   SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
                   params.x = prefs.getInt("offset_x", 0);
-                  params.y = prefs.getInt("offset_y", getAdaptiveTopOffset());
+                  params.y = prefs.getInt("offset_y", getSafeCameraTopOffset());
 
-                  rootPill.setOnTouchListener(new View.OnTouchListener() {
+                  // Klik sampul kiri untuk langsung masuk ke aplikasi
+                  coverImage.setOnClickListener(v -> openMainApp());
+
+                  // Drag & Klik halus untuk toggle dropdown tanpa patah-patah
+                  topRow.setOnTouchListener(new View.OnTouchListener() {
                       private int initialX, initialY;
                       private float initialTouchX, initialTouchY;
                       private long touchStartTime;
+                      private boolean moved;
 
                       @Override
                       public boolean onTouch(View v, MotionEvent event) {
@@ -697,21 +836,26 @@ jobs:
                                   initialTouchX = event.getRawX();
                                   initialTouchY = event.getRawY();
                                   touchStartTime = System.currentTimeMillis();
+                                  moved = false;
                                   return true;
                               case MotionEvent.ACTION_MOVE:
-                                  params.x = initialX + (int) (event.getRawX() - initialTouchX);
-                                  params.y = Math.max(0, initialY + (int) (event.getRawY() - initialTouchY));
-                                  windowManager.updateViewLayout(rootPill, params);
+                                  float dx = event.getRawX() - initialTouchX;
+                                  float dy = event.getRawY() - initialTouchY;
+                                  if (Math.abs(dx) > 8 || Math.abs(dy) > 8) moved = true;
+                                  if (moved) {
+                                      params.x = initialX + (int) dx;
+                                      params.y = Math.max(0, initialY + (int) dy);
+                                      windowManager.updateViewLayout(rootCard, params);
+                                  }
                                   return true;
                               case MotionEvent.ACTION_UP:
-                                  prefs.edit()
-                                       .putInt("offset_x", params.x)
-                                       .putInt("offset_y", params.y)
-                                       .apply();
-                                  if (System.currentTimeMillis() - touchStartTime < 200) {
-                                      Intent openIntent = new Intent(NoctyOverlayService.this, MainActivity.class);
-                                      openIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                                      startActivity(openIntent);
+                                  if (moved) {
+                                      prefs.edit()
+                                           .putInt("offset_x", params.x)
+                                           .putInt("offset_y", params.y)
+                                           .apply();
+                                  } else if (System.currentTimeMillis() - touchStartTime < 300) {
+                                      toggleDropdownSmooth(density);
                                   }
                                   return true;
                           }
@@ -719,7 +863,81 @@ jobs:
                       }
                   });
 
-                  windowManager.addView(rootPill, params);
+                  windowManager.addView(rootCard, params);
+              }
+
+              private ImageButton createMediaBtn(int iconRes, float density, boolean isPrimary) {
+                  ImageButton btn = new ImageButton(this);
+                  btn.setImageResource(iconRes);
+                  btn.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                  if (isPrimary) {
+                      GradientDrawable circle = new GradientDrawable();
+                      circle.setShape(GradientDrawable.OVAL);
+                      circle.setColor(Color.WHITE);
+                      btn.setBackground(circle);
+                      btn.setColorFilter(Color.parseColor("#09090D"));
+                      int p = (int) (8 * density);
+                      btn.setPadding(p, p, p, p);
+                  } else {
+                      btn.setBackgroundColor(Color.TRANSPARENT);
+                      btn.setColorFilter(Color.parseColor("#E6FFFFFF"));
+                      int sz = (int) (32 * density);
+                      btn.setLayoutParams(new LinearLayout.LayoutParams(sz, sz));
+                      int p = (int) (5 * density);
+                      btn.setPadding(p, p, p, p);
+                  }
+                  return btn;
+              }
+
+              private void toggleDropdownSmooth(float density) {
+                  if (isAnimating) return;
+                  isAnimating = true;
+                  final boolean expanding = !isExpanded;
+                  final int targetHeight = (int) (96 * density);
+                  final int startHeight = expanding ? 0 : targetHeight;
+                  final int endHeight = expanding ? targetHeight : 0;
+
+                  if (expanding) {
+                      expandedSection.setVisibility(View.VISIBLE);
+                  }
+
+                  chevronView.animate()
+                          .rotation(expanding ? 180f : 0f)
+                          .setDuration(240)
+                          .setInterpolator(new DecelerateInterpolator())
+                          .start();
+
+                  ValueAnimator animator = ValueAnimator.ofInt(startHeight, endHeight);
+                  animator.setDuration(250);
+                  animator.setInterpolator(new DecelerateInterpolator(1.6f));
+                  animator.addUpdateListener(anim -> {
+                      int val = (int) anim.getAnimatedValue();
+                      LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) expandedSection.getLayoutParams();
+                      lp.height = val;
+                      expandedSection.setLayoutParams(lp);
+                      float fraction = targetHeight > 0 ? (float) val / targetHeight : 0f;
+                      expandedSection.setAlpha(fraction);
+                      if (windowManager != null && rootCard.isAttachedToWindow()) {
+                          windowManager.updateViewLayout(rootCard, params);
+                      }
+                  });
+                  animator.addListener(new AnimatorListenerAdapter() {
+                      @Override
+                      public void onAnimationEnd(Animator animation) {
+                          isExpanded = expanding;
+                          isAnimating = false;
+                          if (!expanding) {
+                              expandedSection.setVisibility(View.GONE);
+                          }
+                      }
+                  });
+                  animator.start();
+              }
+
+              private void openMainApp() {
+                  Intent openIntent = new Intent(this, MainActivity.class);
+                  openIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                  startActivity(openIntent);
               }
 
               @Override
@@ -730,11 +948,13 @@ jobs:
                       String lyric = intent.getStringExtra("lyric");
                       String coverUrl = intent.getStringExtra("coverUrl");
                       boolean isMvMode = "mv".equalsIgnoreCase(intent.getStringExtra("visualMode"));
+                      currentPlayingState = intent.getBooleanExtra("isPlaying", true);
+                      int progressPct = intent.getIntExtra("progressPct", 35);
 
                       float density = getResources().getDisplayMetrics().density;
-                      int outH = (int) (26 * density);
-                      int outW = isMvMode ? (int) (42 * density) : outH;
-                      float radius = isMvMode ? (7 * density) : (outH / 2f);
+                      int outH = (int) (30 * density);
+                      int outW = isMvMode ? (int) (48 * density) : outH;
+                      float radius = 9 * density;
 
                       LinearLayout.LayoutParams cp = (LinearLayout.LayoutParams) coverImage.getLayoutParams();
                       if (cp.width != outW || cp.height != outH) {
@@ -743,14 +963,20 @@ jobs:
                           coverImage.setLayoutParams(cp);
                       }
 
-                      if (title != null) {
-                          titleView.setText(title + (artist != null && !artist.isEmpty() ? " • " + artist : ""));
-                      }
+                      if (title != null) titleView.setText(title);
                       if (lyric != null && !lyric.trim().isEmpty()) {
-                          lyricView.setText(lyric);
-                          lyricView.setVisibility(View.VISIBLE);
-                      } else {
-                          lyricView.setVisibility(View.GONE);
+                          subtitleView.setText(lyric.trim());
+                          expandedLyricView.setText("“" + lyric.trim() + "”");
+                      } else if (artist != null) {
+                          subtitleView.setText(artist);
+                          expandedLyricView.setText(artist);
+                      }
+
+                      expandedProgress.setProgress(Math.max(0, Math.min(100, progressPct)));
+                      if (btnPlayPause != null) {
+                          btnPlayPause.setImageResource(currentPlayingState
+                                  ? android.R.drawable.ic_media_pause
+                                  : android.R.drawable.ic_media_play);
                       }
 
                       if (coverUrl != null && !coverUrl.isEmpty()) {
@@ -787,8 +1013,8 @@ jobs:
               @Override
               public void onDestroy() {
                   if (eqAnimator != null) eqAnimator.cancel();
-                  if (rootPill != null && windowManager != null) {
-                      try { windowManager.removeView(rootPill); } catch (Exception ignored) {}
+                  if (rootCard != null && windowManager != null) {
+                      try { windowManager.removeView(rootCard); } catch (Exception ignored) {}
                   }
                   executor.shutdownNow();
                   super.onDestroy();
@@ -997,6 +1223,8 @@ jobs:
                           overlayIntent.putExtra("lyric", lyric);
                           overlayIntent.putExtra("coverUrl", coverUrl);
                           overlayIntent.putExtra("visualMode", visualMode);
+                          overlayIntent.putExtra("isPlaying", isPlaying);
+                          overlayIntent.putExtra("progressPct", progressPct);
                           activityRef.startService(overlayIntent);
                       } else if (!isPlaying) {
                           activityRef.stopService(new Intent(activityRef, NoctyOverlayService.class));
@@ -1052,6 +1280,7 @@ jobs:
               public void onStop() {
                   super.onStop();
                   keepWebAudioAlive();
+                  NoctyNativeBridge.dispatchJsEvent("nocty-app-background");
               }
 
               private void keepWebAudioAlive() {
