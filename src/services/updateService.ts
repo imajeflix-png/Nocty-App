@@ -46,6 +46,13 @@ export const APP_VERSION_TAG = `v${APP_VERSION}`;
 
 const GITHUB_RELEASES_LATEST_API =
   'https://api.github.com/repos/imajeflix-png/Nocty-App/releases/latest';
+const RAW_PACKAGE_JSON_FALLBACK_BASE =
+  'https://raw.githubusercontent.com/imajeflix-png/Nocty-App/main/package.json';
+const GITHUB_RELEASES_LATEST_WEB =
+  'https://github.com/imajeflix-png/Nocty-App/releases/latest';
+
+const RELEASE_ETAG_STORAGE_KEY = 'nocty_app_release_etag';
+const RELEASE_CACHE_STORAGE_KEY = 'nocty_app_release_cache_v1';
 
 export interface NoctyReleaseUpdate {
   version: string;
@@ -63,6 +70,68 @@ export interface UpdateCheckResult {
   latestVersion: string;
   update: NoctyReleaseUpdate | null;
   error?: string;
+}
+
+interface CachedReleasePayload {
+  version: string;
+  draft: boolean;
+  update: NoctyReleaseUpdate;
+}
+
+function loadSavedReleaseEtag(): string | null {
+  try {
+    const val = localStorage.getItem(RELEASE_ETAG_STORAGE_KEY);
+    return val && val.trim() ? val.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveReleaseEtag(etag: string): void {
+  try {
+    localStorage.setItem(RELEASE_ETAG_STORAGE_KEY, etag.trim());
+  } catch {
+    // Ignore storage restriction
+  }
+}
+
+function clearSavedReleaseEtag(): void {
+  try {
+    localStorage.removeItem(RELEASE_ETAG_STORAGE_KEY);
+  } catch {
+    // Ignore
+  }
+}
+
+function loadCachedReleasePayload(): CachedReleasePayload | null {
+  try {
+    const raw = localStorage.getItem(RELEASE_CACHE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CachedReleasePayload>;
+    if (
+      !parsed ||
+      typeof parsed.version !== 'string' ||
+      !parsed.update ||
+      typeof parsed.update.version !== 'string'
+    ) {
+      return null;
+    }
+    return {
+      version: normalizeVersionString(parsed.version),
+      draft: Boolean(parsed.draft),
+      update: parsed.update,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveCachedReleasePayload(payload: CachedReleasePayload): void {
+  try {
+    localStorage.setItem(RELEASE_CACHE_STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore storage restriction
+  }
 }
 
 function parseSemverTuple(raw: string): [number, number, number] {
@@ -116,6 +185,97 @@ interface GitHubLatestReleaseResponse {
   assets?: GitHubReleaseAsset[];
 }
 
+function evaluateCachedReleaseResult(
+  cached: CachedReleasePayload,
+  normalizedCurrent: string
+): UpdateCheckResult {
+  const latestVersion = normalizeVersionString(cached.version) || normalizedCurrent;
+  const hasUpdate = !cached.draft && isNewerVersion(latestVersion, normalizedCurrent);
+  return {
+    hasUpdate,
+    currentVersion: normalizedCurrent,
+    latestVersion,
+    update: hasUpdate ? cached.update : null,
+  };
+}
+
+async function checkUpdatesViaRawPackageJson(
+  normalizedCurrent: string,
+  primaryError: string
+): Promise<UpdateCheckResult> {
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 8000);
+
+  try {
+    const fallbackUrl = `${RAW_PACKAGE_JSON_FALLBACK_BASE}?t=${Date.now()}`;
+    const res = await fetch(fallbackUrl, {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+      },
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+
+    if (!res.ok) {
+      return {
+        hasUpdate: false,
+        currentVersion: normalizedCurrent,
+        latestVersion: normalizedCurrent,
+        update: null,
+        error: primaryError || `HTTP ${res.status}`,
+      };
+    }
+
+    const pkgJson = (await res.json()) as { version?: unknown };
+    const latestVersion = normalizeVersionString(String(pkgJson?.version || ''));
+    if (!latestVersion) {
+      return {
+        hasUpdate: false,
+        currentVersion: normalizedCurrent,
+        latestVersion: normalizedCurrent,
+        update: null,
+        error: primaryError || 'Versi tidak valid',
+      };
+    }
+
+    const hasUpdate = isNewerVersion(latestVersion, normalizedCurrent);
+    if (!hasUpdate) {
+      return {
+        hasUpdate: false,
+        currentVersion: normalizedCurrent,
+        latestVersion,
+        update: null,
+      };
+    }
+
+    return {
+      hasUpdate: true,
+      currentVersion: normalizedCurrent,
+      latestVersion,
+      update: {
+        version: latestVersion,
+        tagName: `v${latestVersion}`,
+        title: `Nocty v${latestVersion}`,
+        changelog:
+          'Pembaruan versi terbaru tersedia. Ketuk tombol di bawah untuk membuka dan mengunduh rilisan terbaru Nocty.',
+        apkUrl: GITHUB_RELEASES_LATEST_WEB,
+        releaseUrl: GITHUB_RELEASES_LATEST_WEB,
+      },
+    };
+  } catch (err) {
+    return {
+      hasUpdate: false,
+      currentVersion: normalizedCurrent,
+      latestVersion: normalizedCurrent,
+      update: null,
+      error: primaryError || (err instanceof Error ? err.message : 'Network error'),
+    };
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
+}
+
 export async function checkForNoctyUpdates(
   currentVersion: string = getCurrentAppVersion()
 ): Promise<UpdateCheckResult> {
@@ -123,33 +283,43 @@ export async function checkForNoctyUpdates(
   const controller = new AbortController();
   const timeoutId = window.setTimeout(() => controller.abort(), 10000);
 
+  const savedEtag = loadSavedReleaseEtag();
+  const cachedRelease = loadCachedReleasePayload();
+
   try {
+    const headers: Record<string, string> = {
+      Accept: 'application/vnd.github+json',
+    };
+    if (savedEtag && cachedRelease) {
+      headers['If-None-Match'] = savedEtag;
+    }
+
     const response = await fetch(GITHUB_RELEASES_LATEST_API, {
       method: 'GET',
-      headers: {
-        Accept: 'application/vnd.github+json',
-      },
+      headers,
       cache: 'no-store',
       signal: controller.signal,
     });
 
+    if (response.status === 304) {
+      if (cachedRelease) {
+        return evaluateCachedReleaseResult(cachedRelease, normalizedCurrent);
+      }
+      clearSavedReleaseEtag();
+      return await checkUpdatesViaRawPackageJson(normalizedCurrent, 'Cache rilis tidak tersedia');
+    }
+
     if (response.status === 404) {
-      return {
-        hasUpdate: false,
-        currentVersion: normalizedCurrent,
-        latestVersion: normalizedCurrent,
-        update: null,
-      };
+      return await checkUpdatesViaRawPackageJson(normalizedCurrent, '');
     }
 
     if (!response.ok) {
-      return {
-        hasUpdate: false,
-        currentVersion: normalizedCurrent,
-        latestVersion: normalizedCurrent,
-        update: null,
-        error: `HTTP ${response.status}`,
-      };
+      return await checkUpdatesViaRawPackageJson(normalizedCurrent, `HTTP ${response.status}`);
+    }
+
+    const responseEtag = response.headers.get('ETag') || response.headers.get('etag');
+    if (responseEtag) {
+      saveReleaseEtag(responseEtag);
     }
 
     const data = (await response.json()) as GitHubLatestReleaseResponse;
@@ -164,17 +334,6 @@ export async function checkForNoctyUpdates(
     }
 
     const latestVersion = normalizeVersionString(rawTag);
-    const hasUpdate = !data.draft && isNewerVersion(rawTag, normalizedCurrent);
-
-    if (!hasUpdate) {
-      return {
-        hasUpdate: false,
-        currentVersion: normalizedCurrent,
-        latestVersion,
-        update: null,
-      };
-    }
-
     const assets = Array.isArray(data.assets) ? data.assets : [];
     const apkAsset = assets.find(
       (asset) =>
@@ -185,35 +344,34 @@ export async function checkForNoctyUpdates(
 
     const fallbackReleaseUrl = isSafeHttpsUrl(data.html_url)
       ? data.html_url.trim()
-      : 'https://github.com/imajeflix-png/Nocty-App/releases/latest';
+      : GITHUB_RELEASES_LATEST_WEB;
 
     const apkUrl =
       apkAsset && isSafeHttpsUrl(apkAsset.browser_download_url)
         ? apkAsset.browser_download_url.trim()
         : fallbackReleaseUrl;
 
-    return {
-      hasUpdate: true,
-      currentVersion: normalizedCurrent,
-      latestVersion,
-      update: {
-        version: latestVersion,
-        tagName: `v${latestVersion}`,
-        title: String(data.name || `Nocty v${latestVersion}`).trim(),
-        changelog: String(data.body || '').trim(),
-        apkUrl,
-        releaseUrl: fallbackReleaseUrl,
-        publishedAt: data.published_at,
-      },
+    const releaseUpdate: NoctyReleaseUpdate = {
+      version: latestVersion,
+      tagName: `v${latestVersion}`,
+      title: String(data.name || `Nocty v${latestVersion}`).trim(),
+      changelog: String(data.body || '').trim(),
+      apkUrl,
+      releaseUrl: fallbackReleaseUrl,
+      publishedAt: data.published_at,
     };
+
+    const payloadToCache: CachedReleasePayload = {
+      version: latestVersion,
+      draft: Boolean(data.draft),
+      update: releaseUpdate,
+    };
+    saveCachedReleasePayload(payloadToCache);
+
+    return evaluateCachedReleaseResult(payloadToCache, normalizedCurrent);
   } catch (err) {
-    return {
-      hasUpdate: false,
-      currentVersion: normalizedCurrent,
-      latestVersion: normalizedCurrent,
-      update: null,
-      error: err instanceof Error ? err.message : 'Network error',
-    };
+    const errMsg = err instanceof Error ? err.message : 'Network error';
+    return await checkUpdatesViaRawPackageJson(normalizedCurrent, errMsg);
   } finally {
     window.clearTimeout(timeoutId);
   }
