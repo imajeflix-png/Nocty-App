@@ -166,7 +166,7 @@ jobs:
           }
           EOF
 
-      - name: Inject Background Audio Lock, Media Notification, Web-Style Dynamic Island & Bridge
+      - name: Inject Xiaomi Background Audio Fix, Status-Bar Dynamic Island & Lock Screen Media
         env:
           VER_NAME: ${{ steps.ver.outputs.version }}
         run: |
@@ -192,6 +192,7 @@ jobs:
               "android.permission.POST_NOTIFICATIONS",
               "android.permission.SYSTEM_ALERT_WINDOW",
               "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
+              "android.permission.MODIFY_AUDIO_SETTINGS",
               "android.permission.CAMERA",
               "android.permission.VIBRATE",
               "android.permission.READ_MEDIA_AUDIO",
@@ -267,7 +268,7 @@ jobs:
           import java.util.concurrent.Executors;
 
           public class NoctyMediaService extends Service {
-              public static final String CHANNEL_ID = "nocty_media_fullbleed_v6";
+              public static final String CHANNEL_ID = "nocty_media_fullbleed_v7";
               public static final String ACTION_PLAY_PAUSE = "NOCTY_ACTION_PLAY_PAUSE";
               public static final String ACTION_NEXT = "NOCTY_ACTION_NEXT";
               public static final String ACTION_PREV = "NOCTY_ACTION_PREV";
@@ -310,6 +311,10 @@ jobs:
                       public void onSkipToNext() { NoctyNativeBridge.dispatchJsEvent("nocty-native-next"); }
                       @Override
                       public void onSkipToPrevious() { NoctyNativeBridge.dispatchJsEvent("nocty-native-prev"); }
+                      @Override
+                      public void onSeekTo(long pos) {
+                          NoctyNativeBridge.dispatchJsScript("window.dispatchEvent(new CustomEvent('nocty-native-seek', { detail: " + pos + " }));");
+                      }
                   });
                   mediaSession.setActive(true);
               }
@@ -337,6 +342,8 @@ jobs:
                   final String coverUrl = intent != null && intent.hasExtra("coverUrl") ? intent.getStringExtra("coverUrl") : "";
                   final String visualMode = intent != null && intent.hasExtra("visualMode") ? intent.getStringExtra("visualMode") : "cover";
                   final int progressPct = intent != null ? intent.getIntExtra("progressPct", 0) : 0;
+                  final long currentMs = intent != null ? intent.getLongExtra("currentMs", -1L) : -1L;
+                  final long durationMs = intent != null ? intent.getLongExtra("durationMs", -1L) : -1L;
 
                   Bitmap initialArt = getFallbackBitmap();
                   if (coverUrl != null && !coverUrl.isEmpty()) {
@@ -351,7 +358,7 @@ jobs:
                       }
                   }
 
-                  postFullBleedMediaNotification(title, artist, isPlaying, lyric, visualMode, progressPct, initialArt);
+                  postFullBleedMediaNotification(title, artist, isPlaying, lyric, visualMode, progressPct, currentMs, durationMs, initialArt);
 
                   if (coverUrl != null && !coverUrl.isEmpty() && !coverUrl.startsWith("data:image") && !coverUrl.equals(lastCoverUrl)) {
                       lastCoverUrl = coverUrl;
@@ -359,7 +366,7 @@ jobs:
                           Bitmap downloaded = downloadArtwork(coverUrl);
                           if (downloaded != null) {
                               cachedArtwork = downloaded;
-                              mainHandler.post(() -> postFullBleedMediaNotification(title, artist, isPlaying, lyric, visualMode, progressPct, downloaded));
+                              mainHandler.post(() -> postFullBleedMediaNotification(title, artist, isPlaying, lyric, visualMode, progressPct, currentMs, durationMs, downloaded));
                           }
                       });
                   }
@@ -398,21 +405,24 @@ jobs:
               }
 
               private void postFullBleedMediaNotification(String title, String artist, boolean isPlaying,
-                                                          String lyric, String visualMode, int progressPct, Bitmap artwork) {
+                                                          String lyric, String visualMode, int progressPct,
+                                                          long rawCurrentMs, long rawDurationMs, Bitmap artwork) {
                   boolean isMvMode = "mv".equalsIgnoreCase(visualMode);
                   String subtitle = artist;
                   if (lyric != null && !lyric.trim().isEmpty()) {
                       subtitle = artist + " • " + lyric.trim();
                   }
 
-                  long durationMs = 100000L;
-                  long positionMs = Math.max(0L, Math.min(100L, progressPct)) * 1000L;
+                  long realDuration = rawDurationMs > 0 ? rawDurationMs : 210000L;
+                  long realPosition = rawCurrentMs >= 0
+                          ? Math.min(rawCurrentMs, realDuration)
+                          : (long) ((Math.max(0, Math.min(100, progressPct)) / 100.0) * realDuration);
 
                   MediaMetadataCompat.Builder metaBuilder = new MediaMetadataCompat.Builder()
                           .putString(MediaMetadataCompat.METADATA_KEY_TITLE, title)
                           .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, subtitle)
                           .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, isMvMode ? "Nocty Official MV" : "Nocty")
-                          .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, durationMs);
+                          .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, realDuration);
                   if (artwork != null) {
                       metaBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, artwork);
                       metaBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_ART, artwork);
@@ -423,8 +433,8 @@ jobs:
                   PlaybackStateCompat playbackState = new PlaybackStateCompat.Builder()
                           .setActions(PlaybackStateCompat.ACTION_PLAY | PlaybackStateCompat.ACTION_PAUSE |
                                       PlaybackStateCompat.ACTION_PLAY_PAUSE | PlaybackStateCompat.ACTION_SKIP_TO_NEXT |
-                                      PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS)
-                          .setState(state, positionMs, isPlaying ? 1.0f : 0.0f)
+                                      PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS | PlaybackStateCompat.ACTION_SEEK_TO)
+                          .setState(state, realPosition, isPlaying ? 1.0f : 0.0f)
                           .build();
                   mediaSession.setPlaybackState(playbackState);
 
@@ -511,6 +521,7 @@ jobs:
           import android.app.Service;
           import android.content.Intent;
           import android.content.SharedPreferences;
+          import android.content.res.ColorStateList;
           import android.graphics.Bitmap;
           import android.graphics.BitmapFactory;
           import android.graphics.BitmapShader;
@@ -543,38 +554,49 @@ jobs:
           import java.io.InputStream;
           import java.net.HttpURLConnection;
           import java.net.URL;
+          import java.util.Locale;
           import java.util.concurrent.ExecutorService;
           import java.util.concurrent.Executors;
 
           public class NoctyOverlayService extends Service {
-              private static final String PREFS_NAME = "nocty_island_webstyle_v2";
+              private static final String PREFS_NAME = "nocty_statusbar_island_v3";
               private WindowManager windowManager;
               private LinearLayout rootCard;
-              private ImageView coverImage;
-              private TextView titleView;
-              private TextView subtitleView;
-              private TextView chevronView;
-              private View[] eqBars = new View[3];
+
+              // Compact Status-Bar Pill Views
+              private LinearLayout compactRow;
+              private ImageView compactCover;
+              private TextView compactTimer;
+              private View[] eqBars = new View[4];
               private ValueAnimator eqAnimator;
 
+              // Expanded iOS Dynamic Island Views
               private LinearLayout expandedSection;
-              private TextView expandedLyricView;
+              private ImageView expandedCover;
+              private TextView expandedTitle;
+              private TextView expandedArtist;
+              private TextView timeElapsedView;
+              private TextView timeRemainingView;
               private ProgressBar expandedProgress;
               private ImageButton btnPlayPause;
+
               private boolean isExpanded = false;
               private boolean isAnimating = false;
               private boolean currentPlayingState = true;
+              private int compactWidthPx;
+              private int expandedWidthPx;
+              private int compactOffsetX;
+              private int compactOffsetY;
 
               private WindowManager.LayoutParams params;
               private final ExecutorService executor = Executors.newSingleThreadExecutor();
               private final Handler mainHandler = new Handler(Looper.getMainLooper());
               private String lastCoverUrl = "";
 
-              private int getSafeCameraTopOffset() {
+              private int getStatusBarCenterY(int pillHeightPx) {
                   int resId = getResources().getIdentifier("status_bar_height", "dimen", "android");
                   int statusBarHeight = resId > 0 ? getResources().getDimensionPixelSize(resId) : 84;
-                  // Tempatkan kapsul memanjang tepat di bawah area kamera punch-hole / status bar
-                  return statusBarHeight + (int) (6 * getResources().getDisplayMetrics().density);
+                  return Math.max(4, (statusBarHeight - pillHeightPx) / 2);
               }
 
               private Bitmap getRoundedBitmap(Bitmap src, int outW, int outH, float radiusPx) {
@@ -588,6 +610,14 @@ jobs:
                   return output;
               }
 
+              private String formatTime(long ms) {
+                  if (ms < 0) ms = 0;
+                  long totalSec = ms / 1000L;
+                  long mins = totalSec / 60L;
+                  long secs = totalSec % 60L;
+                  return String.format(Locale.US, "%d:%02d", mins, secs);
+              }
+
               @Override
               public void onCreate() {
                   super.onCreate();
@@ -599,198 +629,239 @@ jobs:
                   windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
                   DisplayMetrics dm = getResources().getDisplayMetrics();
                   float density = dm.density;
-                  int pillWidth = (int) (dm.widthPixels * 0.88f);
-                  int coverSize = (int) (30 * density);
+
+                  // Lebar compact ramping (148dp) agar menyatu rapi di area kamera status bar tanpa menabrak jam & baterai
+                  compactWidthPx = (int) (148 * density);
+                  expandedWidthPx = (int) (dm.widthPixels * 0.90f);
+                  int compactHeightPx = (int) (30 * density);
+                  int smallCoverSize = (int) (20 * density);
+                  int largeCoverSize = (int) (50 * density);
 
                   rootCard = new LinearLayout(this);
                   rootCard.setOrientation(LinearLayout.VERTICAL);
                   rootCard.setLayerType(View.LAYER_TYPE_HARDWARE, null);
-                  rootCard.setPadding((int) (12 * density), (int) (7 * density), (int) (12 * density), (int) (7 * density));
-                  rootCard.setElevation(18 * density);
+                  rootCard.setElevation(20 * density);
 
-                  GradientDrawable bg = new GradientDrawable(
-                          GradientDrawable.Orientation.TL_BR,
-                          new int[]{Color.parseColor("#F512131A"), Color.parseColor("#FA09090D")});
-                  bg.setCornerRadius(24 * density);
-                  bg.setStroke((int) Math.max(1, 1.1f * density), Color.parseColor("#42FFFFFF"));
+                  GradientDrawable bg = new GradientDrawable();
+                  bg.setColor(Color.parseColor("#FF000000"));
+                  bg.setCornerRadius(999f);
+                  bg.setStroke((int) Math.max(1, 0.8f * density), Color.parseColor("#33FFFFFF"));
                   rootCard.setBackground(bg);
 
-                  // BARIS UTAMA MEMANJANG (Mirip Dynamic Island Web Nocty)
-                  LinearLayout topRow = new LinearLayout(this);
-                  topRow.setOrientation(LinearLayout.HORIZONTAL);
-                  topRow.setGravity(Gravity.CENTER_VERTICAL);
-                  topRow.setLayoutParams(new LinearLayout.LayoutParams(
+                  // 1. BARIS COMPACT (Menyatu di Status Bar / Kamera)
+                  compactRow = new LinearLayout(this);
+                  compactRow.setOrientation(LinearLayout.HORIZONTAL);
+                  compactRow.setGravity(Gravity.CENTER_VERTICAL);
+                  compactRow.setPadding((int) (6 * density), (int) (5 * density), (int) (8 * density), (int) (5 * density));
+                  compactRow.setLayoutParams(new LinearLayout.LayoutParams(
                           LinearLayout.LayoutParams.MATCH_PARENT,
-                          LinearLayout.LayoutParams.WRAP_CONTENT));
+                          compactHeightPx));
 
-                  coverImage = new ImageView(this);
-                  LinearLayout.LayoutParams coverParams = new LinearLayout.LayoutParams(coverSize, coverSize);
-                  coverParams.setMarginEnd((int) (10 * density));
-                  coverImage.setLayoutParams(coverParams);
+                  compactCover = new ImageView(this);
+                  LinearLayout.LayoutParams ccParams = new LinearLayout.LayoutParams(smallCoverSize, smallCoverSize);
+                  ccParams.setMarginEnd((int) (6 * density));
+                  compactCover.setLayoutParams(ccParams);
                   Bitmap defaultIcon = BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher);
-                  coverImage.setImageBitmap(getRoundedBitmap(defaultIcon, coverSize, coverSize, 9 * density));
+                  compactCover.setImageBitmap(getRoundedBitmap(defaultIcon, smallCoverSize, smallCoverSize, smallCoverSize / 2f));
 
-                  LinearLayout textCol = new LinearLayout(this);
-                  textCol.setOrientation(LinearLayout.VERTICAL);
-                  textCol.setGravity(Gravity.CENTER_VERTICAL);
-                  LinearLayout.LayoutParams textColParams = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-                  textColParams.setMarginEnd((int) (8 * density));
-                  textCol.setLayoutParams(textColParams);
+                  compactTimer = new TextView(this);
+                  compactTimer.setTextColor(Color.parseColor("#4ADE80"));
+                  compactTimer.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+                  compactTimer.setTextSize(10f);
+                  compactTimer.setText("0:00");
 
-                  titleView = new TextView(this);
-                  titleView.setTextColor(Color.WHITE);
-                  titleView.setTypeface(Typeface.DEFAULT_BOLD);
-                  titleView.setTextSize(12f);
-                  titleView.setMaxLines(1);
-                  titleView.setEllipsize(TextUtils.TruncateAt.END);
-                  titleView.setText("Nocty");
+                  View midSpacer = new View(this);
+                  midSpacer.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
 
-                  subtitleView = new TextView(this);
-                  subtitleView.setTextColor(Color.parseColor("#B0FFFFFF"));
-                  subtitleView.setTextSize(10f);
-                  subtitleView.setMaxLines(1);
-                  subtitleView.setEllipsize(TextUtils.TruncateAt.END);
-                  subtitleView.setText("Memutar musik");
-
-                  textCol.addView(titleView);
-                  textCol.addView(subtitleView);
-
-                  // Visualizer Equalizer 3-Bar
+                  // Visualizer 4-Bar
                   LinearLayout eqContainer = new LinearLayout(this);
                   eqContainer.setOrientation(LinearLayout.HORIZONTAL);
                   eqContainer.setGravity(Gravity.CENTER_VERTICAL);
-                  LinearLayout.LayoutParams eqBoxParams = new LinearLayout.LayoutParams(
+                  eqContainer.setLayoutParams(new LinearLayout.LayoutParams(
                           LinearLayout.LayoutParams.WRAP_CONTENT,
-                          (int) (16 * density));
-                  eqBoxParams.setMarginEnd((int) (8 * density));
-                  eqContainer.setLayoutParams(eqBoxParams);
+                          (int) (14 * density)));
 
-                  for (int i = 0; i < 3; i++) {
+                  int[] barColors = new int[]{
+                          Color.parseColor("#A7F3D0"),
+                          Color.parseColor("#34D399"),
+                          Color.parseColor("#6EE7B7"),
+                          Color.parseColor("#A7F3D0")
+                  };
+
+                  for (int i = 0; i < 4; i++) {
                       View bar = new View(this);
                       GradientDrawable barBg = new GradientDrawable();
-                      barBg.setColor(Color.parseColor("#E5E7EB"));
+                      barBg.setColor(barColors[i]);
                       barBg.setCornerRadius(99f);
                       bar.setBackground(barBg);
                       LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
-                              (int) (2.5f * density),
-                              (int) ((7 + i * 3) * density));
-                      if (i > 0) bp.setMarginStart((int) (2.2f * density));
+                              (int) (2.2f * density),
+                              (int) ((5 + (i % 3) * 3) * density));
+                      if (i > 0) bp.setMarginStart((int) (2 * density));
                       bar.setLayoutParams(bp);
                       eqBars[i] = bar;
                       eqContainer.addView(bar);
                   }
 
                   eqAnimator = ValueAnimator.ofFloat(0f, (float) (Math.PI * 2));
-                  eqAnimator.setDuration(900);
+                  eqAnimator.setDuration(850);
                   eqAnimator.setRepeatCount(ValueAnimator.INFINITE);
                   eqAnimator.addUpdateListener(anim -> {
-                      if (!currentPlayingState) return;
+                      if (!currentPlayingState) {
+                          for (int i = 0; i < 4; i++) {
+                              int idleH = (int) (4 * density);
+                              if (eqBars[i].getLayoutParams().height != idleH) {
+                                  eqBars[i].getLayoutParams().height = idleH;
+                                  eqBars[i].requestLayout();
+                              }
+                          }
+                          return;
+                      }
                       float phase = (float) anim.getAnimatedValue();
-                      for (int i = 0; i < 3; i++) {
-                          double wave = Math.abs(Math.sin(phase + i * 1.1));
-                          int h = (int) ((4 + wave * 11) * density);
+                      for (int i = 0; i < 4; i++) {
+                          double wave = Math.abs(Math.sin(phase + i * 0.95));
+                          int h = (int) ((3.5f + wave * 10.5f) * density);
                           eqBars[i].getLayoutParams().height = h;
                           eqBars[i].requestLayout();
                       }
                   });
                   eqAnimator.start();
 
-                  // Tombol Panah Dropdown (⌄)
-                  chevronView = new TextView(this);
-                  chevronView.setText("⌄");
-                  chevronView.setTextColor(Color.parseColor("#CCFFFFFF"));
-                  chevronView.setTextSize(15f);
-                  chevronView.setTypeface(Typeface.DEFAULT_BOLD);
-                  chevronView.setGravity(Gravity.CENTER);
-                  LinearLayout.LayoutParams chevParams = new LinearLayout.LayoutParams((int) (26 * density), (int) (26 * density));
-                  chevronView.setLayoutParams(chevParams);
+                  compactRow.addView(compactCover);
+                  compactRow.addView(compactTimer);
+                  compactRow.addView(midSpacer);
+                  compactRow.addView(eqContainer);
 
-                  topRow.addView(coverImage);
-                  topRow.addView(textCol);
-                  topRow.addView(eqContainer);
-                  topRow.addView(chevronView);
-
-                  // PANEL DROPDOWN EXPANDED (Terbuka mulus saat diklik)
+                  // 2. PANEL EXPANDED (Kartu iOS Island saat diketuk)
                   expandedSection = new LinearLayout(this);
                   expandedSection.setOrientation(LinearLayout.VERTICAL);
                   expandedSection.setVisibility(View.GONE);
                   expandedSection.setAlpha(0f);
-                  LinearLayout.LayoutParams expParams = new LinearLayout.LayoutParams(
+                  expandedSection.setPadding((int) (16 * density), (int) (14 * density), (int) (16 * density), (int) (14 * density));
+                  expandedSection.setLayoutParams(new LinearLayout.LayoutParams(
                           LinearLayout.LayoutParams.MATCH_PARENT,
-                          0);
-                  expandedSection.setLayoutParams(expParams);
+                          LinearLayout.LayoutParams.WRAP_CONTENT));
 
-                  View divider = new View(this);
-                  divider.setBackgroundColor(Color.parseColor("#1FFFFFFF"));
-                  LinearLayout.LayoutParams divParams = new LinearLayout.LayoutParams(
+                  // Header Expanded: Cover Album + Judul/Artis + Tombol Tutup/Buka
+                  LinearLayout expHeader = new LinearLayout(this);
+                  expHeader.setOrientation(LinearLayout.HORIZONTAL);
+                  expHeader.setGravity(Gravity.CENTER_VERTICAL);
+
+                  expandedCover = new ImageView(this);
+                  LinearLayout.LayoutParams ecParams = new LinearLayout.LayoutParams(largeCoverSize, largeCoverSize);
+                  ecParams.setMarginEnd((int) (12 * density));
+                  expandedCover.setLayoutParams(ecParams);
+                  expandedCover.setImageBitmap(getRoundedBitmap(defaultIcon, largeCoverSize, largeCoverSize, 12 * density));
+                  expandedCover.setOnClickListener(v -> openMainApp());
+
+                  LinearLayout expMetaCol = new LinearLayout(this);
+                  expMetaCol.setOrientation(LinearLayout.VERTICAL);
+                  expMetaCol.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+                  expandedTitle = new TextView(this);
+                  expandedTitle.setTextColor(Color.WHITE);
+                  expandedTitle.setTypeface(Typeface.DEFAULT_BOLD);
+                  expandedTitle.setTextSize(15f);
+                  expandedTitle.setMaxLines(1);
+                  expandedTitle.setEllipsize(TextUtils.TruncateAt.END);
+                  expandedTitle.setText("Nocty");
+
+                  expandedArtist = new TextView(this);
+                  expandedArtist.setTextColor(Color.parseColor("#B3FFFFFF"));
+                  expandedArtist.setTextSize(12.5f);
+                  expandedArtist.setMaxLines(1);
+                  expandedArtist.setEllipsize(TextUtils.TruncateAt.END);
+                  expandedArtist.setText("Artis");
+
+                  expMetaCol.addView(expandedTitle);
+                  expMetaCol.addView(expandedArtist);
+
+                  TextView collapseBtn = new TextView(this);
+                  collapseBtn.setText("⌃");
+                  collapseBtn.setTextColor(Color.parseColor("#CCFFFFFF"));
+                  collapseBtn.setTextSize(16f);
+                  collapseBtn.setTypeface(Typeface.DEFAULT_BOLD);
+                  collapseBtn.setGravity(Gravity.CENTER);
+                  collapseBtn.setPadding((int) (8 * density), (int) (4 * density), (int) (8 * density), (int) (4 * density));
+                  collapseBtn.setOnClickListener(v -> toggleIslandSmooth(density, bg));
+
+                  expHeader.addView(expandedCover);
+                  expHeader.addView(expMetaCol);
+                  expHeader.addView(collapseBtn);
+
+                  // Baris Progress + Waktu Kiri & Sisa Waktu Kanan (Mirip iOS Dynamic Island)
+                  LinearLayout progressRow = new LinearLayout(this);
+                  progressRow.setOrientation(LinearLayout.HORIZONTAL);
+                  progressRow.setGravity(Gravity.CENTER_VERTICAL);
+                  LinearLayout.LayoutParams prParams = new LinearLayout.LayoutParams(
                           LinearLayout.LayoutParams.MATCH_PARENT,
-                          (int) Math.max(1, 0.8f * density));
-                  divParams.topMargin = (int) (8 * density);
-                  divParams.bottomMargin = (int) (8 * density);
-                  divider.setLayoutParams(divParams);
+                          LinearLayout.LayoutParams.WRAP_CONTENT);
+                  prParams.topMargin = (int) (12 * density);
+                  progressRow.setLayoutParams(prParams);
 
-                  expandedLyricView = new TextView(this);
-                  expandedLyricView.setTextColor(Color.parseColor("#D9FFFFFF"));
-                  expandedLyricView.setTextSize(11f);
-                  expandedLyricView.setMaxLines(1);
-                  expandedLyricView.setEllipsize(TextUtils.TruncateAt.END);
-                  expandedLyricView.setGravity(Gravity.CENTER);
-                  expandedLyricView.setText("Lirik sinkron aktif");
+                  timeElapsedView = new TextView(this);
+                  timeElapsedView.setTextColor(Color.parseColor("#99FFFFFF"));
+                  timeElapsedView.setTextSize(10.5f);
+                  timeElapsedView.setText("0:00");
 
                   expandedProgress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
                   expandedProgress.setMax(100);
-                  expandedProgress.setProgress(35);
-                  LinearLayout.LayoutParams progParams = new LinearLayout.LayoutParams(
-                          LinearLayout.LayoutParams.MATCH_PARENT,
-                          (int) (3 * density));
-                  progParams.topMargin = (int) (8 * density);
-                  progParams.bottomMargin = (int) (8 * density);
-                  expandedProgress.setLayoutParams(progParams);
+                  expandedProgress.setProgress(0);
+                  expandedProgress.setProgressTintList(ColorStateList.valueOf(Color.WHITE));
+                  expandedProgress.setProgressBackgroundTintList(ColorStateList.valueOf(Color.parseColor("#38FFFFFF")));
+                  LinearLayout.LayoutParams pbParams = new LinearLayout.LayoutParams(0, (int) (4 * density), 1f);
+                  pbParams.setMarginStart((int) (8 * density));
+                  pbParams.setMarginEnd((int) (8 * density));
+                  expandedProgress.setLayoutParams(pbParams);
 
+                  timeRemainingView = new TextView(this);
+                  timeRemainingView.setTextColor(Color.parseColor("#99FFFFFF"));
+                  timeRemainingView.setTextSize(10.5f);
+                  timeRemainingView.setText("-0:00");
+
+                  progressRow.addView(timeElapsedView);
+                  progressRow.addView(expandedProgress);
+                  progressRow.addView(timeRemainingView);
+
+                  // Baris Kontrol Media (Prev - Play/Pause - Next - Buka App)
                   LinearLayout controlsRow = new LinearLayout(this);
                   controlsRow.setOrientation(LinearLayout.HORIZONTAL);
-                  controlsRow.setGravity(Gravity.CENTER_VERTICAL);
+                  controlsRow.setGravity(Gravity.CENTER);
+                  LinearLayout.LayoutParams crParams = new LinearLayout.LayoutParams(
+                          LinearLayout.LayoutParams.MATCH_PARENT,
+                          LinearLayout.LayoutParams.WRAP_CONTENT);
+                  crParams.topMargin = (int) (12 * density);
+                  controlsRow.setLayoutParams(crParams);
 
-                  TextView openAppBtn = new TextView(this);
-                  openAppBtn.setText("Buka Nocty ↗");
-                  openAppBtn.setTextColor(Color.WHITE);
-                  openAppBtn.setTextSize(10.5f);
-                  openAppBtn.setTypeface(Typeface.DEFAULT_BOLD);
-                  GradientDrawable pillBtnBg = new GradientDrawable();
-                  pillBtnBg.setColor(Color.parseColor("#24FFFFFF"));
-                  pillBtnBg.setCornerRadius(99f);
-                  openAppBtn.setBackground(pillBtnBg);
-                  openAppBtn.setPadding((int) (11 * density), (int) (5 * density), (int) (11 * density), (int) (5 * density));
-                  openAppBtn.setOnClickListener(v -> openMainApp());
-
-                  View spacer = new View(this);
-                  spacer.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
-
-                  ImageButton btnPrev = createMediaBtn(android.R.drawable.ic_media_previous, density, false);
+                  ImageButton btnPrev = createMediaBtn(android.R.drawable.ic_media_previous, density);
                   btnPrev.setOnClickListener(v -> NoctyNativeBridge.dispatchJsEvent("nocty-native-prev"));
 
-                  btnPlayPause = createMediaBtn(android.R.drawable.ic_media_pause, density, true);
-                  LinearLayout.LayoutParams ppParams = new LinearLayout.LayoutParams((int) (36 * density), (int) (36 * density));
-                  ppParams.setMarginStart((int) (12 * density));
-                  ppParams.setMarginEnd((int) (12 * density));
+                  btnPlayPause = createMediaBtn(android.R.drawable.ic_media_pause, density);
+                  LinearLayout.LayoutParams ppParams = new LinearLayout.LayoutParams((int) (42 * density), (int) (42 * density));
+                  ppParams.setMarginStart((int) (26 * density));
+                  ppParams.setMarginEnd((int) (26 * density));
                   btnPlayPause.setLayoutParams(ppParams);
                   btnPlayPause.setOnClickListener(v -> NoctyNativeBridge.dispatchJsEvent("nocty-native-toggle"));
 
-                  ImageButton btnNext = createMediaBtn(android.R.drawable.ic_media_next, density, false);
+                  ImageButton btnNext = createMediaBtn(android.R.drawable.ic_media_next, density);
                   btnNext.setOnClickListener(v -> NoctyNativeBridge.dispatchJsEvent("nocty-native-next"));
 
-                  controlsRow.addView(openAppBtn);
-                  controlsRow.addView(spacer);
+                  ImageButton btnOpen = createMediaBtn(android.R.drawable.ic_menu_revert, density);
+                  LinearLayout.LayoutParams opParams = new LinearLayout.LayoutParams((int) (32 * density), (int) (32 * density));
+                  opParams.setMarginStart((int) (22 * density));
+                  btnOpen.setLayoutParams(opParams);
+                  btnOpen.setOnClickListener(v -> openMainApp());
+
                   controlsRow.addView(btnPrev);
                   controlsRow.addView(btnPlayPause);
                   controlsRow.addView(btnNext);
+                  controlsRow.addView(btnOpen);
 
-                  expandedSection.addView(divider);
-                  expandedSection.addView(expandedLyricView);
-                  expandedSection.addView(expandedProgress);
+                  expandedSection.addView(expHeader);
+                  expandedSection.addView(progressRow);
                   expandedSection.addView(controlsRow);
 
-                  rootCard.addView(topRow);
+                  rootCard.addView(compactRow);
                   rootCard.addView(expandedSection);
 
                   int layoutFlag = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
@@ -802,8 +873,8 @@ jobs:
                           | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
 
                   params = new WindowManager.LayoutParams(
-                          pillWidth,
-                          WindowManager.LayoutParams.WRAP_CONTENT,
+                          compactWidthPx,
+                          compactHeightPx,
                           layoutFlag,
                           windowFlags,
                           PixelFormat.TRANSLUCENT);
@@ -814,14 +885,12 @@ jobs:
                   }
 
                   SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-                  params.x = prefs.getInt("offset_x", 0);
-                  params.y = prefs.getInt("offset_y", getSafeCameraTopOffset());
+                  compactOffsetX = prefs.getInt("offset_x", 0);
+                  compactOffsetY = prefs.getInt("offset_y", getStatusBarCenterY(compactHeightPx));
+                  params.x = compactOffsetX;
+                  params.y = compactOffsetY;
 
-                  // Klik sampul kiri untuk langsung masuk ke aplikasi
-                  coverImage.setOnClickListener(v -> openMainApp());
-
-                  // Drag & Klik halus untuk toggle dropdown tanpa patah-patah
-                  topRow.setOnTouchListener(new View.OnTouchListener() {
+                  compactRow.setOnTouchListener(new View.OnTouchListener() {
                       private int initialX, initialY;
                       private float initialTouchX, initialTouchY;
                       private long touchStartTime;
@@ -842,20 +911,22 @@ jobs:
                                   float dx = event.getRawX() - initialTouchX;
                                   float dy = event.getRawY() - initialTouchY;
                                   if (Math.abs(dx) > 8 || Math.abs(dy) > 8) moved = true;
-                                  if (moved) {
+                                  if (moved && !isExpanded) {
                                       params.x = initialX + (int) dx;
                                       params.y = Math.max(0, initialY + (int) dy);
+                                      compactOffsetX = params.x;
+                                      compactOffsetY = params.y;
                                       windowManager.updateViewLayout(rootCard, params);
                                   }
                                   return true;
                               case MotionEvent.ACTION_UP:
-                                  if (moved) {
+                                  if (moved && !isExpanded) {
                                       prefs.edit()
-                                           .putInt("offset_x", params.x)
-                                           .putInt("offset_y", params.y)
+                                           .putInt("offset_x", compactOffsetX)
+                                           .putInt("offset_y", compactOffsetY)
                                            .apply();
                                   } else if (System.currentTimeMillis() - touchStartTime < 300) {
-                                      toggleDropdownSmooth(density);
+                                      toggleIslandSmooth(density, bg);
                                   }
                                   return true;
                           }
@@ -866,57 +937,52 @@ jobs:
                   windowManager.addView(rootCard, params);
               }
 
-              private ImageButton createMediaBtn(int iconRes, float density, boolean isPrimary) {
+              private ImageButton createMediaBtn(int iconRes, float density) {
                   ImageButton btn = new ImageButton(this);
                   btn.setImageResource(iconRes);
                   btn.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                  if (isPrimary) {
-                      GradientDrawable circle = new GradientDrawable();
-                      circle.setShape(GradientDrawable.OVAL);
-                      circle.setColor(Color.WHITE);
-                      btn.setBackground(circle);
-                      btn.setColorFilter(Color.parseColor("#09090D"));
-                      int p = (int) (8 * density);
-                      btn.setPadding(p, p, p, p);
-                  } else {
-                      btn.setBackgroundColor(Color.TRANSPARENT);
-                      btn.setColorFilter(Color.parseColor("#E6FFFFFF"));
-                      int sz = (int) (32 * density);
-                      btn.setLayoutParams(new LinearLayout.LayoutParams(sz, sz));
-                      int p = (int) (5 * density);
-                      btn.setPadding(p, p, p, p);
-                  }
+                  btn.setBackgroundColor(Color.TRANSPARENT);
+                  btn.setColorFilter(Color.WHITE);
+                  int sz = (int) (36 * density);
+                  btn.setLayoutParams(new LinearLayout.LayoutParams(sz, sz));
+                  int p = (int) (5 * density);
+                  btn.setPadding(p, p, p, p);
                   return btn;
               }
 
-              private void toggleDropdownSmooth(float density) {
+              private void toggleIslandSmooth(float density, GradientDrawable bg) {
                   if (isAnimating) return;
                   isAnimating = true;
                   final boolean expanding = !isExpanded;
-                  final int targetHeight = (int) (96 * density);
-                  final int startHeight = expanding ? 0 : targetHeight;
-                  final int endHeight = expanding ? targetHeight : 0;
+
+                  final int startW = expanding ? compactWidthPx : expandedWidthPx;
+                  final int endW = expanding ? expandedWidthPx : compactWidthPx;
+                  final int startH = expanding ? (int) (30 * density) : (int) (144 * density);
+                  final int endH = expanding ? (int) (144 * density) : (int) (30 * density);
+                  final int startX = expanding ? compactOffsetX : 0;
+                  final int endX = expanding ? 0 : compactOffsetX;
+                  final int startY = expanding ? compactOffsetY : Math.max(compactOffsetY, (int) (10 * density));
+                  final int endY = expanding ? Math.max(compactOffsetY, (int) (10 * density)) : compactOffsetY;
 
                   if (expanding) {
+                      compactRow.setVisibility(View.GONE);
                       expandedSection.setVisibility(View.VISIBLE);
                   }
 
-                  chevronView.animate()
-                          .rotation(expanding ? 180f : 0f)
-                          .setDuration(240)
-                          .setInterpolator(new DecelerateInterpolator())
-                          .start();
-
-                  ValueAnimator animator = ValueAnimator.ofInt(startHeight, endHeight);
-                  animator.setDuration(250);
-                  animator.setInterpolator(new DecelerateInterpolator(1.6f));
+                  ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
+                  animator.setDuration(240);
+                  animator.setInterpolator(new DecelerateInterpolator(1.7f));
                   animator.addUpdateListener(anim -> {
-                      int val = (int) anim.getAnimatedValue();
-                      LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) expandedSection.getLayoutParams();
-                      lp.height = val;
-                      expandedSection.setLayoutParams(lp);
-                      float fraction = targetHeight > 0 ? (float) val / targetHeight : 0f;
-                      expandedSection.setAlpha(fraction);
+                      float f = (float) anim.getAnimatedValue();
+                      params.width = (int) (startW + (endW - startW) * f);
+                      params.height = (int) (startH + (endH - startH) * f);
+                      params.x = (int) (startX + (endX - startX) * f);
+                      params.y = (int) (startY + (endY - startY) * f);
+                      float corner = expanding
+                              ? (15 * density) + (17 * density) * f
+                              : (32 * density) - (17 * density) * f;
+                      bg.setCornerRadius(corner);
+                      expandedSection.setAlpha(expanding ? f : (1f - f));
                       if (windowManager != null && rootCard.isAttachedToWindow()) {
                           windowManager.updateViewLayout(rootCard, params);
                       }
@@ -928,6 +994,8 @@ jobs:
                           isAnimating = false;
                           if (!expanding) {
                               expandedSection.setVisibility(View.GONE);
+                              compactRow.setVisibility(View.VISIBLE);
+                              bg.setCornerRadius(999f);
                           }
                       }
                   });
@@ -942,34 +1010,29 @@ jobs:
 
               @Override
               public int onStartCommand(Intent intent, int flags, int startId) {
-                  if (intent != null && titleView != null) {
+                  if (intent != null && expandedTitle != null) {
                       String title = intent.getStringExtra("title");
                       String artist = intent.getStringExtra("artist");
                       String lyric = intent.getStringExtra("lyric");
                       String coverUrl = intent.getStringExtra("coverUrl");
                       boolean isMvMode = "mv".equalsIgnoreCase(intent.getStringExtra("visualMode"));
                       currentPlayingState = intent.getBooleanExtra("isPlaying", true);
-                      int progressPct = intent.getIntExtra("progressPct", 35);
+                      int progressPct = intent.getIntExtra("progressPct", 0);
+                      long currentMs = intent.getLongExtra("currentMs", -1L);
+                      long durationMs = intent.getLongExtra("durationMs", -1L);
 
-                      float density = getResources().getDisplayMetrics().density;
-                      int outH = (int) (30 * density);
-                      int outW = isMvMode ? (int) (48 * density) : outH;
-                      float radius = 9 * density;
-
-                      LinearLayout.LayoutParams cp = (LinearLayout.LayoutParams) coverImage.getLayoutParams();
-                      if (cp.width != outW || cp.height != outH) {
-                          cp.width = outW;
-                          cp.height = outH;
-                          coverImage.setLayoutParams(cp);
+                      if (title != null) expandedTitle.setText(title);
+                      if (lyric != null && !lyric.trim().isEmpty()) {
+                          expandedArtist.setText((artist != null ? artist + " • " : "") + lyric.trim());
+                      } else if (artist != null) {
+                          expandedArtist.setText(artist);
                       }
 
-                      if (title != null) titleView.setText(title);
-                      if (lyric != null && !lyric.trim().isEmpty()) {
-                          subtitleView.setText(lyric.trim());
-                          expandedLyricView.setText("“" + lyric.trim() + "”");
-                      } else if (artist != null) {
-                          subtitleView.setText(artist);
-                          expandedLyricView.setText(artist);
+                      if (currentMs >= 0) {
+                          compactTimer.setText(formatTime(currentMs));
+                          timeElapsedView.setText(formatTime(currentMs));
+                          long rem = durationMs > currentMs ? (durationMs - currentMs) : 0L;
+                          timeRemainingView.setText("-" + formatTime(rem));
                       }
 
                       expandedProgress.setProgress(Math.max(0, Math.min(100, progressPct)));
@@ -979,14 +1042,29 @@ jobs:
                                   : android.R.drawable.ic_media_play);
                       }
 
+                      float density = getResources().getDisplayMetrics().density;
+                      int smSz = (int) (20 * density);
+                      int lgH = (int) (50 * density);
+                      int lgW = isMvMode ? (int) (82 * density) : lgH;
+                      float lgRadius = 12 * density;
+
+                      LinearLayout.LayoutParams ecp = (LinearLayout.LayoutParams) expandedCover.getLayoutParams();
+                      if (ecp.width != lgW || ecp.height != lgH) {
+                          ecp.width = lgW;
+                          ecp.height = lgH;
+                          expandedCover.setLayoutParams(ecp);
+                      }
+
                       if (coverUrl != null && !coverUrl.isEmpty()) {
                           if (coverUrl.startsWith("data:image")) {
                               try {
                                   int idx = coverUrl.indexOf(',');
                                   byte[] bytes = Base64.decode(coverUrl.substring(idx + 1), Base64.DEFAULT);
                                   Bitmap raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
-                                  Bitmap rounded = getRoundedBitmap(raw, outW, outH, radius);
-                                  if (rounded != null) coverImage.setImageBitmap(rounded);
+                                  Bitmap smRound = getRoundedBitmap(raw, smSz, smSz, smSz / 2f);
+                                  Bitmap lgRound = getRoundedBitmap(raw, lgW, lgH, lgRadius);
+                                  if (smRound != null) compactCover.setImageBitmap(smRound);
+                                  if (lgRound != null) expandedCover.setImageBitmap(lgRound);
                               } catch (Exception ignored) {}
                           } else if (!coverUrl.equals(lastCoverUrl)) {
                               lastCoverUrl = coverUrl;
@@ -997,10 +1075,12 @@ jobs:
                                       conn.setReadTimeout(5000);
                                       try (InputStream is = conn.getInputStream()) {
                                           Bitmap raw = BitmapFactory.decodeStream(is);
-                                          Bitmap rounded = getRoundedBitmap(raw, outW, outH, radius);
-                                          if (rounded != null) {
-                                              mainHandler.post(() -> coverImage.setImageBitmap(rounded));
-                                          }
+                                          Bitmap smRound = getRoundedBitmap(raw, smSz, smSz, smSz / 2f);
+                                          Bitmap lgRound = getRoundedBitmap(raw, lgW, lgH, lgRadius);
+                                          mainHandler.post(() -> {
+                                              if (smRound != null) compactCover.setImageBitmap(smRound);
+                                              if (lgRound != null) expandedCover.setImageBitmap(lgRound);
+                                          });
                                       }
                                   } catch (Exception ignored) {}
                               });
@@ -1030,6 +1110,7 @@ jobs:
 
           import android.Manifest;
           import android.app.Activity;
+          import android.content.ComponentName;
           import android.content.Intent;
           import android.content.pm.PackageManager;
           import android.net.Uri;
@@ -1053,10 +1134,12 @@ jobs:
               }
 
               public static void dispatchJsEvent(String eventName) {
+                  dispatchJsScript("window.dispatchEvent(new Event('" + eventName + "'));");
+              }
+
+              public static void dispatchJsScript(String script) {
                   if (activityRef != null && webViewRef != null) {
-                      activityRef.runOnUiThread(() ->
-                          webViewRef.evaluateJavascript("window.dispatchEvent(new Event('" + eventName + "'));", null)
-                      );
+                      activityRef.runOnUiThread(() -> webViewRef.evaluateJavascript(script, null));
                   }
               }
 
@@ -1158,8 +1241,24 @@ jobs:
                           intent.setData(Uri.parse("package:" + activityRef.getPackageName()));
                           activityRef.startActivity(intent);
                       } catch (Exception e) {
-                          openAppSettings();
+                          openXiaomiOrAppBatterySettings();
                       }
+                  } else {
+                      openXiaomiOrAppBatterySettings();
+                  }
+              }
+
+              @JavascriptInterface
+              public void openXiaomiOrAppBatterySettings() {
+                  if (activityRef == null) return;
+                  try {
+                      Intent miuiIntent = new Intent();
+                      miuiIntent.setComponent(new ComponentName("com.miui.powerkeeper", "com.miui.powerkeeper.ui.HiddenAppsConfigActivity"));
+                      miuiIntent.putExtra("package_name", activityRef.getPackageName());
+                      miuiIntent.putExtra("package_label", "Nocty");
+                      activityRef.startActivity(miuiIntent);
+                  } catch (Exception e) {
+                      openAppSettings();
                   }
               }
 
@@ -1187,17 +1286,24 @@ jobs:
 
               @JavascriptInterface
               public void updatePlaybackState(String title, String artist, boolean isPlaying, String lyric) {
-                  updatePlaybackRich(title, artist, isPlaying, lyric, "", "cover", 0);
+                  updatePlaybackFull(title, artist, isPlaying, lyric, "", "cover", 0, -1L, -1L);
               }
 
               @JavascriptInterface
               public void updatePlaybackStateWithCover(String title, String artist, boolean isPlaying, String lyric, String coverUrl) {
-                  updatePlaybackRich(title, artist, isPlaying, lyric, coverUrl, "cover", 0);
+                  updatePlaybackFull(title, artist, isPlaying, lyric, coverUrl, "cover", 0, -1L, -1L);
               }
 
               @JavascriptInterface
               public void updatePlaybackRich(String title, String artist, boolean isPlaying, String lyric,
                                              String coverUrl, String visualMode, int progressPct) {
+                  updatePlaybackFull(title, artist, isPlaying, lyric, coverUrl, visualMode, progressPct, -1L, -1L);
+              }
+
+              @JavascriptInterface
+              public void updatePlaybackFull(String title, String artist, boolean isPlaying, String lyric,
+                                             String coverUrl, String visualMode, int progressPct,
+                                             long currentMs, long durationMs) {
                   if (activityRef == null) return;
                   try {
                       Intent mediaIntent = new Intent(activityRef, NoctyMediaService.class);
@@ -1208,6 +1314,8 @@ jobs:
                       mediaIntent.putExtra("coverUrl", coverUrl);
                       mediaIntent.putExtra("visualMode", visualMode);
                       mediaIntent.putExtra("progressPct", progressPct);
+                      mediaIntent.putExtra("currentMs", currentMs);
+                      mediaIntent.putExtra("durationMs", durationMs);
                       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                           activityRef.startForegroundService(mediaIntent);
                       } else {
@@ -1215,8 +1323,9 @@ jobs:
                       }
                   } catch (Exception ignored) {}
 
+                  // Dynamic Island tetap bertahan di layar baik saat Play maupun Pause
                   try {
-                      if (canDrawOverlays() && isPlaying) {
+                      if (canDrawOverlays() && title != null && !title.isEmpty()) {
                           Intent overlayIntent = new Intent(activityRef, NoctyOverlayService.class);
                           overlayIntent.putExtra("title", title);
                           overlayIntent.putExtra("artist", artist);
@@ -1225,9 +1334,9 @@ jobs:
                           overlayIntent.putExtra("visualMode", visualMode);
                           overlayIntent.putExtra("isPlaying", isPlaying);
                           overlayIntent.putExtra("progressPct", progressPct);
+                          overlayIntent.putExtra("currentMs", currentMs);
+                          overlayIntent.putExtra("durationMs", durationMs);
                           activityRef.startService(overlayIntent);
-                      } else if (!isPlaying) {
-                          activityRef.stopService(new Intent(activityRef, NoctyOverlayService.class));
                       }
                   } catch (Exception ignored) {}
               }
@@ -1238,6 +1347,10 @@ jobs:
           package ${PACKAGE_NAME};
 
           import android.content.ComponentCallbacks2;
+          import android.media.AudioAttributes;
+          import android.media.AudioFocusRequest;
+          import android.media.AudioManager;
+          import android.os.Build;
           import android.os.Bundle;
           import android.view.View;
           import android.webkit.WebSettings;
@@ -1245,9 +1358,14 @@ jobs:
           import com.getcapacitor.BridgeActivity;
 
           public class MainActivity extends BridgeActivity implements ComponentCallbacks2 {
+              private AudioManager audioManager;
+              private AudioFocusRequest focusRequest;
+
               @Override
               public void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
+                  requestPersistentMediaFocus();
+
                   WebView webView = getBridge().getWebView();
                   if (webView != null) {
                       WebSettings settings = webView.getSettings();
@@ -1255,6 +1373,26 @@ jobs:
                       NoctyNativeBridge bridge = new NoctyNativeBridge(this, webView);
                       webView.addJavascriptInterface(bridge, "NoctyNative");
                       bridge.requestAllPermissions();
+                  }
+              }
+
+              private void requestPersistentMediaFocus() {
+                  audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
+                  if (audioManager == null) return;
+                  AudioManager.OnAudioFocusChangeListener listener = focusChange -> {};
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      AudioAttributes attrs = new AudioAttributes.Builder()
+                              .setUsage(AudioAttributes.USAGE_MEDIA)
+                              .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                              .build();
+                      focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                              .setAudioAttributes(attrs)
+                              .setAcceptsDelayedFocusGain(true)
+                              .setOnAudioFocusChangeListener(listener)
+                              .build();
+                      audioManager.requestAudioFocus(focusRequest);
+                  } else {
+                      audioManager.requestAudioFocus(listener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
                   }
               }
 
