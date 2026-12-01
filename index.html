@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0B0B0D" />
+    <meta name="theme-color" content="#08080A" />
     <title>Nocty — Immersive Music Player</title>
     <meta
       name="description"
@@ -16,6 +16,9 @@
     />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icon-192.png" />
     <link rel="manifest" href="/manifest.json" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -45,7 +48,7 @@
           root.style.colorScheme = resolved;
           var metaTheme = document.querySelector('meta[name="theme-color"]');
           if (metaTheme) {
-            metaTheme.setAttribute('content', resolved === 'dark' ? '#0B0B0D' : '#F2F4F8');
+            metaTheme.setAttribute('content', resolved === 'dark' ? '#08080A' : '#F2F4F8');
           }
         } catch (e) {
           document.documentElement.classList.add('dark');

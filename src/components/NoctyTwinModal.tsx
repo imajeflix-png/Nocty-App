@@ -270,22 +270,48 @@ export const NoctyTwinModal: React.FC = () => {
     }
   }, [room?.name]);
 
-  // Reliable auto-scroll chat to latest message (works even at 80-message cap)
+  // Reliable auto-scroll chat to latest message (on open, room change, resize, or new content even at 80-message cap)
   const lastMessageId = room?.messages[room.messages.length - 1]?.id ?? '';
   const messageCount = room?.messages.length ?? 0;
+  const prevRoomCodeRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!isTwinModalOpen || !room) return;
-    const rafId = window.requestAnimationFrame(() => {
-      const el = chatScrollRef.current;
-      if (el) {
-        el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
-      } else {
-        chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-      }
+    if (!isTwinModalOpen || !room) {
+      prevRoomCodeRef.current = null;
+      return;
+    }
+
+    const isInitialOrRoomChange = prevRoomCodeRef.current !== room.code;
+    prevRoomCodeRef.current = room.code;
+    const behavior: ScrollBehavior = isInitialOrRoomChange ? 'auto' : 'smooth';
+
+    let raf2 = 0;
+    const raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        const el = chatScrollRef.current;
+        if (el) {
+          el.scrollTo({ top: el.scrollHeight, behavior });
+        } else {
+          chatEndRef.current?.scrollIntoView({ behavior });
+        }
+      });
     });
-    return () => window.cancelAnimationFrame(rafId);
+
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      if (raf2) window.cancelAnimationFrame(raf2);
+    };
   }, [isTwinModalOpen, activeSheet, room?.code, messageCount, lastMessageId]);
+
+  useEffect(() => {
+    const el = chatScrollRef.current;
+    if (!isTwinModalOpen || !room || !el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      el.scrollTop = el.scrollHeight;
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [isTwinModalOpen, room?.code]);
 
   // Generate dynamic SVG QR code when room code updates
   const inviteShareUrl = useMemo(() => {

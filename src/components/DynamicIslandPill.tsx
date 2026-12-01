@@ -45,6 +45,7 @@ export const DynamicIslandPill: React.FC = () => {
 
   const [isExpanded, setIsExpanded] = useState(false);
   const [isClosingExpanded, setIsClosingExpanded] = useState(false);
+  const [asyncNativeOverlayAllowed, setAsyncNativeOverlayAllowed] = useState(false);
   const [scrubProgress, setScrubProgress] = useState<number | null>(null);
   const islandRef = useRef<HTMLDivElement>(null);
   const progressBarRef = useRef<HTMLDivElement>(null);
@@ -80,13 +81,66 @@ export const DynamicIslandPill: React.FC = () => {
     rightPanelTab !== null ||
     isMobileSearchOrbOpen;
 
-  // Automatically collapse when any fullscreen modal/drawer opens or active track resets
   useEffect(() => {
-    if (isAnyBlockingOverlayOpen || !currentTrack) {
+    let cancelled = false;
+    const syncOverlayStatus = async () => {
+      try {
+        const native = (
+          window as unknown as {
+            NoctyNative?: { canDrawOverlays?: () => unknown };
+          }
+        ).NoctyNative;
+        if (typeof native?.canDrawOverlays !== 'function') {
+          if (!cancelled) setAsyncNativeOverlayAllowed(false);
+          return;
+        }
+        const resolved = await Promise.resolve(native.canDrawOverlays());
+        if (!cancelled) {
+          setAsyncNativeOverlayAllowed(resolved === true || resolved === 'true');
+        }
+      } catch {
+        if (!cancelled) setAsyncNativeOverlayAllowed(false);
+      }
+    };
+
+    void syncOverlayStatus();
+    const onActive = () => {
+      if (!document.hidden) void syncOverlayStatus();
+    };
+    window.addEventListener('focus', onActive);
+    document.addEventListener('visibilitychange', onActive);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', onActive);
+      document.removeEventListener('visibilitychange', onActive);
+    };
+  }, [isPlaying, currentTrack?.id]);
+
+  let syncNativeOverlayAllowed = false;
+  try {
+    const native = (
+      window as unknown as {
+        NoctyNative?: { canDrawOverlays?: () => unknown };
+      }
+    ).NoctyNative;
+    if (typeof native?.canDrawOverlays === 'function') {
+      const res = native.canDrawOverlays();
+      syncNativeOverlayAllowed = res === true || res === 'true';
+    }
+  } catch {
+    syncNativeOverlayAllowed = false;
+  }
+
+  const isNativeDynamicIslandActive =
+    (syncNativeOverlayAllowed || asyncNativeOverlayAllowed) && Boolean(isPlaying);
+
+  // Automatically collapse when any fullscreen modal/drawer opens, native overlay takes over, or active track resets
+  useEffect(() => {
+    if (isAnyBlockingOverlayOpen || !currentTrack || isNativeDynamicIslandActive) {
       setIsExpanded(false);
       setIsClosingExpanded(false);
     }
-  }, [isAnyBlockingOverlayOpen, currentTrack]);
+  }, [isAnyBlockingOverlayOpen, currentTrack, isNativeDynamicIslandActive]);
 
   // Collapse on Escape or pointerdown outside
   useEffect(() => {
@@ -122,8 +176,13 @@ export const DynamicIslandPill: React.FC = () => {
     };
   }, []);
 
-  // Always active on both Web & Android APK when enabled and no fullscreen modal/drawer is open
-  if (!settings.dynamicIslandEnabled || !currentTrack || isAnyBlockingOverlayOpen) {
+  // Hide web Dynamic Island when Android native overlay permission is granted and audio is playing
+  if (
+    !settings.dynamicIslandEnabled ||
+    !currentTrack ||
+    isAnyBlockingOverlayOpen ||
+    isNativeDynamicIslandActive
+  ) {
     return null;
   }
 

@@ -66,7 +66,15 @@ export interface NoctyNativeInterface {
     | Promise<Partial<NativePermissionsSnapshot> | string>
     | Partial<NativePermissionsSnapshot>
     | string;
-  updatePlaybackState?: (payload: NativePlaybackPayload | string) => Promise<void> | void;
+  updatePlaybackState?: {
+    (
+      title: string,
+      artist: string,
+      isPlaying: boolean,
+      activeLyric?: string
+    ): Promise<void> | void;
+    (payload: NativePlaybackPayload | string): Promise<void> | void;
+  };
   hidePlaybackOverlay?: () => Promise<void> | void;
   __isJsBridgeFallback?: boolean;
 }
@@ -616,13 +624,40 @@ export async function pushNativePlaybackState(payload: NativePlaybackPayload): P
   const externalNative = getExternalNativeBridge();
   if (externalNative && typeof externalNative.updatePlaybackState === 'function') {
     try {
-      await Promise.resolve(externalNative.updatePlaybackState(payload));
-      return;
+      await Promise.resolve(
+        externalNative.updatePlaybackState(
+          payload.title,
+          payload.artist || 'Nocty',
+          Boolean(payload.isPlaying),
+          payload.activeLyric || ''
+        )
+      );
     } catch (err) {
       console.warn('Native bridge skipped:', err);
     }
   }
 
+  const plugin = getCapacitorIslandPlugin();
+  if (plugin && typeof plugin.updateState === 'function') {
+    try {
+      await plugin.updateState({
+        title: payload.title,
+        artist: payload.artist,
+        isPlaying: payload.isPlaying,
+        artwork: payload.artwork,
+        duration: payload.duration,
+        position: payload.position,
+        activeLyric: payload.activeLyric || '',
+        showOverlay: payload.showOverlay,
+      });
+    } catch (err) {
+      console.warn('Native bridge skipped:', err);
+    }
+  }
+}
+
+export async function pushCapacitorIslandState(payload: NativePlaybackPayload): Promise<void> {
+  if (typeof window === 'undefined') return;
   const plugin = getCapacitorIslandPlugin();
   if (plugin && typeof plugin.updateState === 'function') {
     try {
@@ -728,13 +763,33 @@ export function ensureNoctyNativeBridgeRegistered(): void {
       await openNativeOverlaySettings();
     },
     checkAllPermissions: syncNativePermissions,
-    updatePlaybackState: async (payloadOrJson) => {
+    updatePlaybackState: async (
+      titleOrPayload: string | NativePlaybackPayload,
+      artistArg?: string,
+      isPlayingArg?: boolean,
+      activeLyricArg?: string
+    ) => {
       try {
-        const payload: NativePlaybackPayload =
-          typeof payloadOrJson === 'string'
-            ? (JSON.parse(payloadOrJson) as NativePlaybackPayload)
-            : payloadOrJson;
-        await pushNativePlaybackState(payload);
+        let payload: NativePlaybackPayload;
+        if (typeof titleOrPayload === 'string') {
+          if (typeof artistArg === 'string' || typeof isPlayingArg === 'boolean') {
+            payload = {
+              title: titleOrPayload,
+              artist: artistArg || 'Nocty',
+              artwork: '',
+              duration: 0,
+              position: 0,
+              isPlaying: Boolean(isPlayingArg),
+              activeLyric: activeLyricArg || '',
+              showOverlay: true,
+            };
+          } else {
+            payload = JSON.parse(titleOrPayload) as NativePlaybackPayload;
+          }
+        } else {
+          payload = titleOrPayload;
+        }
+        await pushCapacitorIslandState(payload);
       } catch (err) {
         console.warn('Native bridge skipped:', err);
       }
