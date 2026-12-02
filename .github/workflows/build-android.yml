@@ -163,7 +163,7 @@ jobs:
           }
           EOF
 
-      - name: Inject Dual-Model Island, Custom Lock Screen (iOS + Cover Flow) & MIUI Fix
+      - name: Inject Zero-Stutter Audio, Draggable Island, Floating Lock Card & Nocty Shield
         env:
           VER_NAME: ${{ steps.ver.outputs.version }}
         run: |
@@ -217,9 +217,8 @@ jobs:
               if p not in content
           )
 
-          components = f"""    <activity android:name="{pkg}.NoctyLockActivity" android:exported="false" android:launchMode="singleTop" android:showWhenLocked="true" android:turnScreenOn="true" android:excludeFromRecents="true" android:screenOrientation="portrait" android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
-                  <service android:name="{pkg}.NoctyMediaService" android:enabled="true" android:exported="false" android:stopWithTask="true" android:foregroundServiceType="mediaPlayback" />
-                  <service android:name="{pkg}.NoctyOverlayService" android:enabled="true" android:exported="false" android:stopWithTask="true" />
+          components = f"""    <service android:name="{pkg}.NoctyMediaService" android:enabled="true" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="mediaPlayback" />
+                  <service android:name="{pkg}.NoctyOverlayService" android:enabled="true" android:exported="false" android:stopWithTask="false" />
                   <service android:name="{pkg}.NoctyAccessibilityService" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="true">
                       <intent-filter>
                           <action android:name="android.accessibilityservice.AccessibilityService" />
@@ -255,642 +254,23 @@ jobs:
           cat << EOF > "$PACKAGE_PATH/NoctyScreenReceiver.java"
           package ${PACKAGE_NAME};
 
+          import android.app.KeyguardManager;
           import android.content.BroadcastReceiver;
           import android.content.Context;
           import android.content.Intent;
-          import android.content.SharedPreferences;
 
           public class NoctyScreenReceiver extends BroadcastReceiver {
               @Override
               public void onReceive(Context context, Intent intent) {
                   if (intent == null || intent.getAction() == null) return;
-                  if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
-                      SharedPreferences prefs = context.getSharedPreferences(NoctyNativeBridge.PREFS_NAME, Context.MODE_PRIVATE);
-                      boolean lockEnabled = prefs.getBoolean("custom_lock_enabled", true);
-                      if (lockEnabled && NoctyNativeBridge.isCurrentlyPlaying()) {
-                          Intent lockIntent = new Intent(context, NoctyLockActivity.class);
-                          lockIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                                  | Intent.FLAG_ACTIVITY_SINGLE_TOP
-                                  | Intent.FLAG_ACTIVITY_NO_ANIMATION);
-                          context.startActivity(lockIntent);
-                      }
+                  String action = intent.getAction();
+                  if (Intent.ACTION_USER_PRESENT.equals(action)) {
+                      NoctyNativeBridge.notifyKeyguardChanged(context, false);
+                  } else if (Intent.ACTION_SCREEN_ON.equals(action) || Intent.ACTION_SCREEN_OFF.equals(action)) {
+                      KeyguardManager km = (KeyguardManager) context.getSystemService(Context.KEYGUARD_SERVICE);
+                      boolean locked = km != null && km.isKeyguardLocked();
+                      NoctyNativeBridge.notifyKeyguardChanged(context, locked);
                   }
-              }
-          }
-          EOF
-
-          cat << EOF > "$PACKAGE_PATH/NoctyLockActivity.java"
-          package ${PACKAGE_NAME};
-
-          import android.animation.ValueAnimator;
-          import android.app.Activity;
-          import android.app.KeyguardManager;
-          import android.content.Context;
-          import android.content.SharedPreferences;
-          import android.content.res.ColorStateList;
-          import android.graphics.Bitmap;
-          import android.graphics.BitmapFactory;
-          import android.graphics.BitmapShader;
-          import android.graphics.Canvas;
-          import android.graphics.Color;
-          import android.graphics.Paint;
-          import android.graphics.RectF;
-          import android.graphics.RenderEffect;
-          import android.graphics.Shader;
-          import android.graphics.Typeface;
-          import android.graphics.drawable.GradientDrawable;
-          import android.os.Build;
-          import android.os.Bundle;
-          import android.os.Handler;
-          import android.os.Looper;
-          import android.text.TextUtils;
-          import android.util.Base64;
-          import android.util.DisplayMetrics;
-          import android.view.Gravity;
-          import android.view.MotionEvent;
-          import android.view.View;
-          import android.view.WindowManager;
-          import android.widget.FrameLayout;
-          import android.widget.ImageButton;
-          import android.widget.ImageView;
-          import android.widget.LinearLayout;
-          import android.widget.SeekBar;
-          import android.widget.TextView;
-          import org.json.JSONArray;
-          import java.io.InputStream;
-          import java.net.HttpURLConnection;
-          import java.net.URL;
-          import java.text.SimpleDateFormat;
-          import java.util.Date;
-          import java.util.Locale;
-          import java.util.concurrent.ExecutorService;
-          import java.util.concurrent.Executors;
-
-          public class NoctyLockActivity extends Activity {
-              private static NoctyLockActivity activeInstance;
-              private final Handler mainHandler = new Handler(Looper.getMainLooper());
-              private final ExecutorService executor = Executors.newSingleThreadExecutor();
-
-              private ImageView bgArtView;
-              private TextView clockView;
-              private TextView dateView;
-
-              private LinearLayout iosCardContainer;
-              private ImageView iosCoverView;
-              private TextView iosTitleView;
-              private TextView iosArtistView;
-              private TextView iosElapsedView;
-              private TextView iosRemainingView;
-              private SeekBar iosSeekBar;
-              private ImageButton iosPlayBtn;
-              private View[] iosWaveBars = new View[4];
-
-              private LinearLayout coverFlowContainer;
-              private ImageView cfPrevCard;
-              private ImageView cfCurrCard;
-              private ImageView cfNextCard;
-              private TextView cfTitleView;
-              private TextView cfArtistView;
-              private ImageButton cfPlayBtn;
-
-              private ValueAnimator waveAnimator;
-              private boolean isUserSeeking = false;
-              private String lastCoverUrl = "";
-              private String currentTheme = "ios";
-
-              private final Runnable clockTicker = new Runnable() {
-                  @Override
-                  public void run() {
-                      updateClock();
-                      mainHandler.postDelayed(this, 10000L);
-                  }
-              };
-
-              public static void syncLiveState() {
-                  if (activeInstance != null) {
-                      activeInstance.runOnUiThread(() -> activeInstance.refreshFromBridgeState());
-                  }
-              }
-
-              @Override
-              protected void onCreate(Bundle savedInstanceState) {
-                  super.onCreate(savedInstanceState);
-                  activeInstance = this;
-
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                      setShowWhenLocked(true);
-                      setTurnScreenOn(true);
-                  }
-                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
-                          | WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
-                          | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
-
-                  SharedPreferences prefs = getSharedPreferences(NoctyNativeBridge.PREFS_NAME, MODE_PRIVATE);
-                  currentTheme = prefs.getString("lock_theme", "ios");
-
-                  buildUi();
-                  refreshFromBridgeState();
-                  mainHandler.post(clockTicker);
-              }
-
-              private void buildUi() {
-                  DisplayMetrics dm = getResources().getDisplayMetrics();
-                  float density = dm.density;
-
-                  FrameLayout root = new FrameLayout(this);
-                  root.setBackgroundColor(Color.parseColor("#0A0A0E"));
-
-                  bgArtView = new ImageView(this);
-                  bgArtView.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                  bgArtView.setAlpha(0.45f);
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                      bgArtView.setRenderEffect(RenderEffect.createBlurEffect(65f, 65f, Shader.TileMode.CLAMP));
-                  }
-                  root.addView(bgArtView, new FrameLayout.LayoutParams(
-                          FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-
-                  View darkScrim = new View(this);
-                  darkScrim.setBackgroundColor(Color.parseColor("#66000000"));
-                  root.addView(darkScrim, new FrameLayout.LayoutParams(
-                          FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-
-                  LinearLayout mainCol = new LinearLayout(this);
-                  mainCol.setOrientation(LinearLayout.VERTICAL);
-                  mainCol.setGravity(Gravity.CENTER_HORIZONTAL);
-                  mainCol.setPadding((int) (20 * density), (int) (54 * density), (int) (20 * density), (int) (28 * density));
-
-                  clockView = new TextView(this);
-                  clockView.setTextColor(Color.WHITE);
-                  clockView.setTextSize(64f);
-                  clockView.setTypeface(Typeface.create("sans-serif-light", Typeface.BOLD));
-                  clockView.setGravity(Gravity.CENTER);
-
-                  dateView = new TextView(this);
-                  dateView.setTextColor(Color.parseColor("#CCFFFFFF"));
-                  dateView.setTextSize(15f);
-                  dateView.setGravity(Gravity.CENTER);
-                  LinearLayout.LayoutParams dateLp = new LinearLayout.LayoutParams(
-                          LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                  dateLp.bottomMargin = (int) (28 * density);
-                  dateView.setLayoutParams(dateLp);
-
-                  mainCol.addView(clockView);
-                  mainCol.addView(dateView);
-
-                  buildIosGlassCard(density);
-                  mainCol.addView(iosCardContainer);
-
-                  buildCoverFlowCarousel(dm.widthPixels, density);
-                  mainCol.addView(coverFlowContainer);
-
-                  if ("coverflow".equals(currentTheme)) {
-                      iosCardContainer.setVisibility(View.GONE);
-                      coverFlowContainer.setVisibility(View.VISIBLE);
-                  } else {
-                      iosCardContainer.setVisibility(View.VISIBLE);
-                      coverFlowContainer.setVisibility(View.GONE);
-                  }
-
-                  View bottomSpacer = new View(this);
-                  bottomSpacer.setLayoutParams(new LinearLayout.LayoutParams(1, 0, 1f));
-                  mainCol.addView(bottomSpacer);
-
-                  TextView unlockHint = new TextView(this);
-                  unlockHint.setText("⌃\nGeser ke atas untuk buka kunci");
-                  unlockHint.setTextColor(Color.parseColor("#B3FFFFFF"));
-                  unlockHint.setTextSize(12.5f);
-                  unlockHint.setGravity(Gravity.CENTER);
-                  unlockHint.setPadding((int) (24 * density), (int) (14 * density), (int) (24 * density), (int) (14 * density));
-                  mainCol.addView(unlockHint);
-
-                  root.addView(mainCol, new FrameLayout.LayoutParams(
-                          FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-
-                  root.setOnTouchListener(new View.OnTouchListener() {
-                      private float startY;
-                      @Override
-                      public boolean onTouch(View v, MotionEvent event) {
-                          if (event.getAction() == MotionEvent.ACTION_DOWN) {
-                              startY = event.getRawY();
-                              return true;
-                          } else if (event.getAction() == MotionEvent.ACTION_UP) {
-                              if (startY - event.getRawY() > 140 * density) {
-                                  dismissCustomLockScreen();
-                              }
-                              return true;
-                          }
-                          return false;
-                      }
-                  });
-
-                  setContentView(root);
-                  updateClock();
-              }
-
-              private void buildIosGlassCard(float density) {
-                  iosCardContainer = new LinearLayout(this);
-                  iosCardContainer.setOrientation(LinearLayout.VERTICAL);
-                  iosCardContainer.setPadding((int) (18 * density), (int) (18 * density), (int) (18 * density), (int) (18 * density));
-                  LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
-                          LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                  iosCardContainer.setLayoutParams(cardLp);
-
-                  GradientDrawable glassBg = new GradientDrawable();
-                  glassBg.setColor(Color.parseColor("#881C1C22"));
-                  glassBg.setCornerRadius(28 * density);
-                  glassBg.setStroke((int) Math.max(1, 1f * density), Color.parseColor("#44FFFFFF"));
-                  iosCardContainer.setBackground(glassBg);
-
-                  LinearLayout topRow = new LinearLayout(this);
-                  topRow.setOrientation(LinearLayout.HORIZONTAL);
-                  topRow.setGravity(Gravity.CENTER_VERTICAL);
-
-                  int coverSz = (int) (58 * density);
-                  iosCoverView = new ImageView(this);
-                  LinearLayout.LayoutParams covLp = new LinearLayout.LayoutParams(coverSz, coverSz);
-                  covLp.setMarginEnd((int) (14 * density));
-                  iosCoverView.setLayoutParams(covLp);
-
-                  LinearLayout metaCol = new LinearLayout(this);
-                  metaCol.setOrientation(LinearLayout.VERTICAL);
-                  metaCol.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-
-                  iosTitleView = new TextView(this);
-                  iosTitleView.setTextColor(Color.WHITE);
-                  iosTitleView.setTextSize(17f);
-                  iosTitleView.setTypeface(Typeface.DEFAULT_BOLD);
-                  iosTitleView.setMaxLines(1);
-                  iosTitleView.setEllipsize(TextUtils.TruncateAt.END);
-
-                  iosArtistView = new TextView(this);
-                  iosArtistView.setTextColor(Color.parseColor("#B3FFFFFF"));
-                  iosArtistView.setTextSize(14f);
-                  iosArtistView.setMaxLines(1);
-                  iosArtistView.setEllipsize(TextUtils.TruncateAt.END);
-
-                  metaCol.addView(iosTitleView);
-                  metaCol.addView(iosArtistView);
-
-                  LinearLayout waveBox = new LinearLayout(this);
-                  waveBox.setOrientation(LinearLayout.HORIZONTAL);
-                  waveBox.setGravity(Gravity.CENTER_VERTICAL);
-                  for (int i = 0; i < 4; i++) {
-                      View bar = new View(this);
-                      GradientDrawable b = new GradientDrawable();
-                      b.setColor(Color.parseColor("#CCFFFFFF"));
-                      b.setCornerRadius(99f);
-                      bar.setBackground(b);
-                      LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams((int) (2.6f * density), (int) (10 * density));
-                      if (i > 0) bp.setMarginStart((int) (2.5f * density));
-                      bar.setLayoutParams(bp);
-                      iosWaveBars[i] = bar;
-                      waveBox.addView(bar);
-                  }
-
-                  waveAnimator = ValueAnimator.ofFloat(0f, (float) (Math.PI * 2));
-                  waveAnimator.setDuration(900);
-                  waveAnimator.setRepeatCount(ValueAnimator.INFINITE);
-                  waveAnimator.addUpdateListener(anim -> {
-                      float p = (float) anim.getAnimatedValue();
-                      boolean playing = NoctyNativeBridge.isCurrentlyPlaying();
-                      for (int i = 0; i < 4; i++) {
-                          int h = playing
-                                  ? (int) ((4 + Math.abs(Math.sin(p + i * 0.9)) * 12) * density)
-                                  : (int) (4 * density);
-                          iosWaveBars[i].getLayoutParams().height = h;
-                          iosWaveBars[i].requestLayout();
-                      }
-                  });
-                  waveAnimator.start();
-
-                  topRow.addView(iosCoverView);
-                  topRow.addView(metaCol);
-                  topRow.addView(waveBox);
-
-                  iosSeekBar = new SeekBar(this);
-                  iosSeekBar.setMax(100);
-                  iosSeekBar.setProgressTintList(ColorStateList.valueOf(Color.WHITE));
-                  iosSeekBar.setThumbTintList(ColorStateList.valueOf(Color.WHITE));
-                  iosSeekBar.setProgressBackgroundTintList(ColorStateList.valueOf(Color.parseColor("#44FFFFFF")));
-                  LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(
-                          LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                  sbLp.topMargin = (int) (14 * density);
-                  iosSeekBar.setLayoutParams(sbLp);
-                  iosSeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-                      @Override
-                      public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                          if (fromUser && NoctyNativeBridge.lastDurationMs > 0) {
-                              long target = (long) ((progress / 100.0) * NoctyNativeBridge.lastDurationMs);
-                              iosElapsedView.setText(formatMs(target));
-                              iosRemainingView.setText("-" + formatMs(Math.max(0, NoctyNativeBridge.lastDurationMs - target)));
-                          }
-                      }
-                      @Override
-                      public void onStartTrackingTouch(SeekBar seekBar) { isUserSeeking = true; }
-                      @Override
-                      public void onStopTrackingTouch(SeekBar seekBar) {
-                          isUserSeeking = false;
-                          if (NoctyNativeBridge.lastDurationMs > 0) {
-                              long target = (long) ((seekBar.getProgress() / 100.0) * NoctyNativeBridge.lastDurationMs);
-                              NoctyNativeBridge.dispatchJsScript("window.dispatchEvent(new CustomEvent('nocty-native-seek', { detail: " + target + " }));");
-                          }
-                      }
-                  });
-
-                  LinearLayout timeRow = new LinearLayout(this);
-                  timeRow.setOrientation(LinearLayout.HORIZONTAL);
-                  iosElapsedView = new TextView(this);
-                  iosElapsedView.setTextColor(Color.parseColor("#B3FFFFFF"));
-                  iosElapsedView.setTextSize(11.5f);
-                  iosElapsedView.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-
-                  iosRemainingView = new TextView(this);
-                  iosRemainingView.setTextColor(Color.parseColor("#B3FFFFFF"));
-                  iosRemainingView.setTextSize(11.5f);
-                  iosRemainingView.setGravity(Gravity.END);
-
-                  timeRow.addView(iosElapsedView);
-                  timeRow.addView(iosRemainingView);
-
-                  LinearLayout btnRow = new LinearLayout(this);
-                  btnRow.setOrientation(LinearLayout.HORIZONTAL);
-                  btnRow.setGravity(Gravity.CENTER);
-                  LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(
-                          LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                  brLp.topMargin = (int) (14 * density);
-                  btnRow.setLayoutParams(brLp);
-
-                  ImageButton prev = makeLockBtn(android.R.drawable.ic_media_previous, (int) (42 * density));
-                  prev.setOnClickListener(v -> NoctyNativeBridge.dispatchJsEvent("nocty-native-prev"));
-
-                  iosPlayBtn = makeLockBtn(android.R.drawable.ic_media_pause, (int) (52 * density));
-                  LinearLayout.LayoutParams playLp = new LinearLayout.LayoutParams((int) (52 * density), (int) (52 * density));
-                  playLp.setMarginStart((int) (34 * density));
-                  playLp.setMarginEnd((int) (34 * density));
-                  iosPlayBtn.setLayoutParams(playLp);
-                  iosPlayBtn.setOnClickListener(v -> NoctyNativeBridge.dispatchJsEvent("nocty-native-toggle"));
-
-                  ImageButton next = makeLockBtn(android.R.drawable.ic_media_next, (int) (42 * density));
-                  next.setOnClickListener(v -> NoctyNativeBridge.dispatchJsEvent("nocty-native-next"));
-
-                  btnRow.addView(prev);
-                  btnRow.addView(iosPlayBtn);
-                  btnRow.addView(next);
-
-                  iosCardContainer.addView(topRow);
-                  iosCardContainer.addView(iosSeekBar);
-                  iosCardContainer.addView(timeRow);
-                  iosCardContainer.addView(btnRow);
-              }
-
-              private void buildCoverFlowCarousel(int screenW, float density) {
-                  coverFlowContainer = new LinearLayout(this);
-                  coverFlowContainer.setOrientation(LinearLayout.VERTICAL);
-                  coverFlowContainer.setGravity(Gravity.CENTER_HORIZONTAL);
-                  coverFlowContainer.setLayoutParams(new LinearLayout.LayoutParams(
-                          LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-                  FrameLayout stage = new FrameLayout(this);
-                  int mainCardSz = (int) Math.min(screenW * 0.56f, 220 * density);
-                  int sideCardSz = (int) (mainCardSz * 0.78f);
-                  stage.setLayoutParams(new LinearLayout.LayoutParams(
-                          LinearLayout.LayoutParams.MATCH_PARENT, (int) (mainCardSz + 24 * density)));
-
-                  cfPrevCard = new ImageView(this);
-                  FrameLayout.LayoutParams prevLp = new FrameLayout.LayoutParams(sideCardSz, sideCardSz, Gravity.CENTER);
-                  cfPrevCard.setLayoutParams(prevLp);
-                  cfPrevCard.setTranslationX(-mainCardSz * 0.56f);
-                  cfPrevCard.setRotationY(26f);
-                  cfPrevCard.setAlpha(0.72f);
-                  cfPrevCard.setOnClickListener(v -> NoctyNativeBridge.dispatchJsEvent("nocty-native-prev"));
-
-                  cfNextCard = new ImageView(this);
-                  FrameLayout.LayoutParams nextLp = new FrameLayout.LayoutParams(sideCardSz, sideCardSz, Gravity.CENTER);
-                  cfNextCard.setLayoutParams(nextLp);
-                  cfNextCard.setTranslationX(mainCardSz * 0.56f);
-                  cfNextCard.setRotationY(-26f);
-                  cfNextCard.setAlpha(0.72f);
-                  cfNextCard.setOnClickListener(v -> NoctyNativeBridge.dispatchJsEvent("nocty-native-next"));
-
-                  cfCurrCard = new ImageView(this);
-                  FrameLayout.LayoutParams currLp = new FrameLayout.LayoutParams(mainCardSz, mainCardSz, Gravity.CENTER);
-                  cfCurrCard.setLayoutParams(currLp);
-                  cfCurrCard.setElevation(16 * density);
-
-                  stage.setOnTouchListener(new View.OnTouchListener() {
-                      private float downX;
-                      @Override
-                      public boolean onTouch(View v, MotionEvent event) {
-                          if (event.getAction() == MotionEvent.ACTION_DOWN) {
-                              downX = event.getRawX();
-                              return true;
-                          } else if (event.getAction() == MotionEvent.ACTION_UP) {
-                              float dx = event.getRawX() - downX;
-                              if (dx < -70 * density) {
-                                  NoctyNativeBridge.dispatchJsEvent("nocty-native-next");
-                              } else if (dx > 70 * density) {
-                                  NoctyNativeBridge.dispatchJsEvent("nocty-native-prev");
-                              }
-                              return true;
-                          }
-                          return false;
-                      }
-                  });
-
-                  stage.addView(cfPrevCard);
-                  stage.addView(cfNextCard);
-                  stage.addView(cfCurrCard);
-
-                  cfTitleView = new TextView(this);
-                  cfTitleView.setTextColor(Color.WHITE);
-                  cfTitleView.setTextSize(18f);
-                  cfTitleView.setTypeface(Typeface.DEFAULT_BOLD);
-                  cfTitleView.setGravity(Gravity.CENTER);
-                  cfTitleView.setMaxLines(1);
-                  cfTitleView.setEllipsize(TextUtils.TruncateAt.END);
-                  LinearLayout.LayoutParams cftLp = new LinearLayout.LayoutParams(
-                          LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                  cftLp.topMargin = (int) (10 * density);
-                  cfTitleView.setLayoutParams(cftLp);
-
-                  cfArtistView = new TextView(this);
-                  cfArtistView.setTextColor(Color.parseColor("#B3FFFFFF"));
-                  cfArtistView.setTextSize(14f);
-                  cfArtistView.setGravity(Gravity.CENTER);
-                  cfArtistView.setMaxLines(1);
-                  cfArtistView.setEllipsize(TextUtils.TruncateAt.END);
-
-                  LinearLayout glassPill = new LinearLayout(this);
-                  glassPill.setOrientation(LinearLayout.HORIZONTAL);
-                  glassPill.setGravity(Gravity.CENTER);
-                  glassPill.setPadding((int) (22 * density), (int) (10 * density), (int) (22 * density), (int) (10 * density));
-                  LinearLayout.LayoutParams gpLp = new LinearLayout.LayoutParams(
-                          LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                  gpLp.topMargin = (int) (18 * density);
-                  glassPill.setLayoutParams(gpLp);
-
-                  GradientDrawable pillBg = new GradientDrawable();
-                  pillBg.setColor(Color.parseColor("#881E1E24"));
-                  pillBg.setCornerRadius(999f);
-                  pillBg.setStroke((int) Math.max(1, 1f * density), Color.parseColor("#44FFFFFF"));
-                  glassPill.setBackground(pillBg);
-
-                  ImageButton cfPrev = makeLockBtn(android.R.drawable.ic_media_previous, (int) (36 * density));
-                  cfPrev.setOnClickListener(v -> NoctyNativeBridge.dispatchJsEvent("nocty-native-prev"));
-
-                  cfPlayBtn = makeLockBtn(android.R.drawable.ic_media_pause, (int) (44 * density));
-                  LinearLayout.LayoutParams cfPlayLp = new LinearLayout.LayoutParams((int) (44 * density), (int) (44 * density));
-                  cfPlayLp.setMarginStart((int) (26 * density));
-                  cfPlayLp.setMarginEnd((int) (26 * density));
-                  cfPlayBtn.setLayoutParams(cfPlayLp);
-                  cfPlayBtn.setOnClickListener(v -> NoctyNativeBridge.dispatchJsEvent("nocty-native-toggle"));
-
-                  ImageButton cfNext = makeLockBtn(android.R.drawable.ic_media_next, (int) (36 * density));
-                  cfNext.setOnClickListener(v -> NoctyNativeBridge.dispatchJsEvent("nocty-native-next"));
-
-                  glassPill.addView(cfPrev);
-                  glassPill.addView(cfPlayBtn);
-                  glassPill.addView(cfNext);
-
-                  coverFlowContainer.addView(stage);
-                  coverFlowContainer.addView(cfTitleView);
-                  coverFlowContainer.addView(cfArtistView);
-                  coverFlowContainer.addView(glassPill);
-              }
-
-              private ImageButton makeLockBtn(int resId, int sizePx) {
-                  ImageButton btn = new ImageButton(this);
-                  btn.setImageResource(resId);
-                  btn.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                  btn.setBackgroundColor(Color.TRANSPARENT);
-                  btn.setColorFilter(Color.WHITE);
-                  btn.setLayoutParams(new LinearLayout.LayoutParams(sizePx, sizePx));
-                  return btn;
-              }
-
-              private void updateClock() {
-                  Date now = new Date();
-                  clockView.setText(new SimpleDateFormat("HH:mm", Locale.getDefault()).format(now));
-                  dateView.setText(new SimpleDateFormat("EEE, d MMM", new Locale("id", "ID")).format(now));
-              }
-
-              private String formatMs(long ms) {
-                  if (ms < 0) ms = 0;
-                  long s = ms / 1000L;
-                  return String.format(Locale.US, "%d:%02d", s / 60L, s % 60L);
-              }
-
-              private Bitmap roundBmp(Bitmap src, int sizePx, float radiusPx) {
-                  if (src == null) return null;
-                  Bitmap scaled = Bitmap.createScaledBitmap(src, sizePx, sizePx, true);
-                  Bitmap out = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888);
-                  Canvas c = new Canvas(out);
-                  Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-                  p.setShader(new BitmapShader(scaled, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
-                  c.drawRoundRect(new RectF(0, 0, sizePx, sizePx), radiusPx, radiusPx, p);
-                  return out;
-              }
-
-              private void refreshFromBridgeState() {
-                  String title = NoctyNativeBridge.lastTitle;
-                  String artist = NoctyNativeBridge.lastArtist;
-                  boolean playing = NoctyNativeBridge.lastIsPlaying;
-                  String coverUrl = NoctyNativeBridge.lastCoverUrl;
-                  long cur = NoctyNativeBridge.lastCurrentMs;
-                  long dur = NoctyNativeBridge.lastDurationMs;
-
-                  iosTitleView.setText(title);
-                  iosArtistView.setText(artist);
-                  cfTitleView.setText(title);
-                  cfArtistView.setText(artist);
-
-                  int icon = playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play;
-                  iosPlayBtn.setImageResource(icon);
-                  cfPlayBtn.setImageResource(icon);
-
-                  if (!isUserSeeking) {
-                      iosSeekBar.setProgress(NoctyNativeBridge.lastProgressPct);
-                      iosElapsedView.setText(formatMs(cur));
-                      iosRemainingView.setText("-" + formatMs(dur > cur ? dur - cur : 0));
-                  }
-
-                  float density = getResources().getDisplayMetrics().density;
-                  Bitmap fallback = BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher);
-                  if (lastCoverUrl.isEmpty()) {
-                      iosCoverView.setImageBitmap(roundBmp(fallback, (int) (58 * density), 14 * density));
-                      cfCurrCard.setImageBitmap(roundBmp(fallback, (int) (200 * density), 22 * density));
-                      cfPrevCard.setImageBitmap(roundBmp(fallback, (int) (160 * density), 18 * density));
-                      cfNextCard.setImageBitmap(roundBmp(fallback, (int) (160 * density), 18 * density));
-                  }
-
-                  if (coverUrl != null && !coverUrl.isEmpty() && !coverUrl.equals(lastCoverUrl)) {
-                      lastCoverUrl = coverUrl;
-                      loadCoverAsync(coverUrl, bmp -> {
-                          bgArtView.setImageBitmap(bmp);
-                          iosCoverView.setImageBitmap(roundBmp(bmp, (int) (58 * density), 14 * density));
-                          cfCurrCard.setImageBitmap(roundBmp(bmp, (int) (200 * density), 22 * density));
-                      });
-                  }
-
-                  try {
-                      if (NoctyNativeBridge.lastQueueJson != null && !NoctyNativeBridge.lastQueueJson.isEmpty()) {
-                          JSONArray arr = new JSONArray(NoctyNativeBridge.lastQueueJson);
-                          if (arr.length() > 1) {
-                              String prevUrl = arr.getJSONObject(0).optString("coverUrl", "");
-                              String nextUrl = arr.getJSONObject(arr.length() - 1).optString("coverUrl", "");
-                              if (!prevUrl.isEmpty()) {
-                                  loadCoverAsync(prevUrl, b -> cfPrevCard.setImageBitmap(roundBmp(b, (int) (160 * density), 18 * density)));
-                              }
-                              if (!nextUrl.isEmpty()) {
-                                  loadCoverAsync(nextUrl, b -> cfNextCard.setImageBitmap(roundBmp(b, (int) (160 * density), 18 * density)));
-                              }
-                          }
-                      }
-                  } catch (Exception ignored) {}
-              }
-
-              private interface BmpCallback { void onLoaded(Bitmap b); }
-
-              private void loadCoverAsync(String urlStr, BmpCallback cb) {
-                  if (urlStr.startsWith("data:image")) {
-                      try {
-                          int idx = urlStr.indexOf(',');
-                          byte[] bytes = Base64.decode(urlStr.substring(idx + 1), Base64.DEFAULT);
-                          Bitmap b = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
-                          if (b != null) cb.onLoaded(b);
-                      } catch (Exception ignored) {}
-                      return;
-                  }
-                  executor.execute(() -> {
-                      try {
-                          HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
-                          conn.setConnectTimeout(4000);
-                          conn.setReadTimeout(4000);
-                          try (InputStream is = conn.getInputStream()) {
-                              Bitmap b = BitmapFactory.decodeStream(is);
-                              if (b != null) mainHandler.post(() -> cb.onLoaded(b));
-                          }
-                      } catch (Exception ignored) {}
-                  });
-              }
-
-              private void dismissCustomLockScreen() {
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                      KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
-                      if (km != null) {
-                          km.requestDismissKeyguard(this, null);
-                      }
-                  }
-                  finish();
-              }
-
-              @Override
-              protected void onDestroy() {
-                  mainHandler.removeCallbacks(clockTicker);
-                  if (waveAnimator != null) waveAnimator.cancel();
-                  executor.shutdownNow();
-                  if (activeInstance == this) activeInstance = null;
-                  super.onDestroy();
               }
           }
           EOF
@@ -930,10 +310,11 @@ jobs:
           import java.util.concurrent.Executors;
 
           public class NoctyMediaService extends Service {
-              public static final String CHANNEL_ID = "nocty_media_fullbleed_v9";
+              public static final String CHANNEL_ID = "nocty_media_fullbleed_v10";
               public static final String ACTION_PLAY_PAUSE = "NOCTY_ACTION_PLAY_PAUSE";
               public static final String ACTION_NEXT = "NOCTY_ACTION_NEXT";
               public static final String ACTION_PREV = "NOCTY_ACTION_PREV";
+              public static final String ACTION_STOP_SERVICE = "NOCTY_ACTION_STOP_SERVICE";
               private static final int NOTIFICATION_ID = 2026;
 
               private MediaSessionCompat mediaSession;
@@ -941,6 +322,8 @@ jobs:
               private WifiManager.WifiLock wifiLock;
               private AudioManager audioManager;
               private AudioFocusRequest focusRequest;
+              private boolean hasAudioFocus = false;
+              private boolean lastKnownPlayingState = false;
               private NoctyScreenReceiver screenReceiver;
               private final ExecutorService executor = Executors.newSingleThreadExecutor();
               private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -953,10 +336,12 @@ jobs:
                   super.onCreate();
                   createNotificationChannel();
                   acquireSystemLocks();
-                  requestServiceAudioFocus();
 
                   screenReceiver = new NoctyScreenReceiver();
-                  IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
+                  IntentFilter filter = new IntentFilter();
+                  filter.addAction(Intent.ACTION_SCREEN_ON);
+                  filter.addAction(Intent.ACTION_SCREEN_OFF);
+                  filter.addAction(Intent.ACTION_USER_PRESENT);
                   registerReceiver(screenReceiver, filter);
 
                   mediaSession = new MediaSessionCompat(this, "NoctyMediaSession");
@@ -993,10 +378,16 @@ jobs:
                   }
               }
 
-              private void requestServiceAudioFocus() {
+              private void ensureAudioFocusOnce() {
+                  if (hasAudioFocus) return;
                   audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
                   if (audioManager == null) return;
-                  AudioManager.OnAudioFocusChangeListener listener = focusChange -> {};
+                  AudioManager.OnAudioFocusChangeListener listener = focusChange -> {
+                      if (focusChange == AudioManager.AUDIOFOCUS_LOSS) {
+                          hasAudioFocus = false;
+                      }
+                  };
+                  int res;
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                       AudioAttributes attrs = new AudioAttributes.Builder()
                               .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -1007,28 +398,33 @@ jobs:
                               .setAcceptsDelayedFocusGain(true)
                               .setOnAudioFocusChangeListener(listener)
                               .build();
-                      audioManager.requestAudioFocus(focusRequest);
+                      res = audioManager.requestAudioFocus(focusRequest);
                   } else {
-                      audioManager.requestAudioFocus(listener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
+                      res = audioManager.requestAudioFocus(listener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
                   }
+                  hasAudioFocus = (res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED);
               }
 
               @Override
               public int onStartCommand(Intent intent, int flags, int startId) {
                   if (intent == null) {
-                      stopSelf();
-                      return START_NOT_STICKY;
+                      return START_STICKY;
                   }
                   if (intent.getAction() != null) {
                       switch (intent.getAction()) {
                           case ACTION_PLAY_PAUSE:
                               NoctyNativeBridge.dispatchJsEvent("nocty-native-toggle");
-                              return START_NOT_STICKY;
+                              return START_STICKY;
                           case ACTION_NEXT:
                               NoctyNativeBridge.dispatchJsEvent("nocty-native-next");
-                              return START_NOT_STICKY;
+                              return START_STICKY;
                           case ACTION_PREV:
                               NoctyNativeBridge.dispatchJsEvent("nocty-native-prev");
+                              return START_STICKY;
+                          case ACTION_STOP_SERVICE:
+                              NoctyNativeBridge.shutdownAllServices(this);
+                              stopForeground(true);
+                              stopSelf();
                               return START_NOT_STICKY;
                       }
                   }
@@ -1043,9 +439,10 @@ jobs:
                   final long currentMs = intent.getLongExtra("currentMs", -1L);
                   final long durationMs = intent.getLongExtra("durationMs", -1L);
 
-                  if (isPlaying) {
-                      requestServiceAudioFocus();
+                  if (isPlaying && !lastKnownPlayingState) {
+                      ensureAudioFocusOnce();
                   }
+                  lastKnownPlayingState = isPlaying;
 
                   Bitmap initialArt = getFallbackBitmap();
                   if (coverUrl != null && !coverUrl.isEmpty()) {
@@ -1072,14 +469,17 @@ jobs:
                           }
                       });
                   }
-                  return START_NOT_STICKY;
+                  return START_STICKY;
               }
 
               @Override
               public void onTaskRemoved(Intent rootIntent) {
-                  NoctyNativeBridge.shutdownAllServices(this);
-                  stopForeground(true);
-                  stopSelf();
+                  // Tetap pertahankan pemutaran di latar belakang jika musik sedang diputar
+                  if (!NoctyNativeBridge.isCurrentlyPlaying()) {
+                      NoctyNativeBridge.shutdownAllServices(this);
+                      stopForeground(true);
+                      stopSelf();
+                  }
                   super.onTaskRemoved(rootIntent);
               }
 
@@ -1158,6 +558,8 @@ jobs:
                           new Intent(this, NoctyMediaService.class).setAction(ACTION_PLAY_PAUSE), PendingIntent.FLAG_IMMUTABLE);
                   PendingIntent nextIntent = PendingIntent.getService(this, 3,
                           new Intent(this, NoctyMediaService.class).setAction(ACTION_NEXT), PendingIntent.FLAG_IMMUTABLE);
+                  PendingIntent stopIntent = PendingIntent.getService(this, 4,
+                          new Intent(this, NoctyMediaService.class).setAction(ACTION_STOP_SERVICE), PendingIntent.FLAG_IMMUTABLE);
 
                   int toggleIcon = isPlaying ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play;
 
@@ -1170,13 +572,14 @@ jobs:
                           .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
                           .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                           .setPriority(NotificationCompat.PRIORITY_MAX)
-                          .setOngoing(true)
+                          .setOngoing(isPlaying)
                           .setAutoCancel(false)
                           .setOnlyAlertOnce(true)
                           .setShowWhen(false)
                           .addAction(android.R.drawable.ic_media_previous, "Sebelumnya", prevIntent)
                           .addAction(toggleIcon, isPlaying ? "Jeda" : "Putar", toggleIntent)
                           .addAction(android.R.drawable.ic_media_next, "Berikutnya", nextIntent)
+                          .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Tutup", stopIntent)
                           .setStyle(new androidx.media.app.NotificationCompat.MediaStyle()
                                   .setMediaSession(mediaSession.getSessionToken())
                                   .setShowActionsInCompactView(0, 1, 2));
@@ -1213,7 +616,6 @@ jobs:
                   if (screenReceiver != null) {
                       try { unregisterReceiver(screenReceiver); } catch (Exception ignored) {}
                   }
-                  NoctyNativeBridge.shutdownAllServices(this);
                   if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
                   if (wifiLock != null && wifiLock.isHeld()) wifiLock.release();
                   if (audioManager != null && focusRequest != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -1235,6 +637,7 @@ jobs:
           import android.animation.Animator;
           import android.animation.AnimatorListenerAdapter;
           import android.animation.ValueAnimator;
+          import android.app.KeyguardManager;
           import android.content.Context;
           import android.content.Intent;
           import android.content.SharedPreferences;
@@ -1246,7 +649,6 @@ jobs:
           import android.graphics.Color;
           import android.graphics.Paint;
           import android.graphics.PixelFormat;
-          import android.graphics.Rect;
           import android.graphics.RectF;
           import android.graphics.Shader;
           import android.graphics.Typeface;
@@ -1257,7 +659,6 @@ jobs:
           import android.text.TextUtils;
           import android.util.Base64;
           import android.util.DisplayMetrics;
-          import android.view.DisplayCutout;
           import android.view.Gravity;
           import android.view.MotionEvent;
           import android.view.View;
@@ -1272,7 +673,6 @@ jobs:
           import java.io.InputStream;
           import java.net.HttpURLConnection;
           import java.net.URL;
-          import java.util.List;
           import java.util.Locale;
           import java.util.concurrent.ExecutorService;
           import java.util.concurrent.Executors;
@@ -1302,20 +702,20 @@ jobs:
 
               private boolean isAttached = false;
               private boolean isExpanded = false;
+              private boolean isLockCardMode = false;
               private boolean isAnimating = false;
               private boolean currentPlayingState = true;
 
-              private String islandShape = "pill";
-              private String islandStyle = "oled";
+              private String islandShape = "pill"; // "pill" | "notch"
+              private String islandStyle = "oled"; // "oled" | "glass"
+              private String lockMode = "system";  // "system" | "floating"
               private int userOffsetX = 0;
 
               private int compactWidthPx;
               private int compactHeightPx;
               private int expandedWidthPx;
               private int expandedHeightPx;
-              private int cutoutCenterOffsetX = 0;
-              private int cutoutCenterY = 0;
-              private boolean cutoutDetected = false;
+              private int defaultTopY = 12;
 
               private WindowManager.LayoutParams params;
               private final ExecutorService executor = Executors.newSingleThreadExecutor();
@@ -1334,6 +734,7 @@ jobs:
                   SharedPreferences prefs = context.getSharedPreferences(NoctyNativeBridge.PREFS_NAME, Context.MODE_PRIVATE);
                   islandShape = prefs.getString("island_shape", "pill");
                   islandStyle = prefs.getString("island_style", "oled");
+                  lockMode = prefs.getString("lock_mode", "system");
                   userOffsetX = prefs.getInt("island_offset_x", 0);
               }
 
@@ -1341,31 +742,31 @@ jobs:
                   if ("notch".equals(islandShape)) return 0;
                   int resId = context.getResources().getIdentifier("status_bar_height", "dimen", "android");
                   int statusBarHeight = resId > 0 ? context.getResources().getDimensionPixelSize(resId) : 84;
-                  return Math.max(4, (statusBarHeight - pillHeightPx) / 2);
+                  return Math.max(6, (statusBarHeight - pillHeightPx) / 2);
               }
 
               private int getActiveY() {
-                  return "notch".equals(islandShape) ? 0 : cutoutCenterY;
+                  return "notch".equals(islandShape) ? 0 : defaultTopY;
               }
 
               private int getActiveX() {
-                  return cutoutCenterOffsetX + userOffsetX;
+                  return userOffsetX;
               }
 
-              private void applyCardSurfaceStyle(float density, boolean expandedState) {
+              private void applyCardSurfaceStyle(float density, boolean expandedState, boolean forceGlassForLock) {
                   if (cardBg == null) return;
-                  boolean isGlass = "glass".equals(islandStyle);
-                  boolean isNotch = "notch".equals(islandShape);
+                  boolean isGlass = forceGlassForLock || "glass".equals(islandStyle);
+                  boolean isNotch = !forceGlassForLock && "notch".equals(islandShape);
 
                   if (isGlass) {
-                      cardBg.setColor(Color.parseColor("#CC141418"));
+                      cardBg.setColor(Color.parseColor("#B816161C"));
                       cardBg.setStroke((int) Math.max(1, 1f * density), Color.parseColor("#55FFFFFF"));
                   } else {
                       cardBg.setColor(Color.parseColor("#FF000000"));
                       cardBg.setStroke((int) Math.max(1, 0.8f * density), Color.parseColor("#2EFFFFFF"));
                   }
 
-                  float bottomRadius = expandedState ? (32 * density) : (isNotch ? (18 * density) : 999f);
+                  float bottomRadius = expandedState ? (30 * density) : (isNotch ? (18 * density) : 999f);
                   float topRadius = isNotch ? 0f : bottomRadius;
                   cardBg.setCornerRadii(new float[]{
                           topRadius, topRadius,
@@ -1377,7 +778,7 @@ jobs:
                   if (params != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                       if (isGlass && expandedState) {
                           params.flags |= WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
-                          params.setBlurBehindRadius((int) (26 * density));
+                          params.setBlurBehindRadius((int) (28 * density));
                       } else {
                           params.flags &= ~WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
                           params.setBlurBehindRadius(0);
@@ -1388,12 +789,55 @@ jobs:
               public void reloadAppearance() {
                   loadPreferences();
                   float density = context.getResources().getDisplayMetrics().density;
-                  applyCardSurfaceStyle(density, isExpanded);
+                  defaultTopY = getStatusBarDefaultY(compactHeightPx);
+                  applyCardSurfaceStyle(density, isExpanded, isLockCardMode);
                   if (isAttached && !isExpanded && params != null) {
                       params.x = getActiveX();
                       params.y = getActiveY();
                       try { windowManager.updateViewLayout(backdropHost, params); } catch (Exception ignored) {}
                   }
+              }
+
+              public void onKeyguardChanged(boolean isLocked) {
+                  mainHandler.post(() -> {
+                      if (!isAttached) return;
+                      float density = context.getResources().getDisplayMetrics().density;
+                      if (isLocked && "floating".equals(lockMode) && currentPlayingState) {
+                          if (!isExpanded) {
+                              expandToFull(density, true);
+                          }
+                      } else if (!isLocked && isLockCardMode) {
+                          collapseToCompact(density);
+                      }
+                  });
+              }
+
+              public void previewFloatingLockCard() {
+                  mainHandler.post(() -> {
+                      if (!isAttached && windowManager != null) {
+                          try {
+                              windowManager.addView(backdropHost, params);
+                              isAttached = true;
+                          } catch (Exception ignored) {}
+                      }
+                      float density = context.getResources().getDisplayMetrics().density;
+                      if (!isExpanded) {
+                          expandToFull(density, true);
+                      }
+                  });
+              }
+
+              public void updateProgressTick(int progressPct, long currentMs, long durationMs) {
+                  mainHandler.post(() -> {
+                      if (expandedProgress != null) {
+                          expandedProgress.setProgress(Math.max(0, Math.min(100, progressPct)));
+                      }
+                      if (currentMs >= 0 && timeElapsedView != null && timeRemainingView != null) {
+                          timeElapsedView.setText(formatTime(currentMs));
+                          long rem = durationMs > currentMs ? (durationMs - currentMs) : 0L;
+                          timeRemainingView.setText("-" + formatTime(rem));
+                      }
+                  });
               }
 
               private Bitmap getRoundedBitmap(Bitmap src, int outW, int outH, float radiusPx) {
@@ -1421,6 +865,7 @@ jobs:
                   compactHeightPx = (int) (28 * density);
                   expandedWidthPx = (int) (dm.widthPixels * 0.90f);
                   expandedHeightPx = (int) (144 * density);
+                  defaultTopY = getStatusBarDefaultY(compactHeightPx);
 
                   int smallCoverSize = (int) (19 * density);
                   int largeCoverSize = (int) (50 * density);
@@ -1640,30 +1085,6 @@ jobs:
                   cardFrameParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
                   backdropHost.addView(rootCard, cardFrameParams);
 
-                  cutoutCenterY = getStatusBarDefaultY(compactHeightPx);
-
-                  backdropHost.setOnApplyWindowInsetsListener((v, insets) -> {
-                      if (!cutoutDetected && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                          DisplayCutout cutout = insets.getDisplayCutout();
-                          if (cutout != null) {
-                              List<Rect> rects = cutout.getBoundingRects();
-                              if (rects != null && !rects.isEmpty()) {
-                                  Rect hole = rects.get(0);
-                                  int screenCenterX = dm.widthPixels / 2;
-                                  cutoutCenterOffsetX = hole.centerX() - screenCenterX;
-                                  cutoutCenterY = Math.max(2, hole.centerY() - (compactHeightPx / 2));
-                                  cutoutDetected = true;
-                                  if (!isExpanded && isAttached) {
-                                      params.x = getActiveX();
-                                      params.y = getActiveY();
-                                      windowManager.updateViewLayout(backdropHost, params);
-                                  }
-                              }
-                          }
-                      }
-                      return insets;
-                  });
-
                   int layoutFlag;
                   if (isAccessibilityLayer && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
                       layoutFlag = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY;
@@ -1691,20 +1112,47 @@ jobs:
                       params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
                   }
 
-                  applyCardSurfaceStyle(density, false);
+                  applyCardSurfaceStyle(density, false, false);
 
+                  // Tap untuk expand + Drag horizontal bebas untuk geser posisi kapsul
                   compactRow.setOnTouchListener(new View.OnTouchListener() {
-                      private long touchStartTime;
+                      private float initialTouchX;
+                      private int initialParamX;
+                      private boolean isDragging = false;
+                      private final float dragSlop = 10f * density;
+
                       @Override
                       public boolean onTouch(View v, MotionEvent event) {
-                          if (event.getAction() == MotionEvent.ACTION_DOWN) {
-                              touchStartTime = System.currentTimeMillis();
-                              return true;
-                          } else if (event.getAction() == MotionEvent.ACTION_UP) {
-                              if (System.currentTimeMillis() - touchStartTime < 350) {
-                                  expandToFull(density);
-                              }
-                              return true;
+                          if (isExpanded || isAnimating) return false;
+                          switch (event.getAction()) {
+                              case MotionEvent.ACTION_DOWN:
+                                  initialTouchX = event.getRawX();
+                                  initialParamX = params.x;
+                                  isDragging = false;
+                                  return true;
+                              case MotionEvent.ACTION_MOVE:
+                                  float dx = event.getRawX() - initialTouchX;
+                                  if (Math.abs(dx) > dragSlop) {
+                                      isDragging = true;
+                                  }
+                                  if (isDragging && isAttached) {
+                                      int maxOffset = (dm.widthPixels - compactWidthPx) / 2;
+                                      int nextX = Math.max(-maxOffset, Math.min(maxOffset, (int) (initialParamX + dx)));
+                                      params.x = nextX;
+                                      userOffsetX = nextX;
+                                      try { windowManager.updateViewLayout(backdropHost, params); } catch (Exception ignored) {}
+                                  }
+                                  return true;
+                              case MotionEvent.ACTION_UP:
+                                  if (isDragging) {
+                                      context.getSharedPreferences(NoctyNativeBridge.PREFS_NAME, Context.MODE_PRIVATE)
+                                             .edit()
+                                             .putInt("island_offset_x", userOffsetX)
+                                             .apply();
+                                  } else {
+                                      expandToFull(density, false);
+                                  }
+                                  return true;
                           }
                           return false;
                       }
@@ -1724,15 +1172,19 @@ jobs:
                   return btn;
               }
 
-              private void expandToFull(float density) {
+              private void expandToFull(float density, boolean asFloatingLockCard) {
                   if (isAnimating || isExpanded || !isAttached) return;
                   isAnimating = true;
+                  isLockCardMode = asFloatingLockCard;
 
-                  boolean isNotch = "notch".equals(islandShape);
+                  DisplayMetrics dm = context.getResources().getDisplayMetrics();
+                  boolean isNotch = !asFloatingLockCard && "notch".equals(islandShape);
                   final int startY = getActiveY();
-                  final int targetTopMargin = isNotch ? 0 : Math.max(startY, (int) (10 * density));
+                  final int targetTopMargin = asFloatingLockCard
+                          ? (int) (dm.heightPixels * 0.36f)
+                          : (isNotch ? 0 : Math.max(startY, (int) (10 * density)));
 
-                  applyCardSurfaceStyle(density, true);
+                  applyCardSurfaceStyle(density, true, asFloatingLockCard);
 
                   params.width = WindowManager.LayoutParams.MATCH_PARENT;
                   params.height = WindowManager.LayoutParams.MATCH_PARENT;
@@ -1745,7 +1197,7 @@ jobs:
                   expandedSection.setVisibility(View.VISIBLE);
 
                   ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
-                  animator.setDuration(220);
+                  animator.setDuration(240);
                   animator.setInterpolator(new DecelerateInterpolator(1.7f));
                   animator.addUpdateListener(anim -> {
                       float f = (float) anim.getAnimatedValue();
@@ -1774,7 +1226,7 @@ jobs:
                   final int targetY = getActiveY();
 
                   ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
-                  animator.setDuration(200);
+                  animator.setDuration(220);
                   animator.setInterpolator(new DecelerateInterpolator(1.7f));
                   animator.addUpdateListener(anim -> {
                       float f = (float) anim.getAnimatedValue();
@@ -1788,10 +1240,11 @@ jobs:
                       @Override
                       public void onAnimationEnd(Animator animation) {
                           isExpanded = false;
+                          isLockCardMode = false;
                           isAnimating = false;
                           expandedSection.setVisibility(View.GONE);
                           compactRow.setVisibility(View.VISIBLE);
-                          applyCardSurfaceStyle(density, false);
+                          applyCardSurfaceStyle(density, false, false);
 
                           cardLp.width = compactWidthPx;
                           cardLp.height = compactHeightPx;
@@ -1860,6 +1313,12 @@ jobs:
                       btnPlayPause.setImageResource(currentPlayingState
                               ? android.R.drawable.ic_media_pause
                               : android.R.drawable.ic_media_play);
+                  }
+
+                  KeyguardManager km = (KeyguardManager) context.getSystemService(Context.KEYGUARD_SERVICE);
+                  if (km != null && km.isKeyguardLocked() && "floating".equals(lockMode) && currentPlayingState && !isExpanded) {
+                      float d = context.getResources().getDisplayMetrics().density;
+                      expandToFull(d, true);
                   }
 
                   float density = context.getResources().getDisplayMetrics().density;
@@ -1940,6 +1399,24 @@ jobs:
                   }
               }
 
+              public static void updateProgressOnly(int progressPct, long currentMs, long durationMs) {
+                  if (instance != null && instance.controller != null) {
+                      instance.controller.updateProgressTick(progressPct, currentMs, durationMs);
+                  }
+              }
+
+              public static void notifyKeyguard(boolean locked) {
+                  if (instance != null && instance.controller != null) {
+                      instance.controller.onKeyguardChanged(locked);
+                  }
+              }
+
+              public static void triggerLockCardPreview() {
+                  if (instance != null && instance.controller != null) {
+                      instance.controller.previewFloatingLockCard();
+                  }
+              }
+
               public static void refreshConfig() {
                   if (instance != null && instance.controller != null) {
                       instance.controller.reloadAppearance();
@@ -1994,11 +1471,26 @@ jobs:
 
           public class NoctyOverlayService extends Service {
               public static final String ACTION_REFRESH_CONFIG = "NOCTY_OVERLAY_REFRESH_CONFIG";
+              public static final String ACTION_PREVIEW_LOCK = "NOCTY_OVERLAY_PREVIEW_LOCK";
+              private static NoctyOverlayService instance;
               private NoctyIslandController controller;
+
+              public static void updateProgressOnly(int progressPct, long currentMs, long durationMs) {
+                  if (instance != null && instance.controller != null) {
+                      instance.controller.updateProgressTick(progressPct, currentMs, durationMs);
+                  }
+              }
+
+              public static void notifyKeyguard(boolean locked) {
+                  if (instance != null && instance.controller != null) {
+                      instance.controller.onKeyguardChanged(locked);
+                  }
+              }
 
               @Override
               public void onCreate() {
                   super.onCreate();
+                  instance = this;
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
                       stopSelf();
                       return;
@@ -2009,29 +1501,35 @@ jobs:
               @Override
               public int onStartCommand(Intent intent, int flags, int startId) {
                   if (intent == null) {
-                      stopSelf();
-                      return START_NOT_STICKY;
+                      return START_STICKY;
                   }
                   if (ACTION_REFRESH_CONFIG.equals(intent.getAction())) {
                       if (controller != null) controller.reloadAppearance();
-                      return START_NOT_STICKY;
+                      return START_STICKY;
+                  }
+                  if (ACTION_PREVIEW_LOCK.equals(intent.getAction())) {
+                      if (controller != null) controller.previewFloatingLockCard();
+                      return START_STICKY;
                   }
                   if (controller != null) {
                       controller.showAndUpdate(intent);
                   }
-                  return START_NOT_STICKY;
+                  return START_STICKY;
               }
 
               @Override
               public void onTaskRemoved(Intent rootIntent) {
-                  if (controller != null) controller.destroy();
-                  stopSelf();
+                  if (!NoctyNativeBridge.isCurrentlyPlaying()) {
+                      if (controller != null) controller.destroy();
+                      stopSelf();
+                  }
                   super.onTaskRemoved(rootIntent);
               }
 
               @Override
               public void onDestroy() {
                   if (controller != null) controller.destroy();
+                  instance = null;
                   super.onDestroy();
               }
 
@@ -2061,9 +1559,10 @@ jobs:
           import org.json.JSONObject;
           import java.util.ArrayList;
           import java.util.List;
+          import java.util.Locale;
 
           public class NoctyNativeBridge {
-              public static final String PREFS_NAME = "nocty_native_prefs_v1";
+              public static final String PREFS_NAME = "nocty_native_prefs_v2";
               private static Activity activityRef;
               private static WebView webViewRef;
 
@@ -2076,7 +1575,6 @@ jobs:
               public static int lastProgressPct = 0;
               public static long lastCurrentMs = 0L;
               public static long lastDurationMs = 210000L;
-              public static String lastQueueJson = "[]";
 
               public NoctyNativeBridge(Activity activity, WebView webView) {
                   activityRef = activity;
@@ -2094,6 +1592,14 @@ jobs:
               public static void dispatchJsScript(String script) {
                   if (activityRef != null && webViewRef != null) {
                       activityRef.runOnUiThread(() -> webViewRef.evaluateJavascript(script, null));
+                  }
+              }
+
+              public static void notifyKeyguardChanged(Context ctx, boolean locked) {
+                  if (NoctyAccessibilityService.isServiceActive()) {
+                      NoctyAccessibilityService.notifyKeyguard(locked);
+                  } else {
+                      NoctyOverlayService.notifyKeyguard(locked);
                   }
               }
 
@@ -2117,6 +1623,40 @@ jobs:
               }
 
               @JavascriptInterface
+              public String getDeviceBrandInfoJson() {
+                  try {
+                      String mfg = Build.MANUFACTURER != null ? Build.MANUFACTURER : "Android";
+                      String lower = mfg.toLowerCase(Locale.US);
+                      String label = mfg;
+                      String guide = "Aktifkan 'Izinkan aktivitas latar belakang' pada pengaturan baterai aplikasi.";
+                      if (lower.contains("xiaomi") || lower.contains("redmi") || lower.contains("poco")) {
+                          label = "Xiaomi / HyperOS / MIUI";
+                          guide = "Pilih 'Tidak ada pembatasan' di Penghemat Baterai & aktifkan Autostart.";
+                      } else if (lower.contains("oppo") || lower.contains("realme") || lower.contains("oneplus")) {
+                          label = "Oppo / Realme (ColorOS)";
+                          guide = "Buka Penggunaan Baterai -> Izinkan aktivitas latar belakang & peluncuran otomatis.";
+                      } else if (lower.contains("infinix") || lower.contains("tecno") || lower.contains("itel")) {
+                          label = "Infinix / Tecno (XOS / HiOS)";
+                          guide = "Buka Phone Master -> Auto-start Management & nonaktifkan pembatasan baterai Nocty.";
+                      } else if (lower.contains("vivo") || lower.contains("iqoo")) {
+                          label = "Vivo / iQOO (FuntouchOS)";
+                          guide = "Aktifkan 'Konsumsi daya latar belakang tinggi' untuk Nocty.";
+                      } else if (lower.contains("samsung")) {
+                          label = "Samsung (OneUI)";
+                          guide = "Buka Baterai -> pilih 'Tidak dibatasi (Unrestricted)'.";
+                      }
+                      JSONObject obj = new JSONObject();
+                      obj.put("manufacturer", mfg);
+                      obj.put("label", label);
+                      obj.put("guide", guide);
+                      obj.put("batteryExempt", isIgnoringBatteryOptimizations());
+                      return obj.toString();
+                  } catch (Exception e) {
+                      return "{}";
+                  }
+              }
+
+              @JavascriptInterface
               public String getNativeConfigJson() {
                   if (activityRef == null) return "{}";
                   try {
@@ -2125,8 +1665,7 @@ jobs:
                       obj.put("islandShape", prefs.getString("island_shape", "pill"));
                       obj.put("islandStyle", prefs.getString("island_style", "oled"));
                       obj.put("islandOffsetX", prefs.getInt("island_offset_x", 0));
-                      obj.put("customLockEnabled", prefs.getBoolean("custom_lock_enabled", true));
-                      obj.put("lockTheme", prefs.getString("lock_theme", "ios"));
+                      obj.put("lockMode", prefs.getString("lock_mode", "system"));
                       return obj.toString();
                   } catch (Exception e) {
                       return "{}";
@@ -2154,21 +1693,29 @@ jobs:
               }
 
               @JavascriptInterface
-              public void setLockScreenConfig(boolean enabled, String theme) {
+              public void setLockScreenMode(String mode) {
                   if (activityRef == null) return;
                   SharedPreferences prefs = activityRef.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
                   prefs.edit()
-                       .putBoolean("custom_lock_enabled", enabled)
-                       .putString("lock_theme", "coverflow".equals(theme) ? "coverflow" : "ios")
+                       .putString("lock_mode", "floating".equals(mode) ? "floating" : "system")
                        .apply();
+                  triggerIslandRefresh();
               }
 
               @JavascriptInterface
               public void openLockScreenPreview() {
                   if (activityRef == null) return;
-                  Intent previewIntent = new Intent(activityRef, NoctyLockActivity.class);
-                  previewIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                  activityRef.startActivity(previewIntent);
+                  if (NoctyAccessibilityService.isServiceActive()) {
+                      activityRef.runOnUiThread(NoctyAccessibilityService::triggerLockCardPreview);
+                  } else if (canDrawOverlays()) {
+                      try {
+                          Intent i = new Intent(activityRef, NoctyOverlayService.class);
+                          i.setAction(NoctyOverlayService.ACTION_PREVIEW_LOCK);
+                          activityRef.startService(i);
+                      } catch (Exception ignored) {}
+                  } else {
+                      openOverlaySettings();
+                  }
               }
 
               private void triggerIslandRefresh() {
@@ -2288,25 +1835,40 @@ jobs:
                           intent.setData(Uri.parse("package:" + activityRef.getPackageName()));
                           activityRef.startActivity(intent);
                       } catch (Exception e) {
-                          openXiaomiOrAppBatterySettings();
+                          openBrandBatteryProtection();
                       }
                   } else {
-                      openXiaomiOrAppBatterySettings();
+                      openBrandBatteryProtection();
                   }
               }
 
               @JavascriptInterface
               public void openXiaomiOrAppBatterySettings() {
+                  openBrandBatteryProtection();
+              }
+
+              @JavascriptInterface
+              public void openBrandBatteryProtection() {
                   if (activityRef == null) return;
-                  try {
-                      Intent miuiIntent = new Intent();
-                      miuiIntent.setComponent(new ComponentName("com.miui.powerkeeper", "com.miui.powerkeeper.ui.HiddenAppsConfigActivity"));
-                      miuiIntent.putExtra("package_name", activityRef.getPackageName());
-                      miuiIntent.putExtra("package_label", "Nocty");
-                      activityRef.startActivity(miuiIntent);
-                  } catch (Exception e) {
-                      openAppSettings();
+                  String pkg = activityRef.getPackageName();
+                  Intent[] brandIntents = new Intent[]{
+                      new Intent().setComponent(new ComponentName("com.miui.powerkeeper", "com.miui.powerkeeper.ui.HiddenAppsConfigActivity"))
+                          .putExtra("package_name", pkg).putExtra("package_label", "Nocty"),
+                      new Intent().setComponent(new ComponentName("com.coloros.oppoguardelf", "com.coloros.powermanager.fuelgaue.PowerUsageModelActivity")),
+                      new Intent().setComponent(new ComponentName("com.oplus.battery", "com.oplus.powermanager.fuelgaue.PowerUsageModelActivity")),
+                      new Intent().setComponent(new ComponentName("com.transsion.phonemaster", "com.cyin.himgr.autostart.AutoStartActivity")),
+                      new Intent().setComponent(new ComponentName("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.BgStartUpManager")),
+                      new Intent().setComponent(new ComponentName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity")),
+                      new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                  };
+                  for (Intent candidate : brandIntents) {
+                      try {
+                          candidate.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                          activityRef.startActivity(candidate);
+                          return;
+                      } catch (Exception ignored) {}
                   }
+                  openAppSettings();
               }
 
               @JavascriptInterface
@@ -2331,10 +1893,18 @@ jobs:
                   activityRef.startActivity(intent);
               }
 
+              // Ringan: update detik lagu tanpa mengganggu AudioFocus / MediaSession
               @JavascriptInterface
-              public void updatePlaybackQueue(String queueJson) {
-                  lastQueueJson = (queueJson != null && !queueJson.isEmpty()) ? queueJson : "[]";
-                  NoctyLockActivity.syncLiveState();
+              public void updateProgressTick(int progressPct, long currentMs, long durationMs) {
+                  lastProgressPct = progressPct;
+                  if (currentMs >= 0) lastCurrentMs = currentMs;
+                  if (durationMs > 0) lastDurationMs = durationMs;
+
+                  if (NoctyAccessibilityService.isServiceActive()) {
+                      NoctyAccessibilityService.updateProgressOnly(progressPct, currentMs, durationMs);
+                  } else {
+                      NoctyOverlayService.updateProgressOnly(progressPct, currentMs, durationMs);
+                  }
               }
 
               @JavascriptInterface
@@ -2357,6 +1927,13 @@ jobs:
               public void updatePlaybackFull(String title, String artist, boolean isPlaying, String lyric,
                                              String coverUrl, String visualMode, int progressPct,
                                              long currentMs, long durationMs) {
+                  boolean metadataOrStateChanged =
+                          (title != null && !title.equals(lastTitle)) ||
+                          (artist != null && !artist.equals(lastArtist)) ||
+                          (isPlaying != lastIsPlaying) ||
+                          (lyric != null && !lyric.equals(lastLyric)) ||
+                          (coverUrl != null && !coverUrl.isEmpty() && !coverUrl.equals(lastCoverUrl));
+
                   if (title != null && !title.isEmpty()) lastTitle = title;
                   if (artist != null) lastArtist = artist;
                   lastIsPlaying = isPlaying;
@@ -2367,7 +1944,11 @@ jobs:
                   if (currentMs >= 0) lastCurrentMs = currentMs;
                   if (durationMs > 0) lastDurationMs = durationMs;
 
-                  NoctyLockActivity.syncLiveState();
+                  // Jika hanya detik lagu yang berubah, cukup jalankan tick ringan agar audio bebas nyendat
+                  if (!metadataOrStateChanged) {
+                      updateProgressTick(progressPct, currentMs, durationMs);
+                      return;
+                  }
 
                   if (activityRef == null) return;
                   Intent baseIntent = new Intent();
@@ -2427,6 +2008,7 @@ jobs:
                   if (webView != null) {
                       WebSettings settings = webView.getSettings();
                       settings.setMediaPlaybackRequiresUserGesture(false);
+                      settings.setTextZoom(100);
                       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                           webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
                       }
@@ -2463,7 +2045,9 @@ jobs:
 
               @Override
               public void onDestroy() {
-                  NoctyNativeBridge.shutdownAllServices(this);
+                  if (!NoctyNativeBridge.isCurrentlyPlaying()) {
+                      NoctyNativeBridge.shutdownAllServices(this);
+                  }
                   super.onDestroy();
               }
 
