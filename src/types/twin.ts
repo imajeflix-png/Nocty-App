@@ -1,13 +1,17 @@
 import type { Track } from './music';
 
+export type TwinPresenceStatus = 'listening' | 'chill' | 'dnd' | 'hidden';
+
 export interface TwinParticipant {
   id: string;
   name: string;
   avatarSeed: string;
+  avatarUrl?: string;
   isHost: boolean;
   joinedAt: number;
   isOnline?: boolean;
   lastSeenAt?: number;
+  presenceStatus?: TwinPresenceStatus;
 }
 
 export interface TwinQueueItem {
@@ -23,9 +27,11 @@ export interface TwinChatMessage {
   senderId: string;
   senderName: string;
   text: string;
-  type: 'chat' | 'system' | 'pulse';
+  type: 'chat' | 'system' | 'pulse' | 'picture';
   createdAt: number;
   emojiUnified?: string;
+  mediaUrl?: string;
+  trackData?: Track | null;
 }
 
 export interface TwinRoomSettings {
@@ -146,6 +152,11 @@ export type TwinClientEvent =
       type: 'pulse:send';
       clientId: string;
       unified: string;
+    }
+  | {
+      type: 'presence:update';
+      clientId: string;
+      status: TwinPresenceStatus;
     }
   | {
       type: 'ping';

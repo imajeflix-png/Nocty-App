@@ -2,6 +2,7 @@ import { Capacitor } from '@capacitor/core';
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import { DEFAULT_COVER_URL } from '../data/moods';
 import { Track } from '../types/music';
+import { safeArray, safeJsonParse } from '../utils/safeArray';
 
 const AUDIO_DIR = 'nocty_audio';
 const INDEX_FILE_PATH = `${AUDIO_DIR}/index.json`;
@@ -100,9 +101,7 @@ async function ensureAudioDirectory(): Promise<void> {
 function readCachedIndex(): NativeAudioTrackMeta[] {
   try {
     const raw = localStorage.getItem(INDEX_CACHE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as NativeAudioTrackMeta[]) : [];
+    return safeArray<NativeAudioTrackMeta>(safeJsonParse(raw, []));
   } catch {
     return [];
   }
@@ -125,9 +124,9 @@ async function readNativeIndex(): Promise<NativeAudioTrackMeta[]> {
       encoding: Encoding.UTF8,
     });
     const text = typeof res.data === 'string' ? res.data : await res.data.text();
-    const parsed = JSON.parse(text);
+    const parsed = safeJsonParse<unknown>(text, null);
     if (Array.isArray(parsed)) {
-      const list = parsed as NativeAudioTrackMeta[];
+      const list = safeArray<NativeAudioTrackMeta>(parsed);
       writeCachedIndex(list);
       return list;
     }

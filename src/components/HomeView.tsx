@@ -241,6 +241,7 @@ export const HomeView: React.FC = () => {
     openArtistProfile,
     registerTracks,
     isDynamicThemeSync,
+    setActiveView,
     setIsSlipModalOpen,
   } = usePlayer();
 
@@ -461,29 +462,43 @@ export const HomeView: React.FC = () => {
         )}
       </section>
 
-      {/* Baris 3: Kartu Streak Harian / Listening Pulse */}
-      <button
-        type="button"
-        onClick={() => {
-          triggerHaptic(10);
-          setIsSlipModalOpen(true);
-        }}
-        className="relative z-10 w-full rounded-[18px] px-3.5 sm:px-4 py-2 sm:py-2.5 min-h-[44px] sm:min-h-[46px] flex items-center justify-between gap-3 text-left transition-transform duration-150 active:scale-[0.99] bg-white/[0.06] hover:bg-white/[0.10] border border-white/[0.12]"
-      >
-        <div className="flex items-center gap-2.5 min-w-0">
-          <span className="shrink-0 flex items-center justify-center" aria-hidden="true">
-            <AppleEmoji unified="1f525" size={16} />
-          </span>
-          <span className="text-xs sm:text-[13px] font-medium text-white truncate">
-            {streakStats.headline}
-          </span>
-        </div>
+      {/* Baris 3: Kartu Streak Harian / Listening Pulse + Akses Nocty Recap */}
+      <div className="relative z-10 flex flex-wrap sm:flex-nowrap items-stretch gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic(10);
+            setIsSlipModalOpen(true);
+          }}
+          className="nocty-tier2-glass flex-1 min-w-0 rounded-[18px] px-3.5 sm:px-4 py-2 sm:py-2.5 min-h-[44px] sm:min-h-[46px] flex items-center justify-between gap-3 text-left transition-transform duration-150 active:scale-[0.99] hover:bg-white/[0.10]"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="shrink-0 flex items-center justify-center" aria-hidden="true">
+              <AppleEmoji unified="1f525" size={16} />
+            </span>
+            <span className="text-xs sm:text-[13px] font-medium text-white truncate">
+              {streakStats.headline}
+            </span>
+          </div>
 
-        <span className="inline-flex items-center gap-1 text-xs font-medium text-zinc-400 shrink-0 whitespace-nowrap">
-          <span>{streakStats.actionLabel}</span>
-          <ChevronRight className="w-3.5 h-3.5" strokeWidth={2} />
-        </span>
-      </button>
+          <span className="inline-flex items-center gap-1 text-xs font-medium text-zinc-400 shrink-0 whitespace-nowrap">
+            <span>{streakStats.actionLabel}</span>
+            <ChevronRight className="w-3.5 h-3.5" strokeWidth={2} />
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic(10);
+            setActiveView('recap');
+          }}
+          className="nocty-tier2-glass rounded-[18px] px-3.5 sm:px-4 py-2 min-h-[44px] sm:min-h-[46px] inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-white hover:bg-white/[0.14] active:scale-[0.98] transition-transform whitespace-nowrap shrink-0"
+        >
+          <AppleEmoji unified="2728" size={14} />
+          <span>Recap</span>
+        </button>
+      </div>
 
       {/* Baris 4: Pil Filter Suasana Hati */}
       <section aria-label="Filter Suasana Hati" className="relative z-10">
@@ -509,7 +524,7 @@ export const HomeView: React.FC = () => {
                 className={`min-h-[40px] px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 transition-all duration-150 active:scale-[0.97] ${
                   selected
                     ? 'bg-white text-[#0B0B0D] shadow-[0_6px_20px_rgba(255,255,255,0.18)]'
-                    : 'bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.12] text-white/85 hover:text-white'
+                    : 'nocty-tier2-glass text-white/85 hover:text-white'
                 }`}
               >
                 {pill.label}

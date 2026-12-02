@@ -116,8 +116,14 @@ export const FloatingPlayerDock: React.FC = () => {
   const isSettingsOrPerformance =
     activeView === 'settings' || activeView === 'performance';
 
-  const hideMobileMiniPlayer =
+  const isContextualHiddenView =
     isSettingsOrPerformance ||
+    activeView === 'profile' ||
+    activeView === 'twin' ||
+    activeView === 'recap';
+
+  const hideMobileMiniPlayer =
+    isContextualHiddenView ||
     isMobileSearchFocused ||
     isMobileKeyboardOpen ||
     isMobileSearchOrbOpen ||
@@ -128,7 +134,7 @@ export const FloatingPlayerDock: React.FC = () => {
       {/* Floating Element 3: Mobile Tahoe 26 & iOS 26 Liquid Glass Mini Player (< lg) */}
       <div
         aria-hidden={hideMobileMiniPlayer}
-        className={`lg:hidden fixed bottom-[calc(82px+env(safe-area-inset-bottom))] left-4 right-4 z-30 transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`lg:hidden fixed bottom-[calc(72px+env(safe-area-inset-bottom))] left-4 right-4 z-30 transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           hideMobileMiniPlayer
             ? 'opacity-0 translate-y-full pointer-events-none'
             : 'opacity-100 translate-y-0'

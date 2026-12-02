@@ -18,6 +18,7 @@ import {
 } from '../types/music';
 import { DEFAULT_COVER_URL, EMERGENCY_FALLBACK_TRACKS } from '../data/moods';
 import { triggerHaptic } from '../utils/haptics';
+import { safeArray, safeStringArray } from '../utils/safeArray';
 import {
   getSystemPreferredTheme,
   loadSavedThemePreference,
@@ -90,6 +91,7 @@ import {
 import {
   attachAudioElementToEqualizer,
   resumeEqualizerAudioContext,
+  sampleOutputRmsLevel,
 } from '../services/audioEqualizerService';
 import { useNetworkMode } from './NetworkModeContext';
 import { useSettings } from './SettingsContext';
@@ -172,6 +174,7 @@ interface PlayerContextValue {
   // Navigation & Unified Global Search
   activeView: NavView;
   setActiveView: (view: NavView) => void;
+  goBackView: () => void;
   searchQuery: string;
   setSearchQuery: (q: string) => void;
   isMobileSearchFocused: boolean;
@@ -293,7 +296,7 @@ interface PlayerContextValue {
 
   // Cross-fade Audio Transitions
   crossfadeDuration: number;
-  setCrossfadeDuration: (seconds: number) => void;
+  setCrossfadeDuration: (seconds: number, silent?: boolean) => void;
   cycleCrossfadeDuration: () => void;
 
   // Audio Speed & Pitch Controls
@@ -402,7 +405,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const initialPrefs = useMemo(() => loadPlayerPrefs(), []);
 
   // Views & UI Panels — always launch on Home with Right Panel CLOSED
-  const [activeView, setActiveView] = useState<NavView>('home');
+  const [activeView, setActiveViewState] = useState<NavView>('home');
   const [searchQuery, setSearchQuery] = useState('');
   const [isMobileSearchFocused, setIsMobileSearchFocused] = useState(false);
   const [isMobileSearchOrbOpen, setIsMobileSearchOrbOpen] = useState(false);
@@ -414,12 +417,46 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [selectedArtistName, setSelectedArtistName] = useState<string | null>(null);
   const [artistSeedTrack, setArtistSeedTrack] = useState<Track | null>(null);
   const previousViewBeforeArtistRef = useRef<NavView>('home');
+  const previousMainViewRef = useRef<NavView>('home');
   const activeViewRef = useRef<NavView>('home');
   activeViewRef.current = activeView;
   const [rightPanelTab, setRightPanelTab] = useState<RightPanelTab>(null);
   const [isZenMode, setIsZenMode] = useState(false);
   const [isCreatePlaylistOpen, setIsCreatePlaylistOpen] = useState(false);
   const [openModalCount, setOpenModalCount] = useState(0);
+
+  const setActiveView = useCallback((nextView: NavView) => {
+    const current = activeViewRef.current;
+    if (
+      current !== nextView &&
+      current !== 'profile' &&
+      current !== 'twin' &&
+      current !== 'recap' &&
+      current !== 'settings' &&
+      current !== 'performance' &&
+      current !== 'artist'
+    ) {
+      previousMainViewRef.current = current;
+    }
+    setActiveViewState(nextView);
+  }, []);
+
+  const goBackView = useCallback(() => {
+    const fallback = previousMainViewRef.current;
+    if (
+      fallback &&
+      fallback !== 'profile' &&
+      fallback !== 'twin' &&
+      fallback !== 'recap' &&
+      fallback !== 'settings' &&
+      fallback !== 'performance' &&
+      fallback !== 'artist'
+    ) {
+      setActiveViewState(fallback);
+      return;
+    }
+    setActiveViewState('home');
+  }, []);
 
   const registerOpenModal = useCallback(() => {
     setOpenModalCount((prev) => prev + 1);
@@ -485,15 +522,39 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [localTracks, setLocalTracks] = useState<Track[]>([]);
   const [trackRegistry, setTrackRegistry] = useState<Record<string, Track>>(() => {
     const saved = loadSavedTracksFromStorage();
-    const map: Record<string, Track> = { ...saved };
+    const map: Record<string, Track> = {};
+    for (const [id, t] of Object.entries(saved || {})) {
+      if (t && typeof t === 'object') {
+        map[id] = {
+          ...t,
+          lyrics: safeArray(t.lyrics),
+          fallbackAudioUrls: safeStringArray(t.fallbackAudioUrls),
+        };
+      }
+    }
     for (const t of EMERGENCY_FALLBACK_TRACKS) {
-      if (!map[t.id]) map[t.id] = t;
+      if (!map[t.id]) {
+        map[t.id] = {
+          ...t,
+          lyrics: safeArray(t.lyrics),
+          fallbackAudioUrls: safeStringArray(t.fallbackAudioUrls),
+        };
+      }
     }
     return map;
   });
-  const [playlists, setPlaylists] = useState<Playlist[]>(() => loadPlaylistsFromStorage());
-  const [likedIds, setLikedIds] = useState<string[]>(() => loadLikedIdsFromStorage());
-  const [followedArtists, setFollowedArtists] = useState<string[]>(() => loadFollowedArtists());
+  const [playlists, setPlaylists] = useState<Playlist[]>(() =>
+    safeArray<Playlist>(loadPlaylistsFromStorage()).map((pl) => ({
+      ...pl,
+      trackIds: safeStringArray(pl?.trackIds),
+    }))
+  );
+  const [likedIds, setLikedIds] = useState<string[]>(() =>
+    safeStringArray(loadLikedIdsFromStorage())
+  );
+  const [followedArtists, setFollowedArtists] = useState<string[]>(() =>
+    safeStringArray(loadFollowedArtists())
+  );
 
   // Home & Explore Dynamic Curated Feeds
   const [featuredTracks, setFeaturedTracks] = useState<Track[]>([]);
@@ -549,7 +610,20 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [isSlipModalOpen, setIsSlipModalOpen] = useState(false);
   const [isStudioSheetOpen, setIsStudioSheetOpen] = useState(false);
   const [isWeeklyAuraOpen, setIsWeeklyAuraOpen] = useState(false);
-  const [isTwinModalOpen, setIsTwinModalOpen] = useState(false);
+  const isTwinModalOpen = activeView === 'twin';
+  const setIsTwinModalOpen = useCallback(
+    (open: boolean) => {
+      if (open) {
+        setIsZenMode(false);
+        setIsMobileSearchOrbOpen(false);
+        setIsMobileSearchFocused(false);
+        setActiveView('twin');
+      } else if (activeViewRef.current === 'twin') {
+        goBackView();
+      }
+    },
+    [goBackView, setActiveView]
+  );
   const [ambientVideoId, setAmbientVideoId] = useState<string | null>(null);
   const [ambientVideoCandidates, setAmbientVideoCandidates] = useState<Track[]>([]);
   const [isResolvingAmbientVideo, setIsResolvingAmbientVideo] = useState<boolean>(false);
@@ -701,12 +775,20 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, []);
 
   const registerTracks = useCallback((tracks: Track[]) => {
-    if (!tracks.length) return;
+    const safeList = safeArray<Track>(tracks).filter((t) => Boolean(t && t.id));
+    if (!safeList.length) return;
     setTrackRegistry((prev) => {
       let changed = false;
       const next = { ...prev };
-      for (const t of tracks) {
+      for (const rawTrack of safeList) {
+        const normalizedLyrics = safeArray(rawTrack.lyrics);
+        const t: Track = {
+          ...rawTrack,
+          lyrics: normalizedLyrics,
+          fallbackAudioUrls: safeStringArray(rawTrack.fallbackAudioUrls),
+        };
         const existing = prev[t.id];
+        const existingLyrics = safeArray(existing?.lyrics);
         if (!existing) {
           next[t.id] = t;
           changed = true;
@@ -714,15 +796,15 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           t.sourceType === 'local' ||
           (!existing.videoId && t.videoId) ||
           (!existing.audioUrl && t.audioUrl) ||
-          (existing.lyrics.length === 0 && t.lyrics.length > 0)
+          (existingLyrics.length === 0 && normalizedLyrics.length > 0)
         ) {
           next[t.id] = {
             ...existing,
             ...t,
             videoId: t.videoId || existing.videoId,
-            lyrics: t.lyrics.length > 0 ? t.lyrics : existing.lyrics,
+            lyrics: normalizedLyrics.length > 0 ? normalizedLyrics : existingLyrics,
             lyricsStatus:
-              t.lyrics.length > 0 ? 'loaded' : existing.lyricsStatus || t.lyricsStatus,
+              normalizedLyrics.length > 0 ? 'loaded' : existing.lyricsStatus || t.lyricsStatus,
           };
           changed = true;
         }
@@ -881,13 +963,15 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
 
   const setCrossfadeDuration = useCallback(
-    (seconds: number) => {
-      const clamped = Math.max(0, Math.min(12, Math.round(seconds)));
+    (seconds: number, silent = false) => {
+      const clamped = Math.max(0, Math.min(10, Math.round(seconds)));
       setCrossfadeDurationState(clamped);
-      pushToast(
-        clamped > 0 ? `Cross-fade diatur: ${clamped} detik` : 'Cross-fade dimatikan',
-        'info'
-      );
+      if (!silent) {
+        pushToast(
+          clamped > 0 ? `Cross-fade diatur: ${clamped} detik` : 'Cross-fade dimatikan',
+          'info'
+        );
+      }
     },
     [pushToast]
   );
@@ -3809,6 +3893,44 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [duration]
   );
 
+  // Hi-Fi Audio Engine: Skip Silence detector via Web Audio AnalyserNode
+  const silenceTicksRef = useRef(0);
+  const lastSilenceSkipAtRef = useRef(0);
+
+  useEffect(() => {
+    if (!settings.skipSilence || !isPlaying || activeEngine !== 'html5') {
+      silenceTicksRef.current = 0;
+      return;
+    }
+
+    const timer = window.setInterval(() => {
+      const dur = durationRef.current;
+      const cur = currentTimeRef.current;
+      if (!dur || dur <= 10 || cur <= 2 || cur >= dur - 2.5) {
+        silenceTicksRef.current = 0;
+        return;
+      }
+      const rms = sampleOutputRmsLevel();
+      if (rms === null) {
+        silenceTicksRef.current = 0;
+        return;
+      }
+      if (rms < 0.0045) {
+        silenceTicksRef.current += 1;
+        const now = Date.now();
+        if (silenceTicksRef.current >= 5 && now - lastSilenceSkipAtRef.current > 2500) {
+          silenceTicksRef.current = 0;
+          lastSilenceSkipAtRef.current = now;
+          seekTo(Math.min(dur - 0.8, cur + 1.2));
+        }
+      } else {
+        silenceTicksRef.current = 0;
+      }
+    }, 250);
+
+    return () => window.clearInterval(timer);
+  }, [activeEngine, isPlaying, seekTo, settings.skipSilence]);
+
   const playPrev = useCallback(() => {
     const deckIdx = activeYtDeckRef.current;
     const ytPlayer = ytPlayersRef.current[deckIdx];
@@ -4789,7 +4911,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const albumHit =
         (track.album || '').toLowerCase().includes(q) ||
         (qSqueezed.length >= 2 && normalizeTypoSearchText(track.album || '').includes(qSqueezed));
-      const lyricHit = track.lyrics.find((l) => l.text.toLowerCase().includes(q));
+      const lyricHit = safeArray(track.lyrics).find((l) => l.text?.toLowerCase().includes(q));
       const plainHit =
         !lyricHit && track.plainLyrics
           ? track.plainLyrics.split('\n').find((line) => line.toLowerCase().includes(q))
@@ -4810,8 +4932,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (q.length < 3) return [];
     const results: Array<{ track: Track; snippet: string }> = [];
     for (const track of Object.values(trackRegistry)) {
-      if (track.sourceType === 'local') continue;
-      const line = track.lyrics.find((l) => l.text.toLowerCase().includes(q));
+      if (!track || track.sourceType === 'local') continue;
+      const line = safeArray(track.lyrics).find((l) => l.text?.toLowerCase().includes(q));
       if (line) {
         results.push({ track, snippet: line.text });
       }
@@ -4872,6 +4994,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const value: PlayerContextValue = {
     activeView,
     setActiveView,
+    goBackView,
     searchQuery,
     setSearchQuery,
     isMobileSearchFocused,

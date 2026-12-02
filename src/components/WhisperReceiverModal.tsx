@@ -9,6 +9,7 @@ import {
   decodeWhisperPayload,
   whisperToTrack,
 } from '../utils/whisperUtils';
+import { safeStringArray } from '../utils/safeArray';
 import { AppleEmoji } from './AppleEmoji';
 import { CoverArt } from './CoverArt';
 
@@ -121,8 +122,8 @@ export const WhisperReceiverModal: React.FC = () => {
 
           {/* Highlighted Lyric Snippet */}
           <div className="rounded-2xl bg-white/[0.06] border border-white/[0.10] p-3.5 sm:p-4 space-y-2">
-            {activeWhisper.lines.length > 0 ? (
-              activeWhisper.lines.map((line, idx) => (
+            {safeStringArray(activeWhisper.lines).length > 0 ? (
+              safeStringArray(activeWhisper.lines).map((line, idx) => (
                 <p
                   key={idx}
                   className="font-display text-[15px] sm:text-lg font-bold leading-snug text-white"

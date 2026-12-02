@@ -23,10 +23,13 @@ import {
 } from 'lucide-react';
 import { useNetworkMode } from '../context/NetworkModeContext';
 import { loadYouTubeIframeApi, usePlayer } from '../context/PlayerContext';
+import { useSettings } from '../context/SettingsContext';
 import { useModalTransition, useRegisterOpenModal } from '../hooks/useModalTransition';
+import { getAudioQualitySpecs } from '../services/audioEqualizerService';
 import { formatDuration } from '../utils/audioUtils';
 import { triggerHaptic } from '../utils/haptics';
 import { AppleEmoji } from './AppleEmoji';
+import { AudioQualitySheet } from './AudioQualitySheet';
 import { ControlPanelModal } from './ControlPanelModal';
 import { CoverArt } from './CoverArt';
 import { EqualizerBars } from './EqualizerBars';
@@ -93,6 +96,8 @@ export const ZenFocusMode: React.FC = () => {
   const [isQueueOpen, setIsQueueOpen] = useState(false);
   const [isMvPickerOpen, setIsMvPickerOpen] = useState(false);
   const [isControlCenterOpen, setIsControlCenterOpen] = useState(false);
+  const [isQualitySheetOpen, setIsQualitySheetOpen] = useState(false);
+  const { settings } = useSettings();
 
   useRegisterOpenModal(isZenMode);
   const queueTransition = useModalTransition(isQueueOpen);
@@ -1002,6 +1007,27 @@ export const ZenFocusMode: React.FC = () => {
                   </span>
                 </p>
               )}
+              {currentTrack && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic(10);
+                    setIsQualitySheetOpen(true);
+                  }}
+                  aria-label="Lihat detail kualitas audio"
+                  className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.10] hover:bg-white/[0.18] border border-white/[0.18] text-[10.5px] font-mono-tabular font-semibold text-white/90 active:scale-95 transition-transform whitespace-nowrap"
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+                  <span>
+                    {
+                      getAudioQualitySpecs({
+                        isLocalTrack: currentTrack.sourceType === 'local',
+                        isPreview: Boolean(currentTrack.isPreview),
+                      }).badgeText
+                    }
+                  </span>
+                </button>
+              )}
             </div>
 
             <div className="flex items-center gap-1 shrink-0">
@@ -1453,6 +1479,12 @@ export const ZenFocusMode: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Hi-Fi Audio Quality Bottom Sheet */}
+      <AudioQualitySheet
+        isOpen={isQualitySheetOpen}
+        onClose={() => setIsQualitySheetOpen(false)}
+      />
     </div>
   );
 };

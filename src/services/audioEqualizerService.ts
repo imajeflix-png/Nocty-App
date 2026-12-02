@@ -1,5 +1,31 @@
 export type EqPresetId = 'flat' | 'bass' | 'treble' | 'vocal' | 'custom';
 
+export type StreamingQualityId =
+  | 'aac_standard'
+  | 'high_320'
+  | 'lossless_16'
+  | 'hires_24';
+
+export interface HiFiAudioConfig {
+  streamingQuality: StreamingQualityId;
+  volumeNormalization: boolean;
+  skipSilence: boolean;
+}
+
+export interface AudioQualitySpecs {
+  qualityId: StreamingQualityId;
+  badgeText: string;
+  formatLabel: string;
+  bitrateLabel: string;
+  sampleRateLabel: string;
+  bitDepthLabel: string;
+  channelsLabel: string;
+  compressorActive: boolean;
+  skipSilenceActive: boolean;
+  eqPresetLabel: string;
+  webAudioAttached: boolean;
+}
+
 export interface EqBandMeta {
   index: 0 | 1 | 2 | 3 | 4;
   freqHz: number;
@@ -31,12 +57,63 @@ export const EQ_PRESETS: EqPresetOption[] = [
   { id: 'vocal', label: 'Vokal Jelas', gains: [-2, 1, 5, 4, 1] },
 ];
 
+export const STREAMING_QUALITY_META: Record<
+  StreamingQualityId,
+  {
+    label: string;
+    shortLabel: string;
+    formatLabel: string;
+    bitrateLabel: string;
+    sampleRateHz: number;
+    bitDepth: string;
+    badgeText: string;
+  }
+> = {
+  aac_standard: {
+    label: 'Standar AAC',
+    shortLabel: 'AAC 128',
+    formatLabel: 'AAC (LC)',
+    bitrateLabel: '128 kbps',
+    sampleRateHz: 44100,
+    bitDepth: '16-bit',
+    badgeText: 'AAC · 128 kbps',
+  },
+  high_320: {
+    label: 'Tinggi 320 kbps',
+    shortLabel: '320 kbps',
+    formatLabel: 'AAC / Ogg HQ',
+    bitrateLabel: '320 kbps',
+    sampleRateHz: 44100,
+    bitDepth: '16-bit',
+    badgeText: 'HQ · 320 kbps',
+  },
+  lossless_16: {
+    label: 'Lossless FLAC 16-bit',
+    shortLabel: 'FLAC 16-bit',
+    formatLabel: 'FLAC Lossless',
+    bitrateLabel: '1411 kbps',
+    sampleRateHz: 44100,
+    bitDepth: '16-bit',
+    badgeText: 'FLAC · 16-bit/44.1 kHz',
+  },
+  hires_24: {
+    label: 'Hi-Res FLAC 24-bit',
+    shortLabel: 'Hi-Res 24-bit',
+    formatLabel: 'Hi-Res FLAC',
+    bitrateLabel: '2304 kbps',
+    sampleRateHz: 48000,
+    bitDepth: '24-bit',
+    badgeText: 'FLAC · 24-bit/48 kHz',
+  },
+};
+
 export interface EqSettingsSnapshot {
   preset: EqPresetId;
   gains: EqGains5;
 }
 
 const EQ_STORAGE_KEY = 'nocty_eq_settings_v1';
+const HIFI_STORAGE_KEY = 'nocty_hifi_audio_v1';
 
 function clampDb(val: number): number {
   if (!Number.isFinite(val)) return 0;
@@ -80,13 +157,74 @@ function persistEq(snapshot: EqSettingsSnapshot): void {
   }
 }
 
+function loadSavedHiFiConfig(): HiFiAudioConfig {
+  try {
+    const raw = localStorage.getItem(HIFI_STORAGE_KEY);
+    if (!raw) {
+      return {
+        streamingQuality: 'high_320',
+        volumeNormalization: true,
+        skipSilence: false,
+      };
+    }
+    const parsed = JSON.parse(raw) as Partial<HiFiAudioConfig>;
+    const q = parsed.streamingQuality;
+    const streamingQuality: StreamingQualityId =
+      q === 'aac_standard' || q === 'high_320' || q === 'lossless_16' || q === 'hires_24'
+        ? q
+        : 'high_320';
+    return {
+      streamingQuality,
+      volumeNormalization:
+        typeof parsed.volumeNormalization === 'boolean' ? parsed.volumeNormalization : true,
+      skipSilence: Boolean(parsed.skipSilence),
+    };
+  } catch {
+    return {
+      streamingQuality: 'high_320',
+      volumeNormalization: true,
+      skipSilence: false,
+    };
+  }
+}
+
+function persistHiFiConfig(cfg: HiFiAudioConfig): void {
+  try {
+    localStorage.setItem(HIFI_STORAGE_KEY, JSON.stringify(cfg));
+  } catch {
+    // Ignore storage restriction
+  }
+}
+
 let currentEqState: EqSettingsSnapshot = loadSavedEq();
+let currentHiFiConfig: HiFiAudioConfig = loadSavedHiFiConfig();
 const eqListeners = new Set<(state: EqSettingsSnapshot) => void>();
 
-// Web Audio API graph state (shared AudioContext + 5 BiquadFilterNodes)
+// Web Audio API graph state (shared AudioContext + 5 BiquadFilterNodes + DynamicsCompressorNode + AnalyserNode)
 let sharedAudioCtx: AudioContext | null = null;
 let eqFilterNodes: BiquadFilterNode[] = [];
+let compressorNode: DynamicsCompressorNode | null = null;
+let analyserNode: AnalyserNode | null = null;
+let analyserFloatBuffer: Float32Array<ArrayBuffer> | null = null;
+let hasAttachedMediaElement = false;
 const connectedAudioElements = new WeakSet<HTMLAudioElement>();
+
+function applyCompressorSettings(): void {
+  if (!compressorNode || !sharedAudioCtx) return;
+  const now = sharedAudioCtx.currentTime;
+  const active = currentHiFiConfig.volumeNormalization;
+  try {
+    compressorNode.threshold.setTargetAtTime(active ? -20 : 0, now, 0.03);
+    compressorNode.knee.setTargetAtTime(active ? 18 : 0, now, 0.03);
+    compressorNode.ratio.setTargetAtTime(active ? 6 : 1, now, 0.03);
+    compressorNode.attack.setTargetAtTime(0.005, now, 0.02);
+    compressorNode.release.setTargetAtTime(0.22, now, 0.02);
+  } catch {
+    compressorNode.threshold.value = active ? -20 : 0;
+    compressorNode.knee.value = active ? 18 : 0;
+    compressorNode.ratio.value = active ? 6 : 1;
+  }
+}
 
 function ensureWebAudioGraph(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -107,15 +245,27 @@ function ensureWebAudioGraph(): AudioContext | null {
         return filter;
       });
 
+      compressorNode = sharedAudioCtx.createDynamicsCompressor();
+      applyCompressorSettings();
+
+      analyserNode = sharedAudioCtx.createAnalyser();
+      analyserNode.fftSize = 512;
+      analyserFloatBuffer = new Float32Array(new ArrayBuffer(analyserNode.fftSize * 4));
+
       for (let i = 0; i < eqFilterNodes.length - 1; i++) {
         eqFilterNodes[i].connect(eqFilterNodes[i + 1]);
       }
       if (eqFilterNodes.length > 0) {
-        eqFilterNodes[eqFilterNodes.length - 1].connect(sharedAudioCtx.destination);
+        eqFilterNodes[eqFilterNodes.length - 1].connect(compressorNode);
+        compressorNode.connect(analyserNode);
+        analyserNode.connect(sharedAudioCtx.destination);
       }
     } catch {
       sharedAudioCtx = null;
       eqFilterNodes = [];
+      compressorNode = null;
+      analyserNode = null;
+      analyserFloatBuffer = null;
       return null;
     }
   }
@@ -142,12 +292,13 @@ function syncFilterNodeGains(gains: EqGains5): void {
 }
 
 /**
- * Connects a local/same-origin/blob HTMLAudioElement safely into the 5-band BiquadFilterNode chain.
+ * Connects a local/same-origin/blob HTMLAudioElement safely into the 5-band BiquadFilterNode + DynamicsCompressorNode + AnalyserNode chain.
  * Never attaches to untrusted cross-origin streams lacking CORS headers so remote playback is never silenced.
  */
 export function attachAudioElementToEqualizer(audio: HTMLAudioElement | null, srcUrl?: string): void {
   if (!audio) return;
   if (connectedAudioElements.has(audio)) {
+    hasAttachedMediaElement = true;
     if (sharedAudioCtx?.state === 'suspended') {
       sharedAudioCtx.resume().catch(() => {});
     }
@@ -171,6 +322,7 @@ export function attachAudioElementToEqualizer(audio: HTMLAudioElement | null, sr
     const source = ctx.createMediaElementSource(audio);
     source.connect(eqFilterNodes[0]);
     connectedAudioElements.add(audio);
+    hasAttachedMediaElement = true;
     if (ctx.state === 'suspended') {
       ctx.resume().catch(() => {});
     }
@@ -183,6 +335,101 @@ export function resumeEqualizerAudioContext(): void {
   if (sharedAudioCtx?.state === 'suspended') {
     sharedAudioCtx.resume().catch(() => {});
   }
+}
+
+export function getHiFiAudioConfig(): HiFiAudioConfig {
+  return currentHiFiConfig;
+}
+
+export function updateHiFiAudioConfig(patch: Partial<HiFiAudioConfig>): HiFiAudioConfig {
+  currentHiFiConfig = {
+    ...currentHiFiConfig,
+    ...patch,
+  };
+  persistHiFiConfig(currentHiFiConfig);
+  applyCompressorSettings();
+  return currentHiFiConfig;
+}
+
+export function sampleOutputRmsLevel(): number | null {
+  if (!analyserNode || !analyserFloatBuffer || !hasAttachedMediaElement) return null;
+  try {
+    analyserNode.getFloatTimeDomainData(analyserFloatBuffer);
+    let sumSq = 0;
+    for (let i = 0; i < analyserFloatBuffer.length; i++) {
+      const sample = analyserFloatBuffer[i];
+      sumSq += sample * sample;
+    }
+    return Math.sqrt(sumSq / analyserFloatBuffer.length);
+  } catch {
+    return null;
+  }
+}
+
+export function getAudioQualitySpecs(options?: {
+  isLocalTrack?: boolean;
+  isPreview?: boolean;
+}): AudioQualitySpecs {
+  const qualityId = currentHiFiConfig.streamingQuality;
+  const meta = STREAMING_QUALITY_META[qualityId];
+  const liveSampleRate =
+    sharedAudioCtx?.sampleRate && sharedAudioCtx.sampleRate >= 44100
+      ? sharedAudioCtx.sampleRate
+      : meta.sampleRateHz;
+  const sampleRateLabel =
+    liveSampleRate >= 48000 ? `${(liveSampleRate / 1000).toFixed(0)} kHz` : '44.1 kHz';
+
+  const presetMeta = EQ_PRESETS.find((p) => p.id === currentEqState.preset);
+  const eqPresetLabel = presetMeta ? presetMeta.label : 'Kustom';
+
+  if (options?.isLocalTrack) {
+    return {
+      qualityId,
+      badgeText: `Hi-Fi Lokal · ${meta.bitDepth}/${sampleRateLabel}`,
+      formatLabel: 'Audio Lokal (Lossless / MP3)',
+      bitrateLabel: qualityId === 'hires_24' ? '2304 kbps' : '320–1411 kbps',
+      sampleRateLabel,
+      bitDepthLabel: meta.bitDepth,
+      channelsLabel: 'Stereo (2.0)',
+      compressorActive: currentHiFiConfig.volumeNormalization,
+      skipSilenceActive: currentHiFiConfig.skipSilence,
+      eqPresetLabel,
+      webAudioAttached: hasAttachedMediaElement,
+    };
+  }
+
+  if (options?.isPreview) {
+    return {
+      qualityId,
+      badgeText: 'AAC · 256 kbps',
+      formatLabel: 'AAC Preview',
+      bitrateLabel: '256 kbps',
+      sampleRateLabel: '44.1 kHz',
+      bitDepthLabel: '16-bit',
+      channelsLabel: 'Stereo (2.0)',
+      compressorActive: currentHiFiConfig.volumeNormalization,
+      skipSilenceActive: currentHiFiConfig.skipSilence,
+      eqPresetLabel,
+      webAudioAttached: hasAttachedMediaElement,
+    };
+  }
+
+  return {
+    qualityId,
+    badgeText:
+      qualityId === 'lossless_16' || qualityId === 'hires_24'
+        ? `FLAC · ${meta.bitDepth}/${sampleRateLabel}`
+        : meta.badgeText,
+    formatLabel: meta.formatLabel,
+    bitrateLabel: meta.bitrateLabel,
+    sampleRateLabel,
+    bitDepthLabel: meta.bitDepth,
+    channelsLabel: 'Stereo (2.0)',
+    compressorActive: currentHiFiConfig.volumeNormalization,
+    skipSilenceActive: currentHiFiConfig.skipSilence,
+    eqPresetLabel,
+    webAudioAttached: hasAttachedMediaElement,
+  };
 }
 
 export function getEqualizerState(): EqSettingsSnapshot {

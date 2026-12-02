@@ -7,17 +7,26 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import type { RealtimeChannel } from '@supabase/supabase-js';
+import {
+  SupabaseTwinMessageRow,
+  SupabaseTwinRoomRow,
+  supabase,
+} from '../lib/supabase';
 import type { Track } from '../types/music';
 import {
   normalizeTwinRoomCode,
-  type TwinClientEvent,
+  type TwinChatMessage,
   type TwinParticipant,
+  type TwinPresenceStatus,
   type TwinPublicRoomSummary,
+  type TwinQueueItem,
   type TwinRoomSettings,
   type TwinRoomState,
-  type TwinServerEvent,
 } from '../types/twin';
 import { triggerHaptic } from '../utils/haptics';
+import { safeArray, safeJsonParse, safeStringArray } from '../utils/safeArray';
+import { useAuth } from './AuthContext';
 import { usePlayer } from './PlayerContext';
 import { useSettings } from './SettingsContext';
 
@@ -25,8 +34,20 @@ const CLIENT_ID_STORAGE_KEY = 'nocty_twin_client_id_v1';
 const USERNAME_STORAGE_KEY = 'nocty_twin_username_v1';
 const ACTIVE_ROOM_STORAGE_KEY = 'nocty_twin_active_room_v1';
 const LOCAL_ROOMS_CACHE_KEY = 'nocty_twin_rooms_cache_v1';
+const TWIN_MEMORIES_STORAGE_KEY = 'nocty_twin_memories_v1';
+const TWIN_FRIENDS_STORAGE_KEY = 'nocty_twin_friends_v1';
+const TWIN_PRESENCE_STORAGE_KEY = 'nocty_twin_presence_v1';
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const MAX_LOCAL_MESSAGES = 80;
+
+export interface TwinFriendMemory {
+  id: string;
+  senderName: string;
+  text: string;
+  roomName: string;
+  trackTitle?: string;
+  createdAt: number;
+}
 
 export interface TwinFloatingPulse {
   id: number;
@@ -52,6 +73,10 @@ interface TwinContextValue {
   canControlPlayback: boolean;
   canRequestTracks: boolean;
   currentParticipant: TwinParticipant | null;
+  myPresenceStatus: TwinPresenceStatus;
+  setMyPresenceStatus: (status: TwinPresenceStatus) => void;
+  friendMemories: TwinFriendMemory[];
+  uniqueTwinFriendsCount: number;
   floatingPulses: TwinFloatingPulse[];
   activeHeartTapByParticipantId: Record<string, number>;
   pendingJoinCode: string;
@@ -73,6 +98,7 @@ interface TwinContextValue {
   syncSeekTo: (seconds: number) => void;
   syncPlayTrack: (track: Track, positionSec?: number) => void;
   sendChatMessage: (text: string) => void;
+  sendPictureMoment: (file: File, caption?: string) => Promise<{ error?: string }>;
   sendTapPulse: (unified?: string) => void;
 }
 
@@ -84,22 +110,43 @@ function makeLocalId(prefix: string): string {
 
 function generateTwinRoomCode(existingCodes?: Set<string>): string {
   for (let attempt = 0; attempt < 30; attempt++) {
-    let suffix = '';
-    for (let i = 0; i < 5; i++) {
-      suffix += ROOM_CODE_ALPHABET[Math.floor(Math.random() * ROOM_CODE_ALPHABET.length)];
+    let code = '';
+    for (let i = 0; i < 6; i++) {
+      code += ROOM_CODE_ALPHABET[Math.floor(Math.random() * ROOM_CODE_ALPHABET.length)];
     }
-    const code = `NCT${suffix}`;
     if (!existingCodes || !existingCodes.has(code)) return code;
   }
-  return `NCT${String(Math.floor(10000 + Math.random() * 89999))}`;
+  return String(Math.floor(100000 + Math.random() * 899999));
+}
+
+function sanitizeRoomState(raw: TwinRoomState): TwinRoomState {
+  return {
+    ...raw,
+    participants: safeArray<TwinParticipant>(raw.participants),
+    queue: safeArray<TwinQueueItem>(raw.queue),
+    pendingRequests: safeArray<TwinQueueItem>(raw.pendingRequests),
+    messages: safeArray<TwinChatMessage>(raw.messages),
+    settings: {
+      isPublic: Boolean(raw.settings?.isPublic ?? true),
+      allowAllPlayback: Boolean(raw.settings?.allowAllPlayback ?? false),
+      allowMemberRequests: Boolean(raw.settings?.allowMemberRequests ?? true),
+      autoApproveRequests: Boolean(raw.settings?.autoApproveRequests ?? false),
+    },
+  };
 }
 
 function loadCachedRooms(): Record<string, TwinRoomState> {
   try {
     const raw = localStorage.getItem(LOCAL_ROOMS_CACHE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as Record<string, TwinRoomState>;
-    return parsed && typeof parsed === 'object' ? parsed : {};
+    const parsed = safeJsonParse<Record<string, TwinRoomState>>(raw, {});
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const sanitized: Record<string, TwinRoomState> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (v && typeof v === 'object') {
+        sanitized[k] = sanitizeRoomState(v);
+      }
+    }
+    return sanitized;
   } catch {
     return {};
   }
@@ -108,8 +155,7 @@ function loadCachedRooms(): Record<string, TwinRoomState> {
 function saveCachedRoom(room: TwinRoomState): void {
   try {
     const map = loadCachedRooms();
-    map[room.code] = room;
-    // Keep cache bounded to 10 most recent rooms
+    map[room.code] = sanitizeRoomState(room);
     const entries = Object.entries(map)
       .sort(([, a], [, b]) => (b.createdAt || 0) - (a.createdAt || 0))
       .slice(0, 10);
@@ -137,12 +183,12 @@ function getCachedPublicRoomSummaries(): TwinPublicRoomSummary[] {
   return Object.values(map)
     .filter((r) => r.settings?.isPublic && r.participants.length > 0 && r.positionUpdatedAt > cutoff)
     .map((r) => {
-      const host = r.participants.find((p) => p.id === r.hostId);
+      const host = safeArray(r.participants).find((p) => p.id === r.hostId);
       return {
         code: r.code,
         name: r.name,
         hostName: host?.name || 'Host',
-        participantCount: r.participants.length,
+        participantCount: safeArray(r.participants).length,
         currentTrackTitle: r.currentTrack?.title,
         currentTrackArtist: r.currentTrack?.artist,
         currentTrackCover: r.currentTrack?.coverUrl,
@@ -171,24 +217,56 @@ function loadSavedUserName(): string {
   }
 }
 
-function buildTwinWsUrl(): string {
-  const envBase = (import.meta.env.VITE_API_BASE || '').trim();
-  if (envBase) {
-    try {
-      const u = new URL(envBase);
-      u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:';
-      u.pathname = '/ws/twin';
-      u.search = '';
-      return u.toString();
-    } catch {
-      // Fallback to current origin
+function loadSavedPresenceStatus(): TwinPresenceStatus {
+  try {
+    const raw = localStorage.getItem(TWIN_PRESENCE_STORAGE_KEY);
+    if (raw === 'listening' || raw === 'chill' || raw === 'dnd' || raw === 'hidden') {
+      return raw;
     }
+  } catch {
+    // Ignore storage error
   }
-  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${proto}//${window.location.host}/ws/twin`;
+  return 'listening';
+}
+
+function loadSavedTwinMemories(): TwinFriendMemory[] {
+  try {
+    const raw = localStorage.getItem(TWIN_MEMORIES_STORAGE_KEY);
+    return safeArray<TwinFriendMemory>(safeJsonParse(raw, [])).slice(0, 20);
+  } catch {
+    return [];
+  }
+}
+
+function loadSavedTwinFriends(): string[] {
+  try {
+    const raw = localStorage.getItem(TWIN_FRIENDS_STORAGE_KEY);
+    return safeStringArray(safeJsonParse(raw, []));
+  } catch {
+    return [];
+  }
+}
+
+function mapSupabaseMessageToChat(row: SupabaseTwinMessageRow): TwinChatMessage {
+  const createdMs = row.created_at ? Date.parse(row.created_at) : Date.now();
+  const type =
+    row.message_type === 'picture' || row.message_type === 'system' || row.message_type === 'pulse'
+      ? row.message_type
+      : 'chat';
+  return {
+    id: row.id,
+    senderId: row.user_id || 'system',
+    senderName: row.sender_name || 'Teman Nocty',
+    text: row.content || '',
+    type,
+    createdAt: Number.isFinite(createdMs) ? createdMs : Date.now(),
+    mediaUrl: row.media_url || undefined,
+    trackData: (row.track_data as Track | null) || null,
+  };
 }
 
 export const TwinProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user, profile, uploadMediaToNoctyBucket } = useAuth();
   const {
     currentTrack,
     isPlaying,
@@ -203,9 +281,23 @@ export const TwinProvider: React.FC<{ children: React.ReactNode }> = ({ children
   } = usePlayer();
   const { settings } = useSettings();
 
-  const [clientId] = useState<string>(() => getOrCreateClientId());
+  const [fallbackClientId] = useState<string>(() => getOrCreateClientId());
+  const clientId = user?.id || fallbackClientId;
+
   const [userName, setUserNameState] = useState<string>(() => loadSavedUserName());
+  const effectiveUserName = profile?.display_name || userName;
+  const effectiveAvatarUrl = profile?.avatar_url || undefined;
+
   const [room, setRoom] = useState<TwinRoomState | null>(null);
+  const [myPresenceStatus, setMyPresenceStatusState] = useState<TwinPresenceStatus>(() =>
+    loadSavedPresenceStatus()
+  );
+  const [friendMemories, setFriendMemories] = useState<TwinFriendMemory[]>(() =>
+    loadSavedTwinMemories()
+  );
+  const [knownFriendNames, setKnownFriendNames] = useState<string[]>(() =>
+    loadSavedTwinFriends()
+  );
   const [connectionStatus, setConnectionStatus] = useState<TwinConnectionStatus>('idle');
   const [isCreatingRoom, setIsCreatingRoom] = useState<boolean>(false);
   const [publicRooms, setPublicRooms] = useState<TwinPublicRoomSummary[]>([]);
@@ -224,23 +316,20 @@ export const TwinProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   });
 
-  const wsRef = useRef<WebSocket | null>(null);
-  const queuedEventsRef = useRef<TwinClientEvent[]>([]);
-  const reconnectTimerRef = useRef<number | null>(null);
-  const heartbeatTimerRef = useRef<number | null>(null);
+  const channelRef = useRef<RealtimeChannel | null>(null);
   const createRoomTimerRef = useRef<number | null>(null);
   const isCreatingRoomRef = useRef<boolean>(false);
-  const wsEverOpenedRef = useRef<boolean>(false);
-  const reconnectAttemptRef = useRef<number>(0);
-  const shouldKeepConnectedRef = useRef<boolean>(false);
   const activeRoomCodeRef = useRef<string | null>(null);
   const remoteSyncCooldownUntilRef = useRef<number>(0);
   const lastRemoteTrackIdRef = useRef<string | null>(null);
-  const lastRemotePlayingRef = useRef<boolean | null>(null);
   const lastPulseToastAtRef = useRef<number>(0);
 
-  const userNameRef = useRef(userName);
-  userNameRef.current = userName;
+  const userNameRef = useRef(effectiveUserName);
+  userNameRef.current = effectiveUserName;
+  const avatarUrlRef = useRef(effectiveAvatarUrl);
+  avatarUrlRef.current = effectiveAvatarUrl;
+  const presenceRef = useRef(myPresenceStatus);
+  presenceRef.current = myPresenceStatus;
   const currentTrackRef = useRef(currentTrack);
   currentTrackRef.current = currentTrack;
   const isPlayingRef = useRef(isPlaying);
@@ -252,6 +341,12 @@ export const TwinProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const twinNotificationsRef = useRef(settings.twinNotificationsEnabled);
   twinNotificationsRef.current = settings.twinNotificationsEnabled;
 
+  useEffect(() => {
+    if (profile?.display_name) {
+      setUserNameState(profile.display_name);
+    }
+  }, [profile?.display_name]);
+
   const setUserName = useCallback((name: string) => {
     const trimmed = name.slice(0, 28);
     setUserNameState(trimmed);
@@ -262,37 +357,82 @@ export const TwinProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
-  const commitRoomState = useCallback((nextRoom: TwinRoomState) => {
-    activeRoomCodeRef.current = nextRoom.code;
-    try {
-      sessionStorage.setItem(ACTIVE_ROOM_STORAGE_KEY, nextRoom.code);
-    } catch {
-      // Ignore sessionStorage error
-    }
-    saveCachedRoom(nextRoom);
-    setRoom(nextRoom);
-  }, []);
+  const commitRoomState = useCallback(
+    (rawRoom: TwinRoomState) => {
+      const nextRoom = sanitizeRoomState(rawRoom);
+      activeRoomCodeRef.current = nextRoom.code;
+      try {
+        sessionStorage.setItem(ACTIVE_ROOM_STORAGE_KEY, nextRoom.code);
+      } catch {
+        // Ignore sessionStorage error
+      }
+      saveCachedRoom(nextRoom);
+      setRoom(nextRoom);
 
-  const updateLocalRoom = useCallback(
-    (updater: (prev: TwinRoomState) => TwinRoomState) => {
-      setRoom((prev) => {
-        if (!prev) return prev;
-        const next = updater(prev);
-        if (next.code !== prev.code) {
-          removeCachedRoom(prev.code);
-          activeRoomCodeRef.current = next.code;
+      const peerNames = nextRoom.participants
+        .filter((p) => p.id !== clientId && p.name.trim())
+        .map((p) => p.name.trim());
+      if (peerNames.length > 0) {
+        setKnownFriendNames((prev) => {
+          const merged = Array.from(new Set([...prev, ...peerNames])).slice(0, 50);
           try {
-            sessionStorage.setItem(ACTIVE_ROOM_STORAGE_KEY, next.code);
+            localStorage.setItem(TWIN_FRIENDS_STORAGE_KEY, JSON.stringify(merged));
           } catch {
             // ignore
           }
-        }
-        saveCachedRoom(next);
-        return next;
-      });
+          return merged;
+        });
+      }
+
+      const peerChats = nextRoom.messages.filter(
+        (m) => m.type === 'chat' && m.senderId !== clientId && m.senderId !== 'system'
+      );
+      if (peerChats.length > 0) {
+        setFriendMemories((prev) => {
+          const map = new Map<string, TwinFriendMemory>();
+          for (const item of prev) map.set(item.id, item);
+          for (const m of peerChats) {
+            map.set(m.id, {
+              id: m.id,
+              senderName: m.senderName,
+              text: m.text,
+              roomName: nextRoom.name,
+              trackTitle: nextRoom.currentTrack?.title,
+              createdAt: m.createdAt,
+            });
+          }
+          const sorted = Array.from(map.values())
+            .sort((a, b) => b.createdAt - a.createdAt)
+            .slice(0, 20);
+          try {
+            localStorage.setItem(TWIN_MEMORIES_STORAGE_KEY, JSON.stringify(sorted));
+          } catch {
+            // ignore
+          }
+          return sorted;
+        });
+      }
     },
-    []
+    [clientId]
   );
+
+  const updateLocalRoom = useCallback((updater: (prev: TwinRoomState) => TwinRoomState) => {
+    setRoom((prev) => {
+      if (!prev) return prev;
+      const next = sanitizeRoomState(updater(prev));
+      if (next.code !== prev.code) {
+        removeCachedRoom(prev.code);
+        activeRoomCodeRef.current = next.code;
+        try {
+          sessionStorage.setItem(ACTIVE_ROOM_STORAGE_KEY, next.code);
+        } catch {
+          // ignore
+        }
+      }
+      saveCachedRoom(next);
+      return next;
+    });
+  }, []);
 
   const spawnFloatingPulse = useCallback((unified: string, senderName = 'Twin') => {
     const id = Date.now() + Math.floor(Math.random() * 10000);
@@ -327,36 +467,33 @@ export const TwinProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const applyRemoteRoomPlayback = useCallback(
-    (incoming: TwinRoomState) => {
-      const targetTrack = incoming.currentTrack;
-      if (!targetTrack) return;
+    (incomingTrack: Track | null, incomingIsPlaying: boolean, incomingPosSec: number, updatedAt: number) => {
+      if (!incomingTrack) return;
+      registerTracks([incomingTrack]);
 
-      registerTracks([targetTrack]);
-
-      const elapsedSinceUpdate = incoming.isPlaying
-        ? Math.max(0, (Date.now() - incoming.positionUpdatedAt) / 1000)
+      const elapsedSinceUpdate = incomingIsPlaying
+        ? Math.max(0, (Date.now() - updatedAt) / 1000)
         : 0;
       const targetPos = Math.max(
         0,
-        targetTrack.duration > 0
-          ? Math.min(targetTrack.duration, incoming.positionSec + elapsedSinceUpdate)
-          : incoming.positionSec + elapsedSinceUpdate
+        incomingTrack.duration > 0
+          ? Math.min(incomingTrack.duration, incomingPosSec + elapsedSinceUpdate)
+          : incomingPosSec + elapsedSinceUpdate
       );
 
       const localTrackId = currentTrackRef.current?.id || null;
       const localPlaying = isPlayingRef.current;
       const localTime = currentTimeRef.current;
 
-      const trackChanged = localTrackId !== targetTrack.id;
-      const playStateChanged = localPlaying !== incoming.isPlaying;
+      const trackChanged = localTrackId !== incomingTrack.id;
+      const playStateChanged = localPlaying !== incomingIsPlaying;
       const driftSec = Math.abs(localTime - targetPos);
 
       if (trackChanged) {
         remoteSyncCooldownUntilRef.current = Date.now() + 1600;
-        lastRemoteTrackIdRef.current = targetTrack.id;
-        lastRemotePlayingRef.current = incoming.isPlaying;
-        playTrackAtTime(targetTrack, targetPos);
-        if (!incoming.isPlaying) {
+        lastRemoteTrackIdRef.current = incomingTrack.id;
+        playTrackAtTime(incomingTrack, targetPos);
+        if (!incomingIsPlaying) {
           window.setTimeout(() => {
             if (isPlayingRef.current) {
               remoteSyncCooldownUntilRef.current = Date.now() + 900;
@@ -369,7 +506,6 @@ export const TwinProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       if (playStateChanged) {
         remoteSyncCooldownUntilRef.current = Date.now() + 1100;
-        lastRemotePlayingRef.current = incoming.isPlaying;
         if (driftSec > 1.8) {
           seekTo(targetPos);
         }
@@ -385,198 +521,363 @@ export const TwinProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [playTrackAtTime, registerTracks, seekTo, togglePlayPause]
   );
 
-  const connectWebSocket = useCallback(() => {
-    if (typeof window === 'undefined') return;
-    if (
-      wsRef.current &&
-      (wsRef.current.readyState === WebSocket.OPEN ||
-        wsRef.current.readyState === WebSocket.CONNECTING)
-    ) {
-      return;
-    }
-
-    shouldKeepConnectedRef.current = true;
-    setConnectionStatus((prev) => (prev === 'idle' ? 'connecting' : 'reconnecting'));
-
-    let ws: WebSocket;
-    try {
-      ws = new WebSocket(buildTwinWsUrl());
-    } catch {
-      wsRef.current = null;
-      setConnectionStatus('idle');
-      return;
-    }
-    wsRef.current = ws;
-
-    ws.onopen = () => {
-      wsEverOpenedRef.current = true;
-      reconnectAttemptRef.current = 0;
-      setConnectionStatus('connected');
-
-      // Re-join room after reconnect if we had an active room code
-      const activeCode = activeRoomCodeRef.current;
-      const hasQueuedJoinOrCreate = queuedEventsRef.current.some(
-        (ev) => ev.type === 'room:join' || ev.type === 'room:create'
-      );
-      if (activeCode && !hasQueuedJoinOrCreate) {
-        ws.send(
-          JSON.stringify({
-            type: 'room:join',
-            clientId,
-            userName: userNameRef.current.trim() || 'Pendengar Nocty',
-            code: activeCode,
-          } satisfies TwinClientEvent)
-        );
-      }
-
-      while (queuedEventsRef.current.length > 0 && ws.readyState === WebSocket.OPEN) {
-        const nextEv = queuedEventsRef.current.shift();
-        if (nextEv) {
-          ws.send(JSON.stringify(nextEv));
-        }
-      }
-
-      if (heartbeatTimerRef.current !== null) {
-        window.clearInterval(heartbeatTimerRef.current);
-      }
-      heartbeatTimerRef.current = window.setInterval(() => {
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: 'ping' } satisfies TwinClientEvent));
-        }
-      }, 20000);
-    };
-
-    ws.onmessage = (event) => {
-      let data: TwinServerEvent;
+  const unsubscribeRealtimeChannel = useCallback(async () => {
+    const existing = channelRef.current;
+    channelRef.current = null;
+    if (existing) {
       try {
-        data = JSON.parse(String(event.data)) as TwinServerEvent;
+        await supabase.removeChannel(existing);
       } catch {
-        return;
+        // Ignore cleanup failure
       }
+    }
+  }, []);
 
-      if (data.type === 'room:state') {
-        const nextRoom = data.room;
-        if (activeRoomCodeRef.current && activeRoomCodeRef.current !== nextRoom.code) {
-          removeCachedRoom(activeRoomCodeRef.current);
-        }
-        commitRoomState(nextRoom);
+  const subscribeToRoomChannel = useCallback(
+    (roomCode: string, hostIdHint?: string) => {
+      void unsubscribeRealtimeChannel();
+      setConnectionStatus('connecting');
 
-        // Apply remote playback only when non-host OR when track/state came from someone else
-        const isSelfHost = nextRoom.hostId === clientId;
-        const shouldApplyRemote =
-          !isSelfHost ||
-          nextRoom.settings.allowAllPlayback ||
-          lastRemoteTrackIdRef.current !== (nextRoom.currentTrack?.id || null);
+      const channel = supabase.channel(`twin:${roomCode}`, {
+        config: {
+          presence: { key: clientId },
+        },
+      });
+      channelRef.current = channel;
 
-        if (shouldApplyRemote && Date.now() >= remoteSyncCooldownUntilRef.current) {
-          applyRemoteRoomPlayback(nextRoom);
-        } else if (nextRoom.currentTrack) {
-          lastRemoteTrackIdRef.current = nextRoom.currentTrack.id;
-        }
-        return;
-      }
-
-      if (data.type === 'room:closed') {
-        const closedCode = data.code || activeRoomCodeRef.current || '';
-        // If server doesn't have the room yet while we have a local host room active, preserve local room mode
-        if (data.reason === 'not_found' && roomRef.current && roomRef.current.hostId === clientId) {
-          return;
-        }
-        activeRoomCodeRef.current = null;
-        if (closedCode) removeCachedRoom(closedCode);
-        try {
-          sessionStorage.removeItem(ACTIVE_ROOM_STORAGE_KEY);
-        } catch {
-          // ignore
-        }
-        setRoom(null);
-        pushToast(data.message || 'Sesi Nocty Twin berakhir', 'info');
-        return;
-      }
-
-      if (data.type === 'pulse:broadcast') {
-        spawnFloatingPulse(data.unified, data.senderName);
-        markParticipantHeartTap(data.senderId);
-        if (twinNotificationsRef.current) {
-          triggerHaptic(30);
+      channel
+        .on('presence', { event: 'sync' }, () => {
+          const state = channel.presenceState<Record<string, unknown>>();
           const now = Date.now();
-          if (now - lastPulseToastAtRef.current > 3500) {
-            lastPulseToastAtRef.current = now;
-            pushToast(`${data.senderName} mengirim Tap Heart!`, 'info');
+          const activeMembers: TwinParticipant[] = [];
+          for (const [key, presences] of Object.entries(state)) {
+            const meta = (safeArray<Record<string, unknown>>(presences)[0] || {}) as Record<
+              string,
+              unknown
+            >;
+            const name =
+              typeof meta.name === 'string' && meta.name.trim()
+                ? meta.name.trim()
+                : 'Teman Nocty';
+            activeMembers.push({
+              id: key,
+              name,
+              avatarSeed: name,
+              avatarUrl: typeof meta.avatarUrl === 'string' ? meta.avatarUrl : undefined,
+              isHost: key === (roomRef.current?.hostId || hostIdHint),
+              joinedAt: typeof meta.joinedAt === 'number' ? meta.joinedAt : now,
+              isOnline: true,
+              lastSeenAt: now,
+              presenceStatus:
+                (meta.presenceStatus as TwinPresenceStatus) || 'listening',
+            });
           }
-        }
-        return;
-      }
 
-      if (data.type === 'error') {
-        pushToast(data.message || 'Terjadi kendala pada ruang Nocty Twin', 'info');
-      }
-    };
+          if (activeMembers.length > 0) {
+            updateLocalRoom((prev) => ({
+              ...prev,
+              participants: activeMembers,
+            }));
+          }
+        })
+        .on('broadcast', { event: 'playback:sync' }, ({ payload }) => {
+          if (!payload || payload.senderId === clientId) return;
+          const track = (payload.track as Track | null) || null;
+          const nextPlaying = Boolean(payload.isPlaying);
+          const posSec = Number(payload.positionSec || 0);
+          const updatedAt = Number(payload.updatedAt || Date.now());
 
-    ws.onclose = () => {
-      if (heartbeatTimerRef.current !== null) {
-        window.clearInterval(heartbeatTimerRef.current);
-        heartbeatTimerRef.current = null;
-      }
-      wsRef.current = null;
+          updateLocalRoom((prev) => ({
+            ...prev,
+            currentTrack: track ?? prev.currentTrack,
+            isPlaying: nextPlaying,
+            positionSec: posSec,
+            positionUpdatedAt: updatedAt,
+          }));
 
-      if (!shouldKeepConnectedRef.current || !activeRoomCodeRef.current) {
-        setConnectionStatus('idle');
-        return;
-      }
-
-      // If WebSocket server is unavailable in static/APK mode, remain cleanly in local room mode after 1 retry
-      if (!wsEverOpenedRef.current && reconnectAttemptRef.current >= 1) {
-        queuedEventsRef.current = [];
-        setConnectionStatus('idle');
-        return;
-      }
-
-      setConnectionStatus('reconnecting');
-      const delay = Math.min(8000, 900 * Math.pow(1.6, reconnectAttemptRef.current));
-      reconnectAttemptRef.current += 1;
-      if (reconnectTimerRef.current !== null) {
-        window.clearTimeout(reconnectTimerRef.current);
-      }
-      reconnectTimerRef.current = window.setTimeout(() => {
-        connectWebSocket();
-      }, delay);
-    };
-  }, [applyRemoteRoomPlayback, clientId, commitRoomState, markParticipantHeartTap, pushToast, spawnFloatingPulse]);
-
-  const sendEvent = useCallback(
-    (event: TwinClientEvent) => {
-      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-        wsRef.current.send(JSON.stringify(event));
-        return true;
-      }
-      queuedEventsRef.current.push(event);
-      connectWebSocket();
-      return false;
+          if (Date.now() >= remoteSyncCooldownUntilRef.current && track) {
+            applyRemoteRoomPlayback(track, nextPlaying, posSec, updatedAt);
+          }
+        })
+        .on('broadcast', { event: 'reaction' }, ({ payload }) => {
+          if (!payload || payload.senderId === clientId) return;
+          const unified = String(payload.unified || '2764-fe0f');
+          const senderName = String(payload.senderName || 'Twin');
+          const senderId = String(payload.senderId || '');
+          spawnFloatingPulse(unified, senderName);
+          if (senderId) markParticipantHeartTap(senderId);
+          if (twinNotificationsRef.current) {
+            triggerHaptic(24);
+            const now = Date.now();
+            if (now - lastPulseToastAtRef.current > 3500) {
+              lastPulseToastAtRef.current = now;
+              pushToast(`${senderName} mengirim reaksi di Twin!`, 'info');
+            }
+          }
+        })
+        .on('broadcast', { event: 'room:meta' }, ({ payload }) => {
+          if (!payload || payload.senderId === clientId) return;
+          if (payload.ended) {
+            void unsubscribeRealtimeChannel();
+            activeRoomCodeRef.current = null;
+            removeCachedRoom(roomCode);
+            setRoom(null);
+            setConnectionStatus('idle');
+            pushToast('Sesi Nocty Twin diakhiri Host', 'info');
+            return;
+          }
+          updateLocalRoom((prev) => ({
+            ...prev,
+            name: typeof payload.name === 'string' ? payload.name : prev.name,
+            settings: payload.settings ? { ...prev.settings, ...payload.settings } : prev.settings,
+            queue: Array.isArray(payload.queue) ? payload.queue : prev.queue,
+          }));
+        })
+        .on(
+          'postgres_changes',
+          {
+            event: 'INSERT',
+            schema: 'public',
+            table: 'twin_messages',
+            filter: `room_code=eq.${roomCode}`,
+          },
+          (payload) => {
+            const row = payload.new as SupabaseTwinMessageRow | undefined;
+            if (!row) return;
+            const mapped = mapSupabaseMessageToChat(row);
+            updateLocalRoom((prev) => {
+              const exists = prev.messages.some(
+                (m) =>
+                  m.id === mapped.id ||
+                  (m.senderId === mapped.senderId &&
+                    m.text === mapped.text &&
+                    m.mediaUrl === mapped.mediaUrl &&
+                    Math.abs(m.createdAt - mapped.createdAt) < 4000)
+              );
+              if (exists) return prev;
+              return {
+                ...prev,
+                messages: [...prev.messages.slice(-(MAX_LOCAL_MESSAGES - 1)), mapped],
+              };
+            });
+          }
+        )
+        .subscribe(async (status) => {
+          if (status === 'SUBSCRIBED') {
+            setConnectionStatus('connected');
+            await channel.track({
+              id: clientId,
+              name: userNameRef.current.trim() || 'Pendengar Nocty',
+              avatarUrl: avatarUrlRef.current,
+              presenceStatus: presenceRef.current,
+              joinedAt: Date.now(),
+            });
+          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+            setConnectionStatus('reconnecting');
+          }
+        });
     },
-    [connectWebSocket]
+    [
+      applyRemoteRoomPlayback,
+      clientId,
+      markParticipantHeartTap,
+      pushToast,
+      spawnFloatingPulse,
+      unsubscribeRealtimeChannel,
+      updateLocalRoom,
+    ]
+  );
+
+  const broadcastPlaybackToRoom = useCallback(
+    async (roomCode: string, track: Track | null, nextPlaying: boolean, positionSec: number) => {
+      const updatedAt = Date.now();
+      if (channelRef.current) {
+        void channelRef.current.send({
+          type: 'broadcast',
+          event: 'playback:sync',
+          payload: {
+            senderId: clientId,
+            track,
+            isPlaying: nextPlaying,
+            positionSec,
+            updatedAt,
+          },
+        });
+      }
+      if (user) {
+        void supabase
+          .from('twin_rooms')
+          .update({
+            current_track: track,
+            is_playing: nextPlaying,
+            position_sec: Math.round(positionSec),
+          })
+          .eq('room_code', roomCode);
+      }
+    },
+    [clientId, user]
   );
 
   const refreshPublicRooms = useCallback(async () => {
     setIsLoadingPublicRooms(true);
     const cached = getCachedPublicRoomSummaries();
     try {
-      const resp = await fetch('/api/twin/rooms');
-      if (!resp.ok) {
+      const { data, error } = await supabase
+        .from('twin_rooms')
+        .select('*')
+        .eq('is_public', true)
+        .order('created_at', { ascending: false })
+        .limit(12);
+
+      if (error || !Array.isArray(data)) {
         setPublicRooms(cached);
         return;
       }
-      const data = (await resp.json()) as { rooms?: TwinPublicRoomSummary[] };
-      const remote = Array.isArray(data.rooms) ? data.rooms : [];
+
+      const remote: TwinPublicRoomSummary[] = (data as SupabaseTwinRoomRow[]).map((row) => ({
+        code: row.room_code,
+        name: row.name || `Ruang ${row.room_code}`,
+        hostName: 'Host Nocty',
+        participantCount: 1,
+        currentTrackTitle: (row.current_track as Track | null)?.title,
+        currentTrackArtist: (row.current_track as Track | null)?.artist,
+        currentTrackCover: (row.current_track as Track | null)?.coverUrl,
+      }));
       const seen = new Set(remote.map((r) => r.code));
-      const merged = [...remote, ...cached.filter((c) => !seen.has(c.code))];
-      setPublicRooms(merged);
+      setPublicRooms([...remote, ...cached.filter((c) => !seen.has(c.code))]);
     } catch {
       setPublicRooms(cached);
     } finally {
       setIsLoadingPublicRooms(false);
     }
   }, []);
+
+  const joinRoom = useCallback(
+    async (code: string, customUserName?: string) => {
+      const normalized = normalizeTwinRoomCode(code);
+      if (normalized.length < 4) {
+        pushToast('Masukkan kode ruang 6 karakter yang valid', 'info');
+        return;
+      }
+      if (customUserName && customUserName.trim()) {
+        setUserName(customUserName.trim());
+      }
+      const effectiveName = (customUserName || userNameRef.current).trim() || 'Teman Nocty';
+
+      let targetRoom: TwinRoomState | null = loadCachedRooms()[normalized] || null;
+
+      try {
+        const [{ data: remoteRoom }, { data: remoteMessages }] = await Promise.all([
+          supabase
+            .from('twin_rooms')
+            .select('*')
+            .eq('room_code', normalized)
+            .maybeSingle(),
+          supabase
+            .from('twin_messages')
+            .select('*')
+            .eq('room_code', normalized)
+            .order('created_at', { ascending: true })
+            .limit(80),
+        ]);
+
+        if (remoteRoom) {
+          const row = remoteRoom as SupabaseTwinRoomRow;
+          const mappedMessages = safeArray<SupabaseTwinMessageRow>(remoteMessages).map(
+            mapSupabaseMessageToChat
+          );
+          const createdMs = row.created_at ? Date.parse(row.created_at) : Date.now();
+          const now = Date.now();
+          targetRoom = {
+            code: row.room_code,
+            name: row.name || `Ruang ${row.room_code}`,
+            hostId: row.host_id || clientId,
+            createdAt: Number.isFinite(createdMs) ? createdMs : now,
+            participants: [
+              {
+                id: clientId,
+                name: effectiveName,
+                avatarSeed: effectiveName,
+                avatarUrl: avatarUrlRef.current,
+                isHost: row.host_id === clientId,
+                joinedAt: now,
+                isOnline: true,
+                lastSeenAt: now,
+                presenceStatus: presenceRef.current,
+              },
+            ],
+            currentTrack: (row.current_track as Track | null) || null,
+            isPlaying: Boolean(row.is_playing),
+            positionSec: Number(row.position_sec || 0),
+            positionUpdatedAt: now,
+            queue: [],
+            pendingRequests: [],
+            messages: mappedMessages,
+            settings: {
+              isPublic: Boolean(row.is_public),
+              allowAllPlayback: false,
+              allowMemberRequests: true,
+              autoApproveRequests: false,
+            },
+          };
+        }
+      } catch {
+        // Fallback to cached room below
+      }
+
+      if (!targetRoom) {
+        pushToast(`Ruang ${normalized} tidak ditemukan`, 'info');
+        return;
+      }
+
+      const now = Date.now();
+      const existing = targetRoom.participants.find((p) => p.id === clientId);
+      const nextParticipants = existing
+        ? targetRoom.participants.map((p) =>
+            p.id === clientId
+              ? {
+                  ...p,
+                  name: effectiveName,
+                  avatarSeed: effectiveName,
+                  avatarUrl: avatarUrlRef.current,
+                  isOnline: true,
+                  lastSeenAt: now,
+                }
+              : p
+          )
+        : [
+            ...targetRoom.participants,
+            {
+              id: clientId,
+              name: effectiveName,
+              avatarSeed: effectiveName,
+              avatarUrl: avatarUrlRef.current,
+              isHost: targetRoom.hostId === clientId,
+              joinedAt: now,
+              isOnline: true,
+              lastSeenAt: now,
+              presenceStatus: presenceRef.current,
+            },
+          ];
+
+      const hydratedRoom: TwinRoomState = {
+        ...targetRoom,
+        participants: nextParticipants,
+      };
+      commitRoomState(hydratedRoom);
+      subscribeToRoomChannel(hydratedRoom.code, hydratedRoom.hostId);
+
+      if (hydratedRoom.currentTrack && hydratedRoom.hostId !== clientId) {
+        applyRemoteRoomPlayback(
+          hydratedRoom.currentTrack,
+          hydratedRoom.isPlaying,
+          hydratedRoom.positionSec,
+          hydratedRoom.positionUpdatedAt
+        );
+      }
+    },
+    [applyRemoteRoomPlayback, clientId, commitRoomState, pushToast, setUserName, subscribeToRoomChannel]
+  );
 
   // Auto-join from ?twin=CODE URL or restore session room after reload
   useEffect(() => {
@@ -586,16 +887,7 @@ export const TwinProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (urlCode) {
         setPendingJoinCode(urlCode);
         setIsTwinModalOpen(true);
-        const cached = loadCachedRooms()[urlCode];
-        if (cached) {
-          commitRoomState(cached);
-        }
-        sendEvent({
-          type: 'room:join',
-          clientId,
-          userName: userNameRef.current.trim() || 'Teman Nocty',
-          code: urlCode,
-        });
+        void joinRoom(urlCode);
         return;
       }
 
@@ -604,33 +896,21 @@ export const TwinProvider: React.FC<{ children: React.ReactNode }> = ({ children
       );
       if (savedRoomCode) {
         activeRoomCodeRef.current = savedRoomCode;
-        const cached = loadCachedRooms()[savedRoomCode];
-        if (cached) {
-          commitRoomState(cached);
-        }
-        sendEvent({
-          type: 'room:join',
-          clientId,
-          userName: userNameRef.current.trim() || 'Pendengar Nocty',
-          code: savedRoomCode,
-        });
+        void joinRoom(savedRoomCode);
       }
     } catch {
       // Ignore URL/sessionStorage errors
     }
-  }, [clientId, commitRoomState, sendEvent, setIsTwinModalOpen]);
+  }, [joinRoom, setIsTwinModalOpen]);
 
   useEffect(() => {
     return () => {
-      shouldKeepConnectedRef.current = false;
       if (createRoomTimerRef.current !== null) window.clearTimeout(createRoomTimerRef.current);
-      if (reconnectTimerRef.current !== null) window.clearTimeout(reconnectTimerRef.current);
-      if (heartbeatTimerRef.current !== null) window.clearInterval(heartbeatTimerRef.current);
       Object.values(heartTapTimersRef.current).forEach((timerId) => window.clearTimeout(timerId));
       heartTapTimersRef.current = {};
-      wsRef.current?.close();
+      void unsubscribeRealtimeChannel();
     };
-  }, []);
+  }, [unsubscribeRealtimeChannel]);
 
   // Sync local host/authorized playback changes back to room automatically (loop-guarded)
   useEffect(() => {
@@ -645,20 +925,19 @@ export const TwinProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (localId && (localId !== roomTrackId || isPlaying !== activeRoom.isPlaying)) {
       updateLocalRoom((prev) => ({
         ...prev,
-        currentTrack: currentTrack,
+        currentTrack,
         isPlaying,
         positionSec: currentTimeRef.current,
         positionUpdatedAt: Date.now(),
       }));
-      sendEvent({
-        type: 'playback:sync',
-        clientId,
-        track: currentTrack,
+      void broadcastPlaybackToRoom(
+        activeRoom.code,
+        currentTrack,
         isPlaying,
-        positionSec: currentTimeRef.current,
-      });
+        currentTimeRef.current
+      );
     }
-  }, [clientId, currentTrack, isPlaying, sendEvent, updateLocalRoom]);
+  }, [broadcastPlaybackToRoom, clientId, currentTrack, isPlaying, updateLocalRoom]);
 
   const isHost = Boolean(room && room.hostId === clientId);
   const canControlPlayback = Boolean(room && (isHost || room.settings.allowAllPlayback));
@@ -681,6 +960,8 @@ export const TwinProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const code = generateTwinRoomCode(existingCodes);
       const now = Date.now();
       const initialTrack = currentTrackRef.current;
+      const initialPlaying = Boolean(isPlayingRef.current && initialTrack);
+      const initialPos = currentTimeRef.current;
 
       const createdRoom: TwinRoomState = {
         code,
@@ -692,15 +973,17 @@ export const TwinProvider: React.FC<{ children: React.ReactNode }> = ({ children
             id: clientId,
             name: cleanName,
             avatarSeed: cleanName,
+            avatarUrl: avatarUrlRef.current,
             isHost: true,
             joinedAt: now,
             isOnline: true,
             lastSeenAt: now,
+            presenceStatus: presenceRef.current,
           },
         ],
         currentTrack: initialTrack,
-        isPlaying: Boolean(isPlayingRef.current && initialTrack),
-        positionSec: currentTimeRef.current,
+        isPlaying: initialPlaying,
+        positionSec: initialPos,
         positionUpdatedAt: now,
         queue: [],
         pendingRequests: [],
@@ -723,100 +1006,46 @@ export const TwinProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
 
       remoteSyncCooldownUntilRef.current = now + 1200;
-      queuedEventsRef.current = [];
-      reconnectAttemptRef.current = 0;
 
       if (createRoomTimerRef.current !== null) {
         window.clearTimeout(createRoomTimerRef.current);
       }
 
-      createRoomTimerRef.current = window.setTimeout(() => {
+      createRoomTimerRef.current = window.setTimeout(async () => {
         createRoomTimerRef.current = null;
         isCreatingRoomRef.current = false;
         setIsCreatingRoom(false);
         commitRoomState(createdRoom);
+        subscribeToRoomChannel(code, clientId);
         pushToast(`${resolvedRoomName} siap (${code})`, 'success');
-        sendEvent({
-          type: 'room:create',
-          clientId,
-          userName: cleanName,
-          roomName: resolvedRoomName,
-          initialTrack,
-          isPlaying: isPlayingRef.current,
-          positionSec: currentTimeRef.current,
-          isPublic,
-        });
-      }, 150);
+
+        if (user) {
+          await supabase.from('twin_rooms').upsert(
+            {
+              room_code: code,
+              host_id: user.id,
+              name: resolvedRoomName,
+              is_public: isPublic,
+              current_track: initialTrack,
+              is_playing: initialPlaying,
+              position_sec: Math.round(initialPos),
+            },
+            { onConflict: 'room_code' }
+          );
+          await supabase.from('twin_messages').insert({
+            room_code: code,
+            user_id: user.id,
+            sender_name: 'Nocty Twin',
+            message_type: 'system',
+            content: `${cleanName} membuka ${resolvedRoomName}`,
+          });
+        }
+      }, 120);
     },
-    [clientId, commitRoomState, pushToast, sendEvent]
-  );
-
-  const joinRoom = useCallback(
-    (code: string, customUserName?: string) => {
-      const normalized = normalizeTwinRoomCode(code);
-      if (normalized.length < 4) {
-        pushToast('Masukkan kode ruang 8 karakter yang valid', 'info');
-        return;
-      }
-      if (customUserName && customUserName.trim()) {
-        setUserName(customUserName.trim());
-      }
-      const effectiveName = (customUserName || userNameRef.current).trim() || 'Teman Nocty';
-
-      const cached = loadCachedRooms()[normalized];
-      if (cached) {
-        const now = Date.now();
-        const existing = cached.participants.find((p) => p.id === clientId);
-        const nextParticipants = existing
-          ? cached.participants.map((p) =>
-              p.id === clientId
-                ? { ...p, name: effectiveName, avatarSeed: effectiveName, isOnline: true, lastSeenAt: now }
-                : p
-            )
-          : [
-              ...cached.participants,
-              {
-                id: clientId,
-                name: effectiveName,
-                avatarSeed: effectiveName,
-                isHost: cached.hostId === clientId,
-                joinedAt: now,
-                isOnline: true,
-                lastSeenAt: now,
-              },
-            ];
-        const nextMessages = existing
-          ? cached.messages
-          : [
-              ...cached.messages.slice(-(MAX_LOCAL_MESSAGES - 1)),
-              {
-                id: makeLocalId('sys'),
-                senderId: 'system' as const,
-                senderName: 'Nocty Twin',
-                text: `${effectiveName} bergabung ke ruang`,
-                type: 'system' as const,
-                createdAt: now,
-              },
-            ];
-        commitRoomState({
-          ...cached,
-          participants: nextParticipants,
-          messages: nextMessages,
-        });
-      }
-
-      sendEvent({
-        type: 'room:join',
-        clientId,
-        userName: effectiveName,
-        code: normalized,
-      });
-    },
-    [clientId, commitRoomState, pushToast, sendEvent, setUserName]
+    [clientId, commitRoomState, pushToast, subscribeToRoomChannel, user]
   );
 
   const leaveRoom = useCallback(() => {
-    shouldKeepConnectedRef.current = false;
     const prevCode = activeRoomCodeRef.current;
     activeRoomCodeRef.current = null;
     if (prevCode) {
@@ -835,17 +1064,13 @@ export const TwinProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch {
       // ignore
     }
-    if (wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ type: 'room:leave', clientId } satisfies TwinClientEvent));
-      wsRef.current.close();
-    }
+    void unsubscribeRealtimeChannel();
     setRoom(null);
     setConnectionStatus('idle');
     pushToast('Kamu keluar dari ruang Nocty Twin', 'info');
-  }, [clientId, pushToast]);
+  }, [clientId, pushToast, unsubscribeRealtimeChannel]);
 
   const endRoom = useCallback(() => {
-    shouldKeepConnectedRef.current = false;
     const prevCode = activeRoomCodeRef.current;
     activeRoomCodeRef.current = null;
     if (prevCode) removeCachedRoom(prevCode);
@@ -854,39 +1079,43 @@ export const TwinProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch {
       // ignore
     }
-    if (wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ type: 'room:end', clientId } satisfies TwinClientEvent));
+    if (channelRef.current) {
+      void channelRef.current.send({
+        type: 'broadcast',
+        event: 'room:meta',
+        payload: { senderId: clientId, ended: true },
+      });
     }
+    if (user && prevCode) {
+      void supabase.from('twin_rooms').delete().eq('room_code', prevCode).eq('host_id', user.id);
+    }
+    void unsubscribeRealtimeChannel();
     setRoom(null);
     setConnectionStatus('idle');
     pushToast('Ruang Nocty Twin diakhiri', 'info');
-  }, [clientId, pushToast]);
+  }, [clientId, pushToast, unsubscribeRealtimeChannel, user]);
 
   const renameRoom = useCallback(
     (name: string) => {
       const cleaned = name.trim().slice(0, 40);
       if (!cleaned) return;
-      updateLocalRoom((prev) => {
-        if (prev.name === cleaned) return prev;
-        return {
-          ...prev,
-          name: cleaned,
-          messages: [
-            ...prev.messages.slice(-(MAX_LOCAL_MESSAGES - 1)),
-            {
-              id: makeLocalId('sys'),
-              senderId: 'system',
-              senderName: 'Nocty Twin',
-              text: `Nama ruang diubah menjadi "${cleaned}"`,
-              type: 'system',
-              createdAt: Date.now(),
-            },
-          ],
-        };
-      });
-      sendEvent({ type: 'room:rename', clientId, name: cleaned });
+      updateLocalRoom((prev) => ({
+        ...prev,
+        name: cleaned,
+      }));
+      const code = roomRef.current?.code;
+      if (channelRef.current) {
+        void channelRef.current.send({
+          type: 'broadcast',
+          event: 'room:meta',
+          payload: { senderId: clientId, name: cleaned },
+        });
+      }
+      if (user && code) {
+        void supabase.from('twin_rooms').update({ name: cleaned }).eq('room_code', code);
+      }
     },
-    [clientId, sendEvent, updateLocalRoom]
+    [clientId, updateLocalRoom, user]
   );
 
   const updateRoomSettings = useCallback(
@@ -898,35 +1127,32 @@ export const TwinProvider: React.FC<{ children: React.ReactNode }> = ({ children
           ...patch,
         },
       }));
-      sendEvent({ type: 'room:update-settings', clientId, settings: patch });
+      const code = roomRef.current?.code;
+      if (channelRef.current) {
+        void channelRef.current.send({
+          type: 'broadcast',
+          event: 'room:meta',
+          payload: { senderId: clientId, settings: patch },
+        });
+      }
+      if (user && code && typeof patch.isPublic === 'boolean') {
+        void supabase
+          .from('twin_rooms')
+          .update({ is_public: patch.isPublic })
+          .eq('room_code', code);
+      }
     },
-    [clientId, sendEvent, updateLocalRoom]
+    [clientId, updateLocalRoom, user]
   );
 
   const kickParticipant = useCallback(
     (targetId: string) => {
-      updateLocalRoom((prev) => {
-        const target = prev.participants.find((p) => p.id === targetId);
-        if (!target) return prev;
-        return {
-          ...prev,
-          participants: prev.participants.filter((p) => p.id !== targetId),
-          messages: [
-            ...prev.messages.slice(-(MAX_LOCAL_MESSAGES - 1)),
-            {
-              id: makeLocalId('sys'),
-              senderId: 'system',
-              senderName: 'Nocty Twin',
-              text: `${target.name} dikeluarkan dari ruang`,
-              type: 'system',
-              createdAt: Date.now(),
-            },
-          ],
-        };
-      });
-      sendEvent({ type: 'room:kick', clientId, targetId });
+      updateLocalRoom((prev) => ({
+        ...prev,
+        participants: prev.participants.filter((p) => p.id !== targetId),
+      }));
     },
-    [clientId, sendEvent, updateLocalRoom]
+    [updateLocalRoom]
   );
 
   const regenerateRoomCode = useCallback(() => {
@@ -934,21 +1160,9 @@ export const TwinProvider: React.FC<{ children: React.ReactNode }> = ({ children
     updateLocalRoom((prev) => ({
       ...prev,
       code: newCode,
-      messages: [
-        ...prev.messages.slice(-(MAX_LOCAL_MESSAGES - 1)),
-        {
-          id: makeLocalId('sys'),
-          senderId: 'system',
-          senderName: 'Nocty Twin',
-          text: `Host memperbarui kode ruang menjadi ${newCode}`,
-          type: 'system',
-          createdAt: Date.now(),
-        },
-      ],
     }));
-    sendEvent({ type: 'room:regenerate-code', clientId });
-    pushToast('Kode ruang baru berhasil dibuat', 'success');
-  }, [clientId, pushToast, sendEvent, updateLocalRoom]);
+    pushToast(`Kode ruang diperbarui: ${newCode}`, 'success');
+  }, [pushToast, updateLocalRoom]);
 
   const addTrackToRoom = useCallback(
     (track: Track) => {
@@ -958,7 +1172,7 @@ export const TwinProvider: React.FC<{ children: React.ReactNode }> = ({ children
       updateLocalRoom((prev) => {
         const requesterName =
           prev.participants.find((p) => p.id === clientId)?.name || userNameRef.current || 'Pendengar';
-        const item = {
+        const item: TwinQueueItem = {
           id: makeLocalId('q'),
           track,
           requestedById: clientId,
@@ -973,46 +1187,27 @@ export const TwinProvider: React.FC<{ children: React.ReactNode }> = ({ children
             currentTrack: nextTrack,
             isPlaying: prev.currentTrack ? prev.isPlaying : true,
             queue: nextQueue,
-            messages: [
-              ...prev.messages.slice(-(MAX_LOCAL_MESSAGES - 1)),
-              {
-                id: makeLocalId('sys'),
-                senderId: 'system',
-                senderName: 'Nocty Twin',
-                text: `${requesterName} menambahkan "${track.title}" ke antrean`,
-                type: 'system',
-                createdAt: Date.now(),
-              },
-            ],
           };
         }
         return {
           ...prev,
           pendingRequests: [...prev.pendingRequests, item],
-          messages: [
-            ...prev.messages.slice(-(MAX_LOCAL_MESSAGES - 1)),
-            {
-              id: makeLocalId('sys'),
-              senderId: 'system',
-              senderName: 'Nocty Twin',
-              text: `${requesterName} mengusulkan "${track.title}"`,
-              type: 'system',
-              createdAt: Date.now(),
-            },
-          ],
         };
       });
       if (!active?.currentTrack && canAutoAdd) {
         playTrackAtTime(track, 0);
+        if (active) {
+          void broadcastPlaybackToRoom(active.code, track, true, 0);
+        }
       }
-      sendEvent({ type: 'queue:add', clientId, track });
-      if (canAutoAdd) {
-        pushToast(`"${track.title}" ditambahkan ke antrean ruang`, 'success');
-      } else {
-        pushToast(`Usulan "${track.title}" dikirim ke Host`, 'success');
-      }
+      pushToast(
+        canAutoAdd
+          ? `"${track.title}" ditambahkan ke antrean ruang`
+          : `Usulan "${track.title}" dikirim ke Host`,
+        'success'
+      );
     },
-    [clientId, playTrackAtTime, pushToast, registerTracks, sendEvent, updateLocalRoom]
+    [broadcastPlaybackToRoom, clientId, playTrackAtTime, pushToast, registerTracks, updateLocalRoom]
   );
 
   const approveQueueRequest = useCallback(
@@ -1027,22 +1222,10 @@ export const TwinProvider: React.FC<{ children: React.ReactNode }> = ({ children
           pendingRequests: nextPending,
           currentTrack: prev.currentTrack || approved.track,
           queue: prev.currentTrack ? [...prev.queue, approved] : prev.queue,
-          messages: [
-            ...prev.messages.slice(-(MAX_LOCAL_MESSAGES - 1)),
-            {
-              id: makeLocalId('sys'),
-              senderId: 'system',
-              senderName: 'Nocty Twin',
-              text: `Usulan "${approved.track.title}" disetujui masuk antrean`,
-              type: 'system',
-              createdAt: Date.now(),
-            },
-          ],
         };
       });
-      sendEvent({ type: 'queue:approve', clientId, itemId });
     },
-    [clientId, sendEvent, updateLocalRoom]
+    [updateLocalRoom]
   );
 
   const rejectQueueRequest = useCallback(
@@ -1051,9 +1234,8 @@ export const TwinProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ...prev,
         pendingRequests: prev.pendingRequests.filter((i) => i.id !== itemId),
       }));
-      sendEvent({ type: 'queue:reject', clientId, itemId });
     },
-    [clientId, sendEvent, updateLocalRoom]
+    [updateLocalRoom]
   );
 
   const removeQueueItem = useCallback(
@@ -1062,9 +1244,8 @@ export const TwinProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ...prev,
         queue: prev.queue.filter((i) => i.id !== itemId),
       }));
-      sendEvent({ type: 'queue:remove', clientId, itemId });
     },
-    [clientId, sendEvent, updateLocalRoom]
+    [updateLocalRoom]
   );
 
   const playNextInRoom = useCallback(() => {
@@ -1090,11 +1271,11 @@ export const TwinProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       remoteSyncCooldownUntilRef.current = Date.now() + 1200;
       playTrackAtTime(nextTrack, 0);
-      sendEvent({ type: 'queue:play-next', clientId });
+      void broadcastPlaybackToRoom(active.code, nextTrack, true, 0);
       return;
     }
     playNext();
-  }, [clientId, playNext, playTrackAtTime, pushToast, sendEvent, updateLocalRoom]);
+  }, [broadcastPlaybackToRoom, clientId, playNext, playTrackAtTime, pushToast, updateLocalRoom]);
 
   const syncTogglePlayPause = useCallback(() => {
     const active = roomRef.current;
@@ -1115,14 +1296,13 @@ export const TwinProvider: React.FC<{ children: React.ReactNode }> = ({ children
       positionSec: currentTimeRef.current,
       positionUpdatedAt: Date.now(),
     }));
-    sendEvent({
-      type: 'playback:sync',
-      clientId,
-      track: currentTrackRef.current || active.currentTrack,
-      isPlaying: nextPlaying,
-      positionSec: currentTimeRef.current,
-    });
-  }, [clientId, pushToast, sendEvent, togglePlayPause, updateLocalRoom]);
+    void broadcastPlaybackToRoom(
+      active.code,
+      currentTrackRef.current || active.currentTrack,
+      nextPlaying,
+      currentTimeRef.current
+    );
+  }, [broadcastPlaybackToRoom, clientId, pushToast, togglePlayPause, updateLocalRoom]);
 
   const syncSeekTo = useCallback(
     (seconds: number) => {
@@ -1142,15 +1322,14 @@ export const TwinProvider: React.FC<{ children: React.ReactNode }> = ({ children
         positionSec: seconds,
         positionUpdatedAt: Date.now(),
       }));
-      sendEvent({
-        type: 'playback:sync',
-        clientId,
-        track: currentTrackRef.current || active.currentTrack,
-        isPlaying: isPlayingRef.current,
-        positionSec: seconds,
-      });
+      void broadcastPlaybackToRoom(
+        active.code,
+        currentTrackRef.current || active.currentTrack,
+        isPlayingRef.current,
+        seconds
+      );
     },
-    [clientId, pushToast, seekTo, sendEvent, updateLocalRoom]
+    [broadcastPlaybackToRoom, clientId, pushToast, seekTo, updateLocalRoom]
   );
 
   const syncPlayTrack = useCallback(
@@ -1174,58 +1353,160 @@ export const TwinProvider: React.FC<{ children: React.ReactNode }> = ({ children
         positionSec,
         positionUpdatedAt: Date.now(),
       }));
-      sendEvent({
-        type: 'playback:sync',
-        clientId,
-        track,
-        isPlaying: true,
-        positionSec,
-        forceTrackChange: true,
-      });
+      void broadcastPlaybackToRoom(active.code, track, true, positionSec);
     },
-    [clientId, playTrackAtTime, pushToast, registerTracks, sendEvent, updateLocalRoom]
+    [broadcastPlaybackToRoom, clientId, playTrackAtTime, pushToast, registerTracks, updateLocalRoom]
   );
 
   const sendChatMessage = useCallback(
     (text: string) => {
       const cleaned = text.trim().slice(0, 280);
-      if (!cleaned) return;
-      const isWsOpen = wsRef.current?.readyState === WebSocket.OPEN;
-      if (!isWsOpen) {
-        updateLocalRoom((prev) => ({
-          ...prev,
-          messages: [
-            ...prev.messages.slice(-(MAX_LOCAL_MESSAGES - 1)),
-            {
-              id: makeLocalId('msg'),
-              senderId: clientId,
-              senderName: userNameRef.current.trim() || 'Kamu',
-              text: cleaned,
-              type: 'chat',
-              createdAt: Date.now(),
-            },
-          ],
-        }));
+      const active = roomRef.current;
+      if (!cleaned || !active) return;
+
+      const senderName = userNameRef.current.trim() || 'Kamu';
+      const msgId = makeLocalId('msg');
+      updateLocalRoom((prev) => ({
+        ...prev,
+        messages: [
+          ...prev.messages.slice(-(MAX_LOCAL_MESSAGES - 1)),
+          {
+            id: msgId,
+            senderId: clientId,
+            senderName,
+            text: cleaned,
+            type: 'chat',
+            createdAt: Date.now(),
+          },
+        ],
+      }));
+
+      if (user) {
+        void supabase.from('twin_messages').insert({
+          room_code: active.code,
+          user_id: user.id,
+          sender_name: senderName,
+          message_type: 'chat',
+          content: cleaned,
+          track_data: active.currentTrack || currentTrackRef.current,
+        });
       }
-      sendEvent({ type: 'chat:send', clientId, text: cleaned });
     },
-    [clientId, sendEvent, updateLocalRoom]
+    [clientId, updateLocalRoom, user]
+  );
+
+  const sendPictureMoment = useCallback(
+    async (file: File, caption?: string): Promise<{ error?: string }> => {
+      const active = roomRef.current;
+      if (!active) return { error: 'Masuk ke ruang Twin terlebih dahulu' };
+      const ext = file.type.includes('png') ? 'png' : file.type.includes('webp') ? 'webp' : 'jpg';
+      const storagePath = `twin/${active.code}/${Date.now()}_${clientId}.${ext}`;
+      const uploadRes = await uploadMediaToNoctyBucket(storagePath, file, 'image');
+      if (uploadRes.error || !uploadRes.url) {
+        return { error: uploadRes.error || 'Gagal mengunggah foto momen' };
+      }
+
+      const senderName = userNameRef.current.trim() || 'Kamu';
+      const cleanCaption = (caption || 'Momen saat mendengarkan').trim().slice(0, 140);
+      const trackSnapshot = active.currentTrack || currentTrackRef.current;
+
+      updateLocalRoom((prev) => ({
+        ...prev,
+        messages: [
+          ...prev.messages.slice(-(MAX_LOCAL_MESSAGES - 1)),
+          {
+            id: makeLocalId('pic'),
+            senderId: clientId,
+            senderName,
+            text: cleanCaption,
+            type: 'picture',
+            createdAt: Date.now(),
+            mediaUrl: uploadRes.url,
+            trackData: trackSnapshot,
+          },
+        ],
+      }));
+
+      if (user) {
+        void supabase.from('twin_messages').insert({
+          room_code: active.code,
+          user_id: user.id,
+          sender_name: senderName,
+          message_type: 'picture',
+          content: cleanCaption,
+          media_url: uploadRes.url,
+          track_data: trackSnapshot,
+        });
+      }
+
+      return {};
+    },
+    [clientId, updateLocalRoom, uploadMediaToNoctyBucket, user]
   );
 
   const sendTapPulse = useCallback(
     (unified = '2764-fe0f') => {
       triggerHaptic(18);
-      spawnFloatingPulse(unified, userNameRef.current || 'Kamu');
+      const senderName = userNameRef.current || 'Kamu';
+      spawnFloatingPulse(unified, senderName);
       markParticipantHeartTap(clientId);
-      sendEvent({ type: 'pulse:send', clientId, unified });
+      if (channelRef.current) {
+        void channelRef.current.send({
+          type: 'broadcast',
+          event: 'reaction',
+          payload: {
+            senderId: clientId,
+            senderName,
+            unified,
+            timestamp: Date.now(),
+          },
+        });
+      }
     },
-    [clientId, markParticipantHeartTap, sendEvent, spawnFloatingPulse]
+    [clientId, markParticipantHeartTap, spawnFloatingPulse]
   );
+
+  const setMyPresenceStatus = useCallback(
+    (status: TwinPresenceStatus) => {
+      setMyPresenceStatusState(status);
+      try {
+        localStorage.setItem(TWIN_PRESENCE_STORAGE_KEY, status);
+      } catch {
+        // ignore
+      }
+      updateLocalRoom((prev) => ({
+        ...prev,
+        participants: prev.participants.map((p) =>
+          p.id === clientId ? { ...p, presenceStatus: status, lastSeenAt: Date.now() } : p
+        ),
+      }));
+      if (channelRef.current) {
+        void channelRef.current.track({
+          id: clientId,
+          name: userNameRef.current.trim() || 'Pendengar Nocty',
+          avatarUrl: avatarUrlRef.current,
+          presenceStatus: status,
+          joinedAt: Date.now(),
+        });
+      }
+    },
+    [clientId, updateLocalRoom]
+  );
+
+  const uniqueTwinFriendsCount = useMemo(() => {
+    const names = new Set<string>(knownFriendNames);
+    if (room) {
+      for (const p of room.participants) {
+        if (p.id !== clientId && p.name.trim()) names.add(p.name.trim());
+      }
+    }
+    return names.size;
+  }, [clientId, knownFriendNames, room]);
 
   const value = useMemo<TwinContextValue>(
     () => ({
       clientId,
-      userName,
+      userName: effectiveUserName,
       setUserName,
       room,
       connectionStatus,
@@ -1237,6 +1518,10 @@ export const TwinProvider: React.FC<{ children: React.ReactNode }> = ({ children
       canControlPlayback,
       canRequestTracks,
       currentParticipant,
+      myPresenceStatus,
+      setMyPresenceStatus,
+      friendMemories,
+      uniqueTwinFriendsCount,
       floatingPulses,
       activeHeartTapByParticipantId,
       pendingJoinCode,
@@ -1258,6 +1543,7 @@ export const TwinProvider: React.FC<{ children: React.ReactNode }> = ({ children
       syncSeekTo,
       syncPlayTrack,
       sendChatMessage,
+      sendPictureMoment,
       sendTapPulse,
     }),
     [
@@ -1270,14 +1556,17 @@ export const TwinProvider: React.FC<{ children: React.ReactNode }> = ({ children
       connectionStatus,
       createRoom,
       currentParticipant,
+      effectiveUserName,
       endRoom,
       floatingPulses,
+      friendMemories,
       isCreatingRoom,
       isHost,
       isLoadingPublicRooms,
       joinRoom,
       kickParticipant,
       leaveRoom,
+      myPresenceStatus,
       pendingJoinCode,
       playNextInRoom,
       publicRooms,
@@ -1288,13 +1577,15 @@ export const TwinProvider: React.FC<{ children: React.ReactNode }> = ({ children
       renameRoom,
       room,
       sendChatMessage,
+      sendPictureMoment,
       sendTapPulse,
+      setMyPresenceStatus,
       setUserName,
       syncPlayTrack,
       syncSeekTo,
       syncTogglePlayPause,
+      uniqueTwinFriendsCount,
       updateRoomSettings,
-      userName,
     ]
   );
 

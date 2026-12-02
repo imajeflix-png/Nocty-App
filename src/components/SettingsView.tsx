@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AudioLines,
   AudioWaveform,
@@ -6,32 +6,63 @@ import {
   Camera,
   ChevronLeft,
   ChevronRight,
+  Disc3,
   Download,
   ExternalLink,
   Film,
   Gauge,
+  Headphones,
+  Image as ImageIcon,
   Info,
+  Loader2,
+  Lock,
+  LogOut,
   Moon,
   RefreshCw,
   ShieldCheck,
+  SkipForward,
   Smartphone,
+  Sparkles,
   Sun,
   Trash2,
+  Upload,
+  UserCircle2,
   Vibrate,
+  Video,
+  Volume2,
   Wifi,
   X,
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { useNetworkMode } from '../context/NetworkModeContext';
 import { usePerformance } from '../context/PerformanceContext';
 import { usePlayer } from '../context/PlayerContext';
 import { useSettings } from '../context/SettingsContext';
 import { useModalTransition } from '../hooks/useModalTransition';
+import type { ProfileBgType } from '../lib/supabase';
+import {
+  STREAMING_QUALITY_META,
+  StreamingQualityId,
+} from '../services/audioEqualizerService';
 import {
   getCurrentAppVersion,
   getCurrentAppVersionTag,
 } from '../services/updateService';
 import { IosLiquidGlassSwitch } from './IosLiquidGlassSwitch';
 import { IslandAndLockSettingsSection } from './IslandAndLockSettingsSection';
+
+const PROFILE_BG_OPTIONS: Array<{
+  id: ProfileBgType;
+  label: string;
+  desc: string;
+  icon: 'cover' | 'mv' | 'photo' | 'video' | 'gradient';
+}> = [
+  { id: 'cover', label: 'Cover Lagu', desc: 'Sampul lagu yang sedang diputar', icon: 'cover' },
+  { id: 'mv', label: 'MV Artis', desc: 'Visual musik & video klip aktif', icon: 'mv' },
+  { id: 'photo', label: 'Upload Foto', desc: 'Pilih foto dari perangkatmu', icon: 'photo' },
+  { id: 'video', label: 'Upload Video', desc: 'Video loop halus di profil', icon: 'video' },
+  { id: 'gradient', label: 'Gradasi Bergerak', desc: 'Gradasi adaptif default', icon: 'gradient' },
+];
 
 type ParsedChangelogLine = {
   type: 'heading' | 'bullet' | 'text';
@@ -87,8 +118,17 @@ function parseCleanChangelog(raw?: string | null): ParsedChangelogLine[] {
 
 export const SettingsView: React.FC = () => {
   const {
+    user,
+    profile,
+    signOut,
+    updateSupabaseProfile,
+    uploadMediaToNoctyBucket,
+  } = useAuth();
+  const {
     settings,
     permissions,
+    userProfile,
+    updateUserProfile,
     formattedCacheSize,
     cacheSizeBytes,
     isClearingCache,
@@ -101,7 +141,12 @@ export const SettingsView: React.FC = () => {
     toggleHapticFeedback,
     toggleAdaptiveNetwork,
     toggleDynamicIsland,
+    setLockScreenMode,
+    openLockScreenPreview,
     setNotifVisualMode,
+    setStreamingQuality,
+    toggleVolumeNormalization,
+    toggleSkipSilence,
     openSystemSettings,
     openOverlayPermissionSettings,
     openBrandBatteryProtection,
@@ -115,6 +160,7 @@ export const SettingsView: React.FC = () => {
   const { effectiveModeLabel, effectiveEffects, toggleEffect } = usePerformance();
   const {
     setActiveView,
+    goBackView,
     isInstallable,
     promptInstallApp,
     themeMode,
@@ -122,12 +168,19 @@ export const SettingsView: React.FC = () => {
     resolvedTheme,
     ambientPalette,
     currentTrack,
+    crossfadeDuration,
+    setCrossfadeDuration,
     pushToast,
   } = usePlayer();
 
   const [isAboutModalOpen, setIsAboutModalOpen] = useState(false);
   const [isUpdateModalOpen, setIsUpdateModalOpen] = useState(false);
   const [isRequestingAll, setIsRequestingAll] = useState(false);
+  const [isUploadingBgMedia, setIsUploadingBgMedia] = useState<ProfileBgType | null>(null);
+  const [isSigningOut, setIsSigningOut] = useState(false);
+
+  const bgPhotoInputRef = useRef<HTMLInputElement>(null);
+  const bgVideoInputRef = useRef<HTMLInputElement>(null);
 
   const updateModalTransition = useModalTransition(Boolean(isUpdateModalOpen && availableUpdate));
   const aboutModalTransition = useModalTransition(isAboutModalOpen);
@@ -141,6 +194,97 @@ export const SettingsView: React.FC = () => {
   const currentVersionTag = getCurrentAppVersionTag();
   const isLightTheme = themeMode === 'light' || (themeMode === 'system' && resolvedTheme === 'light');
   const { primary, secondary } = ambientPalette;
+  const activeBgType: ProfileBgType = profile?.bg_type || userProfile.bgType || 'gradient';
+
+  const handleSelectProfileBgType = async (nextType: ProfileBgType) => {
+    if (nextType === 'photo') {
+      bgPhotoInputRef.current?.click();
+      return;
+    }
+    if (nextType === 'video') {
+      bgVideoInputRef.current?.click();
+      return;
+    }
+    updateUserProfile({ bgType: nextType });
+    const res = await updateSupabaseProfile({ bg_type: nextType });
+    if (res.error) {
+      pushToast(res.error, 'info');
+    } else {
+      const label = PROFILE_BG_OPTIONS.find((o) => o.id === nextType)?.label || nextType;
+      pushToast(`Latar profil: ${label}`, 'success');
+    }
+  };
+
+  const handleUploadProfileBgMedia = async (
+    targetType: 'photo' | 'video',
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !user) return;
+    setIsUploadingBgMedia(targetType);
+    try {
+      const ext = file.name.split('.').pop()?.toLowerCase() || (targetType === 'photo' ? 'jpg' : 'mp4');
+      const uploaded = await uploadMediaToNoctyBucket(
+        `profiles/${user.id}/bg-${targetType}-${Date.now()}.${ext}`,
+        file,
+        targetType === 'photo' ? 'image' : 'video'
+      );
+      if (uploaded.error || !uploaded.url) {
+        pushToast(uploaded.error || 'Gagal mengunggah media latar belakang', 'info');
+        return;
+      }
+      updateUserProfile({ bgType: targetType, bgMediaUrl: uploaded.url });
+      const res = await updateSupabaseProfile({
+        bg_type: targetType,
+        bg_media_url: uploaded.url,
+      });
+      if (res.error) {
+        pushToast(res.error, 'info');
+      } else {
+        pushToast(
+          targetType === 'photo'
+            ? 'Foto latar belakang profil diperbarui'
+            : 'Video latar belakang profil diperbarui',
+          'success'
+        );
+      }
+    } finally {
+      setIsUploadingBgMedia(null);
+    }
+  };
+
+  const handleToggleLockScreenPlayer = () => {
+    const nextMode = settings.lockMode === 'floating' ? 'system' : 'floating';
+    setLockScreenMode(nextMode);
+    pushToast(
+      nextMode === 'floating'
+        ? 'Pemutar Layar Kunci: Floating Glass Card aktif'
+        : 'Pemutar Layar Kunci: Bawaan Sistem',
+      'info'
+    );
+  };
+
+  const handlePreviewLockScreen = async () => {
+    if (settings.lockMode !== 'floating') {
+      setLockScreenMode('floating');
+    }
+    const res = await openLockScreenPreview();
+    if (res === 'web-fallback') {
+      window.dispatchEvent(new CustomEvent('nocty-open-lockscreen'));
+    }
+  };
+
+  const handleLogout = async () => {
+    if (isSigningOut) return;
+    setIsSigningOut(true);
+    try {
+      await signOut();
+      pushToast('Kamu telah keluar dari akun Nocty', 'info');
+    } finally {
+      setIsSigningOut(false);
+    }
+  };
 
   const handleRequestAllPermissions = async () => {
     if (isRequestingAll) return;
@@ -307,8 +451,8 @@ export const SettingsView: React.FC = () => {
       <div className="flex items-center gap-3">
         <button
           type="button"
-          onClick={() => setActiveView('home')}
-          aria-label="Kembali ke Beranda"
+          onClick={goBackView}
+          aria-label="Kembali"
           className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/90 dark:bg-[#141417] border border-white/80 dark:border-white/[0.09] shadow-[0_8px_24px_rgba(15,23,42,0.06)] dark:shadow-none flex items-center justify-center text-[#007AFF] dark:text-white/85 hover:text-[#0066D6] dark:hover:text-white active:scale-[0.96] transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] shrink-0"
         >
           <ChevronLeft className="w-5 h-5" strokeWidth={2} />
@@ -369,10 +513,26 @@ export const SettingsView: React.FC = () => {
         </div>
       </section>
 
-      {/* Grup 1: Tampilan & Pemutar */}
+      {/* Hidden File Inputs for Profile Background Photo/Video Upload */}
+      <input
+        ref={bgPhotoInputRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp,image/gif"
+        onChange={(e) => void handleUploadProfileBgMedia('photo', e)}
+        className="hidden"
+      />
+      <input
+        ref={bgVideoInputRef}
+        type="file"
+        accept="video/mp4,video/webm,video/quicktime"
+        onChange={(e) => void handleUploadProfileBgMedia('video', e)}
+        className="hidden"
+      />
+
+      {/* Grup 1: Tampilan (Tema, Dynamic Island, Pemutar Layar Kunci, Latar Profil) */}
       <section className="space-y-1.5">
         <h2 className="px-3 text-[11px] font-semibold uppercase tracking-wider text-white/45">
-          Tampilan &amp; Pemutar
+          Tampilan
         </h2>
         <div className="ios-liquid-glass rounded-[22px] divide-y divide-slate-200/60 dark:divide-white/[0.07] overflow-hidden">
           {/* Tema Kaca (Gelap / Terang) */}
@@ -417,6 +577,161 @@ export const SettingsView: React.FC = () => {
                 );
               })}
             </div>
+          </div>
+
+          {/* Dynamic Island Toggle */}
+          <div className="h-[52px] px-4 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <AudioLines
+                className={`w-[18px] h-[18px] shrink-0 ${
+                  isDynamicIslandActive
+                    ? 'text-[#007AFF] dark:text-white/85'
+                    : 'text-slate-400 dark:text-white/55'
+                }`}
+                strokeWidth={1.85}
+              />
+              <span className="text-sm font-medium text-white truncate">Dynamic Island</span>
+            </div>
+            <IosLiquidGlassSwitch
+              checked={isDynamicIslandActive}
+              onToggle={handleToggleDynamicIsland}
+              label="Dynamic Island"
+            />
+          </div>
+
+          {/* Pemutar Layar Kunci Toggle + Quick Preview */}
+          <div className="px-4 py-3 space-y-2">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <Lock
+                  className={`w-[18px] h-[18px] shrink-0 ${
+                    settings.lockMode === 'floating'
+                      ? 'text-[#34C759] dark:text-white/90'
+                      : 'text-slate-400 dark:text-white/55'
+                  }`}
+                  strokeWidth={1.85}
+                />
+                <div className="min-w-0">
+                  <span className="block text-sm font-medium text-white truncate">
+                    Pemutar Layar Kunci
+                  </span>
+                  <span className="block text-[11px] text-white/55 truncate">
+                    {settings.lockMode === 'floating'
+                      ? 'Floating Clear Glass Card aktif'
+                      : 'Gunakan pemutar bawaan sistem'}
+                  </span>
+                </div>
+              </div>
+              <IosLiquidGlassSwitch
+                checked={settings.lockMode === 'floating'}
+                onToggle={handleToggleLockScreenPlayer}
+                label="Pemutar Layar Kunci"
+              />
+            </div>
+
+            <div className="pl-[30px] flex items-center justify-between gap-2">
+              <span className="text-[11px] text-white/55">
+                Tampilkan kartu kontrol kaca mengambang di layar kunci
+              </span>
+              <button
+                type="button"
+                onClick={handlePreviewLockScreen}
+                className="shrink-0 px-3 py-1 rounded-full bg-white/10 hover:bg-white/18 border border-white/[0.14] text-[11px] font-semibold text-white cursor-pointer"
+              >
+                Pratinjau
+              </button>
+            </div>
+          </div>
+
+          {/* Latar Belakang Profil (5 Pilihan + Upload Langsung) */}
+          <div className="px-4 py-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <Sparkles
+                  className="w-[18px] h-[18px] text-[#007AFF] dark:text-white/85 shrink-0"
+                  strokeWidth={1.85}
+                />
+                <div className="min-w-0">
+                  <span className="block text-sm font-medium text-white truncate">
+                    Latar Belakang Profil
+                  </span>
+                  <span className="block text-[11px] text-white/55 truncate">
+                    Aktif:{' '}
+                    {PROFILE_BG_OPTIONS.find((o) => o.id === activeBgType)?.label || 'Gradasi Bergerak'}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div
+              role="radiogroup"
+              aria-label="Latar Belakang Profil"
+              className="grid grid-cols-2 sm:grid-cols-3 gap-2"
+            >
+              {PROFILE_BG_OPTIONS.map((opt) => {
+                const selected = activeBgType === opt.id;
+                const uploading = isUploadingBgMedia === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    disabled={Boolean(isUploadingBgMedia)}
+                    onClick={() => void handleSelectProfileBgType(opt.id)}
+                    className={`p-2.5 rounded-2xl border text-left transition-all active:scale-[0.97] cursor-pointer ${
+                      selected
+                        ? 'bg-[#007AFF] text-[#FFFFFF] border-[#007AFF] dark:bg-white dark:text-[#0B0B0D] dark:border-white shadow-sm'
+                        : 'bg-black/[0.04] dark:bg-white/[0.05] border-slate-200/60 dark:border-white/[0.09] text-white/85 hover:text-white'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="text-xs font-semibold truncate">{opt.label}</span>
+                      {uploading ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                      ) : opt.icon === 'cover' ? (
+                        <Disc3 className="w-3.5 h-3.5 shrink-0" />
+                      ) : opt.icon === 'mv' ? (
+                        <Film className="w-3.5 h-3.5 shrink-0" />
+                      ) : opt.icon === 'photo' ? (
+                        <ImageIcon className="w-3.5 h-3.5 shrink-0" />
+                      ) : opt.icon === 'video' ? (
+                        <Video className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                    </div>
+                    <p
+                      className={`text-[10px] mt-0.5 line-clamp-1 ${
+                        selected ? 'text-white/85 dark:text-[#0B0B0D]/70' : 'text-white/55'
+                      }`}
+                    >
+                      {opt.desc}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+
+            {(activeBgType === 'photo' || activeBgType === 'video') && (
+              <div className="flex items-center gap-2 pt-0.5">
+                <button
+                  type="button"
+                  disabled={Boolean(isUploadingBgMedia)}
+                  onClick={() =>
+                    activeBgType === 'photo'
+                      ? bgPhotoInputRef.current?.click()
+                      : bgVideoInputRef.current?.click()
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/12 hover:bg-white/18 border border-white/[0.15] text-[11px] font-semibold text-white cursor-pointer"
+                >
+                  <Upload className="w-3 h-3" />
+                  <span>
+                    {activeBgType === 'photo' ? 'Ganti Foto Profil' : 'Ganti Video Profil'}
+                  </span>
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Performa & Grafis */}
@@ -478,6 +793,169 @@ export const SettingsView: React.FC = () => {
               checked={settings.adaptiveNetworkEnabled}
               onToggle={handleToggleAdaptive}
               label="Mode Hemat Kuota"
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* Grup 1B: Pemutaran & Audio Hi-Fi */}
+      <section className="space-y-1.5">
+        <h2 className="px-3 text-[11px] font-semibold uppercase tracking-wider text-white/45">
+          Pemutaran &amp; Audio Hi-Fi
+        </h2>
+        <div className="ios-liquid-glass rounded-[22px] divide-y divide-slate-200/60 dark:divide-white/[0.07] overflow-hidden">
+          {/* Kualitas Audio Streaming */}
+          <div className="px-4 py-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <Headphones
+                  className="w-[18px] h-[18px] text-[#007AFF] dark:text-sky-300 shrink-0"
+                  strokeWidth={1.85}
+                />
+                <div className="min-w-0">
+                  <span className="block text-sm font-medium text-white truncate">
+                    Kualitas Audio Streaming
+                  </span>
+                  <span className="block text-[11px] text-white/55 truncate">
+                    {STREAMING_QUALITY_META[settings.streamingQuality].badgeText}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div
+              role="radiogroup"
+              aria-label="Kualitas Audio Streaming"
+              className="grid grid-cols-2 sm:grid-cols-4 gap-1.5"
+            >
+              {(
+                ['aac_standard', 'high_320', 'lossless_16', 'hires_24'] as StreamingQualityId[]
+              ).map((qId) => {
+                const meta = STREAMING_QUALITY_META[qId];
+                const active = settings.streamingQuality === qId;
+                return (
+                  <button
+                    key={qId}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => {
+                      if (settings.streamingQuality === qId) return;
+                      setStreamingQuality(qId);
+                      pushToast(`Kualitas diatur: ${meta.label}`, 'success');
+                    }}
+                    className={`px-2.5 py-2 rounded-xl text-left border active:scale-[0.97] transition-all ${
+                      active
+                        ? 'bg-[#007AFF] text-[#FFFFFF] border-[#007AFF] dark:bg-white dark:text-[#0B0B0D] dark:border-white shadow-sm'
+                        : 'bg-black/[0.04] dark:bg-white/[0.05] border-slate-200/60 dark:border-white/[0.09] text-white/80 hover:text-white'
+                    }`}
+                  >
+                    <span className="block text-[11px] font-semibold truncate">{meta.label}</span>
+                    <span
+                      className={`block font-mono-tabular text-[10px] mt-0.5 ${
+                        active ? 'text-white/85 dark:text-[#0B0B0D]/70' : 'text-white/50'
+                      }`}
+                    >
+                      {meta.bitrateLabel}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Normalisasi Volume */}
+          <div className="h-[52px] px-4 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <Volume2
+                className={`w-[18px] h-[18px] shrink-0 ${
+                  settings.volumeNormalization
+                    ? 'text-[#34C759] dark:text-emerald-400'
+                    : 'text-slate-400 dark:text-white/55'
+                }`}
+                strokeWidth={1.85}
+              />
+              <span className="text-sm font-medium text-white truncate">
+                Normalisasi Volume
+              </span>
+            </div>
+            <IosLiquidGlassSwitch
+              checked={settings.volumeNormalization}
+              onToggle={() => {
+                const next = !settings.volumeNormalization;
+                toggleVolumeNormalization();
+                pushToast(
+                  next
+                    ? 'Normalisasi Volume aktif (Dynamics Compressor)'
+                    : 'Normalisasi Volume dimatikan',
+                  'info'
+                );
+              }}
+              label="Normalisasi Volume"
+            />
+          </div>
+
+          {/* Crossfade Antar Lagu (0-10 detik) */}
+          <div className="px-4 py-3 space-y-2">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <AudioLines
+                  className="w-[18px] h-[18px] text-[#007AFF] dark:text-white/80 shrink-0"
+                  strokeWidth={1.85}
+                />
+                <span className="text-sm font-medium text-white truncate">
+                  Crossfade Antar Lagu
+                </span>
+              </div>
+              <span className="font-mono-tabular text-xs font-semibold text-[#007AFF] dark:text-white/85 shrink-0">
+                {crossfadeDuration > 0 ? `${crossfadeDuration} detik` : 'Mati'}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2.5 pl-[30px]">
+              <span className="font-mono-tabular text-[11px] text-white/45 w-5">0s</span>
+              <input
+                type="range"
+                min={0}
+                max={10}
+                step={1}
+                value={crossfadeDuration}
+                onChange={(e) => setCrossfadeDuration(Number(e.target.value), true)}
+                aria-label="Durasi Crossfade Antar Lagu"
+                className="flex-1 h-1.5 rounded-full accent-[#007AFF] dark:accent-white cursor-pointer"
+              />
+              <span className="font-mono-tabular text-[11px] text-white/45 w-6 text-right">10s</span>
+            </div>
+          </div>
+
+          {/* Lewati Bagian Hening */}
+          <div className="h-[52px] px-4 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <SkipForward
+                className={`w-[18px] h-[18px] shrink-0 ${
+                  settings.skipSilence
+                    ? 'text-[#FF9500] dark:text-amber-300'
+                    : 'text-slate-400 dark:text-white/55'
+                }`}
+                strokeWidth={1.85}
+              />
+              <span className="text-sm font-medium text-white truncate">
+                Lewati Bagian Hening
+              </span>
+            </div>
+            <IosLiquidGlassSwitch
+              checked={settings.skipSilence}
+              onToggle={() => {
+                const next = !settings.skipSilence;
+                toggleSkipSilence();
+                pushToast(
+                  next
+                    ? 'Lewati Bagian Hening aktif'
+                    : 'Lewati Bagian Hening dimatikan',
+                  'info'
+                );
+              }}
+              label="Lewati Bagian Hening"
             />
           </div>
         </div>
@@ -547,28 +1025,6 @@ export const SettingsView: React.FC = () => {
                 <span>Atur Baterai Xiaomi/MIUI</span>
               </button>
             </div>
-          </div>
-
-          {/* Dynamic Island Mengambang */}
-          <div className="h-[52px] px-4 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <AudioLines
-                className={`w-[18px] h-[18px] shrink-0 ${
-                  isDynamicIslandActive
-                    ? 'text-[#007AFF] dark:text-white/85'
-                    : 'text-slate-400 dark:text-white/55'
-                }`}
-                strokeWidth={1.85}
-              />
-              <span className="text-sm font-medium text-white truncate">
-                Dynamic Island Mengambang
-              </span>
-            </div>
-            <IosLiquidGlassSwitch
-              checked={isDynamicIslandActive}
-              onToggle={handleToggleDynamicIsland}
-              label="Dynamic Island Mengambang"
-            />
           </div>
 
           {/* Tampilan Notifikasi & Island (Sampul Album vs Cuplikan MV) */}
@@ -767,6 +1223,49 @@ export const SettingsView: React.FC = () => {
               </span>
               <ChevronRight className="w-4 h-4 text-white/40" strokeWidth={1.75} />
             </div>
+          </button>
+        </div>
+      </section>
+
+      {/* Grup 4: Akun & Keluar */}
+      <section className="space-y-1.5">
+        <h2 className="px-3 text-[11px] font-semibold uppercase tracking-wider text-white/45">
+          Akun &amp; Keluar
+        </h2>
+        <div className="ios-liquid-glass rounded-[22px] divide-y divide-slate-200/60 dark:divide-white/[0.07] overflow-hidden">
+          <div className="px-4 py-3 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <UserCircle2
+                className="w-6 h-6 text-[#007AFF] dark:text-white/80 shrink-0"
+                strokeWidth={1.85}
+              />
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-white truncate">
+                  {profile?.display_name || userProfile.displayName}
+                </p>
+                <p className="text-[11px] text-white/55 truncate">
+                  @{profile?.username || userProfile.username}
+                  {user?.email ? ` · ${user.email}` : ''}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={isSigningOut}
+            onClick={() => void handleLogout()}
+            className="w-full h-[52px] px-4 flex items-center justify-between gap-3 text-left hover:bg-rose-500/10 active:scale-[0.98] transition-all cursor-pointer disabled:opacity-55"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              {isSigningOut ? (
+                <Loader2 className="w-[18px] h-[18px] text-rose-400 animate-spin shrink-0" />
+              ) : (
+                <LogOut className="w-[18px] h-[18px] text-rose-400 shrink-0" strokeWidth={1.9} />
+              )}
+              <span className="text-sm font-semibold text-rose-400 truncate">Keluar</span>
+            </div>
+            <ChevronRight className="w-4 h-4 text-rose-400/60" strokeWidth={1.75} />
           </button>
         </div>
       </section>

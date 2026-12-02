@@ -490,15 +490,17 @@ function countKeywordMatches(haystack: string, keyword: string): number {
 /**
  * Classifies a track into one of 4 emotional/vibe spectrums using title, artist, album, and lyrics.
  */
-export function detectTrackMood(track: Track, lyricsText?: string): TrackMoodInfo {
-  const titleText = (track.title || '').toLowerCase();
-  const artistText = (track.artist || '').toLowerCase();
-  const albumText = (track.album || '').toLowerCase();
+export function detectTrackMood(track?: Partial<Track> | null, lyricsText?: string): TrackMoodInfo {
+  const safeTrack = track || {};
+  const titleText = (safeTrack.title || '').toLowerCase();
+  const artistText = (safeTrack.artist || '').toLowerCase();
+  const albumText = (safeTrack.album || '').toLowerCase();
   const metaText = `${titleText} ${artistText} ${albumText}`;
+  const lyricsList = Array.isArray(safeTrack.lyrics) ? safeTrack.lyrics : [];
   const combinedLyrics = (
     lyricsText ||
-    track.plainLyrics ||
-    track.lyrics.map((l) => l.text).join(' ')
+    safeTrack.plainLyrics ||
+    lyricsList.map((l) => l?.text || '').join(' ')
   ).toLowerCase();
 
   const scores: Record<TrackMoodId, number> = {

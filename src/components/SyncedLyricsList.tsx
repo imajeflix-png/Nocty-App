@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, Maximize2, Mic2, Minimize2, Share2, Sparkles } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
+import { safeArray } from '../utils/safeArray';
 
 export type LyricsLayoutMode = 'glass' | 'seamless';
 
@@ -31,7 +32,7 @@ export const SyncedLyricsList: React.FC<SyncedLyricsListProps> = ({
   const [userScrolling, setUserScrolling] = useState(false);
   const scrollTimerRef = useRef<number | null>(null);
 
-  const syncedLines = currentTrack?.lyrics || [];
+  const syncedLines = safeArray(currentTrack?.lyrics);
   const adjustedTime = currentTime + lyricOffset;
   const isSeamless = variant === 'zen' && layoutMode === 'seamless';
 

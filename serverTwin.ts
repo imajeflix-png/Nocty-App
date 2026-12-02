@@ -733,6 +733,21 @@ export function attachNoctyTwinServer(server: HttpServer, app: Express): void {
           }
           break;
         }
+
+        case 'presence:update': {
+          if (!participant) return;
+          const valid =
+            msg.status === 'listening' ||
+            msg.status === 'chill' ||
+            msg.status === 'dnd' ||
+            msg.status === 'hidden'
+              ? msg.status
+              : 'listening';
+          participant.presenceStatus = valid;
+          participant.lastSeenAt = Date.now();
+          broadcastRoomState(room);
+          break;
+        }
       }
     });
 

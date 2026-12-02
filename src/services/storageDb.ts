@@ -1,5 +1,6 @@
 import { LoopMode, Playlist, Track } from '../types/music';
 import { DEFAULT_COVER_URL } from '../data/moods';
+import { safeArray, safeJsonParse, safeStringArray } from '../utils/safeArray';
 import {
   NativeAudioStorageStats,
   deleteAudioTrackFromNativeFs,
@@ -300,9 +301,16 @@ export function parseFileNameMeta(fileName: string): { title: string; artist: st
 export function loadPlaylistsFromStorage(): Playlist[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.PLAYLISTS);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    const parsed = safeArray<Record<string, unknown>>(safeJsonParse<unknown>(raw, []));
+    return parsed
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+      .map((item) => ({
+        id: typeof item.id === 'string' && item.id ? item.id : `pl-${Date.now()}`,
+        name: typeof item.name === 'string' && item.name ? item.name : 'Playlist',
+        description: typeof item.description === 'string' ? item.description : '',
+        trackIds: safeStringArray(item.trackIds),
+        createdAt: typeof item.createdAt === 'number' ? item.createdAt : Date.now(),
+      }));
   } catch {
     return [];
   }
@@ -310,7 +318,7 @@ export function loadPlaylistsFromStorage(): Playlist[] {
 
 export function savePlaylistsToStorage(playlists: Playlist[]): void {
   try {
-    localStorage.setItem(STORAGE_KEYS.PLAYLISTS, JSON.stringify(playlists));
+    localStorage.setItem(STORAGE_KEYS.PLAYLISTS, JSON.stringify(safeArray(playlists)));
   } catch {
     // Ignore quota errors
   }
@@ -319,9 +327,7 @@ export function savePlaylistsToStorage(playlists: Playlist[]): void {
 export function loadLikedIdsFromStorage(): string[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.LIKED_IDS);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    return safeStringArray(safeJsonParse<unknown>(raw, []));
   } catch {
     return [];
   }
@@ -329,7 +335,7 @@ export function loadLikedIdsFromStorage(): string[] {
 
 export function saveLikedIdsToStorage(ids: string[]): void {
   try {
-    localStorage.setItem(STORAGE_KEYS.LIKED_IDS, JSON.stringify(ids));
+    localStorage.setItem(STORAGE_KEYS.LIKED_IDS, JSON.stringify(safeStringArray(ids)));
   } catch {
     // Ignore quota errors
   }
@@ -338,9 +344,35 @@ export function saveLikedIdsToStorage(ids: string[]): void {
 export function loadSavedTracksFromStorage(): Record<string, Track> {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.SAVED_TRACKS);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : {};
+    const parsed = safeJsonParse<unknown>(raw, {});
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const sanitized: Record<string, Track> = {};
+    for (const [id, val] of Object.entries(parsed as Record<string, unknown>)) {
+      if (!val || typeof val !== 'object') continue;
+      const t = val as Partial<Track>;
+      sanitized[id] = {
+        id: typeof t.id === 'string' && t.id ? t.id : id,
+        videoId: typeof t.videoId === 'string' ? t.videoId : undefined,
+        title: typeof t.title === 'string' ? t.title : 'Lagu',
+        rawTitle: typeof t.rawTitle === 'string' ? t.rawTitle : undefined,
+        channelName: typeof t.channelName === 'string' ? t.channelName : undefined,
+        description: typeof t.description === 'string' ? t.description : undefined,
+        isVerifiedChannel: Boolean(t.isVerifiedChannel),
+        artist: typeof t.artist === 'string' ? t.artist : 'Artis',
+        album: typeof t.album === 'string' ? t.album : 'Single',
+        duration: typeof t.duration === 'number' && Number.isFinite(t.duration) ? t.duration : 210,
+        coverUrl: typeof t.coverUrl === 'string' && t.coverUrl ? t.coverUrl : DEFAULT_COVER_URL,
+        audioUrl: typeof t.audioUrl === 'string' ? t.audioUrl : undefined,
+        fallbackAudioUrls: safeStringArray(t.fallbackAudioUrls),
+        sourceType: t.sourceType === 'local' || t.sourceType === 'preview' ? t.sourceType : 'online',
+        isPreview: Boolean(t.isPreview),
+        lyrics: safeArray(t.lyrics),
+        plainLyrics: typeof t.plainLyrics === 'string' ? t.plainLyrics : undefined,
+        lyricsStatus: t.lyricsStatus || 'idle',
+        createdAt: typeof t.createdAt === 'number' ? t.createdAt : Date.now(),
+      };
+    }
+    return sanitized;
   } catch {
     return {};
   }
@@ -349,11 +381,14 @@ export function loadSavedTracksFromStorage(): Record<string, Track> {
 export function saveSavedTracksToStorage(tracksMap: Record<string, Track>): void {
   try {
     const sanitized: Record<string, Track> = {};
-    for (const [id, track] of Object.entries(tracksMap)) {
-      if (track.sourceType === 'local') continue;
+    for (const [id, track] of Object.entries(tracksMap || {})) {
+      if (!track || track.sourceType === 'local') continue;
+      const safeLyrics = safeArray(track.lyrics);
       sanitized[id] = {
         ...track,
-        lyricsStatus: track.lyrics.length > 0 ? 'loaded' : 'idle',
+        lyrics: safeLyrics,
+        fallbackAudioUrls: safeArray(track.fallbackAudioUrls),
+        lyricsStatus: safeLyrics.length > 0 ? 'loaded' : 'idle',
       };
     }
     localStorage.setItem(STORAGE_KEYS.SAVED_TRACKS, JSON.stringify(sanitized));
@@ -445,20 +480,18 @@ const FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1000;
 export function loadListeningHistory(): ListeningHistoryEntry[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.LISTENING_HISTORY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
+    const parsed = safeArray<unknown>(safeJsonParse<unknown>(raw, []));
     const cutoff = Date.now() - FOURTEEN_DAYS_MS;
     return parsed
       .filter(
         (item): item is ListeningHistoryEntry =>
-          Boolean(item) &&
-          typeof item.trackId === 'string' &&
-          typeof item.title === 'string' &&
-          typeof item.artist === 'string' &&
-          typeof item.durationListened === 'number' &&
-          typeof item.timestamp === 'number' &&
-          item.timestamp >= cutoff
+          Boolean(item && typeof item === 'object') &&
+          typeof (item as ListeningHistoryEntry).trackId === 'string' &&
+          typeof (item as ListeningHistoryEntry).title === 'string' &&
+          typeof (item as ListeningHistoryEntry).artist === 'string' &&
+          typeof (item as ListeningHistoryEntry).durationListened === 'number' &&
+          typeof (item as ListeningHistoryEntry).timestamp === 'number' &&
+          (item as ListeningHistoryEntry).timestamp >= cutoff
       )
       .slice(-500);
   } catch {
@@ -469,7 +502,9 @@ export function loadListeningHistory(): ListeningHistoryEntry[] {
 export function saveListeningHistory(entries: ListeningHistoryEntry[]): void {
   try {
     const cutoff = Date.now() - FOURTEEN_DAYS_MS;
-    const trimmed = entries.filter((e) => e.timestamp >= cutoff).slice(-500);
+    const trimmed = safeArray<ListeningHistoryEntry>(entries)
+      .filter((e) => e && typeof e.timestamp === 'number' && e.timestamp >= cutoff)
+      .slice(-500);
     localStorage.setItem(STORAGE_KEYS.LISTENING_HISTORY, JSON.stringify(trimmed));
   } catch {
     // Ignore quota errors
@@ -482,7 +517,7 @@ function sanitizeRecentSearches(items: unknown[]): string[] {
   const seen = new Set<string>();
   const cleaned: string[] = [];
 
-  for (const item of items) {
+  for (const item of safeArray<unknown>(items)) {
     if (typeof item !== 'string') continue;
     const trimmed = item.trim();
     if (trimmed.length < 2) continue;
@@ -499,9 +534,7 @@ function sanitizeRecentSearches(items: unknown[]): string[] {
 export function loadRecentSearches(): string[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.RECENT_SEARCHES);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? sanitizeRecentSearches(parsed) : [];
+    return sanitizeRecentSearches(safeArray<unknown>(safeJsonParse<unknown>(raw, [])));
   } catch {
     return [];
   }
@@ -509,7 +542,7 @@ export function loadRecentSearches(): string[] {
 
 export function saveRecentSearches(queries: string[]): void {
   try {
-    const sanitized = sanitizeRecentSearches(queries);
+    const sanitized = sanitizeRecentSearches(safeArray<unknown>(queries));
     localStorage.setItem(STORAGE_KEYS.RECENT_SEARCHES, JSON.stringify(sanitized));
   } catch {
     // Ignore quota errors
@@ -518,7 +551,7 @@ export function saveRecentSearches(queries: string[]): void {
 
 export function addRecentSearch(query: string, existing?: string[]): string[] {
   const trimmed = query.trim();
-  const base = existing ?? loadRecentSearches();
+  const base = safeArray<string>(existing ?? loadRecentSearches());
   if (trimmed.length < 2) return base;
 
   const lower = trimmed.toLowerCase();
@@ -532,7 +565,7 @@ export function addRecentSearch(query: string, existing?: string[]): string[] {
 
 export function removeRecentSearch(query: string, existing?: string[]): string[] {
   const lower = query.trim().toLowerCase();
-  const base = existing ?? loadRecentSearches();
+  const base = safeArray<string>(existing ?? loadRecentSearches());
   const next = base.filter((item) => item.toLowerCase() !== lower);
   saveRecentSearches(next);
   return next;
@@ -550,12 +583,7 @@ export function clearRecentSearches(): string[] {
 export function loadFollowedArtists(): string[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.FOLLOWED_ARTISTS);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
-      .map((item) => item.trim());
+    return safeStringArray(safeJsonParse<unknown>(raw, []));
   } catch {
     return [];
   }

@@ -1,4 +1,6 @@
 import React, { useEffect, useRef } from 'react';
+import { AudioWaveform } from 'lucide-react';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { NetworkModeProvider } from './context/NetworkModeContext';
 import { PerformanceProvider, usePerformance } from './context/PerformanceContext';
 import { PlayerProvider, usePlayer } from './context/PlayerContext';
@@ -14,6 +16,9 @@ import { PerformanceView } from './components/PerformanceView';
 import { StudioView } from './components/StudioView';
 import { SettingsView } from './components/SettingsView';
 import { ArtistProfilePage } from './components/ArtistProfilePage';
+import { ProfileView } from './components/ProfileView';
+import { RecapView } from './components/RecapView';
+import { NoctyTwinView } from './components/NoctyTwinView';
 import { RightInspectorPanel } from './components/RightInspectorPanel';
 import { FloatingPlayerDock } from './components/FloatingPlayerDock';
 import { ZenFocusMode } from './components/ZenFocusMode';
@@ -29,6 +34,9 @@ import { NoctyStudioSheet } from './components/NoctyStudioSheet';
 import { DynamicIslandPill } from './components/DynamicIslandPill';
 import { NetworkModePrompt } from './components/NetworkModePrompt';
 import { PermissionOnboardingModal } from './components/PermissionOnboardingModal';
+import { WelcomeAuthGate } from './components/WelcomeAuthGate';
+import { FirstTimeProfileSetupModal } from './components/FirstTimeProfileSetupModal';
+import { FloatingLockScreenCard } from './components/FloatingLockScreenCard';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { useTabSwipeNavigation } from './hooks/useTabSwipeNavigation';
 
@@ -125,7 +133,9 @@ const NoctyShell: React.FC = () => {
             className={`relative z-10 max-w-[1360px] mx-auto px-4 sm:px-7 pt-3 sm:pt-7 ${
               activeView === 'settings' || activeView === 'performance'
                 ? 'pb-4 lg:pb-6'
-                : 'pb-0 lg:pb-28'
+                : activeView === 'profile' || activeView === 'twin' || activeView === 'recap'
+                  ? 'pb-0 lg:pb-24'
+                  : 'pb-28 lg:pb-28'
             }`}
           >
             <div key={activeView} className="ios-tab-enter">
@@ -137,6 +147,9 @@ const NoctyShell: React.FC = () => {
               {activeView === 'playlist' && <CollectionView mode="playlist" />}
               {activeView === 'library' && <LibraryView />}
               {activeView === 'artist' && <ArtistProfilePage />}
+              {activeView === 'profile' && <ProfileView />}
+              {activeView === 'recap' && <RecapView />}
+              {activeView === 'twin' && <NoctyTwinView />}
               {activeView === 'settings' && <SettingsView />}
               {activeView === 'performance' && <PerformanceView />}
             </div>
@@ -177,6 +190,12 @@ const NoctyShell: React.FC = () => {
       <SlipNoctyModal />
       <NoctyStudioSheet />
 
+      {/* Interactive Floating Lock Screen Player Overlay */}
+      <FloatingLockScreenCard />
+
+      {/* First-Time Auto-Username Profile Setup */}
+      <FirstTimeProfileSetupModal />
+
       {/* Non-Blocking Frosted Glass Toast Notifications */}
       {toasts.length > 0 && (
         <div className="fixed top-[68px] right-4 z-[60] space-y-2 pointer-events-none">
@@ -194,19 +213,46 @@ const NoctyShell: React.FC = () => {
   );
 };
 
+const AuthGatedRoot: React.FC = () => {
+  const { user, isAuthLoading } = useAuth();
+
+  if (isAuthLoading) {
+    return (
+      <div className="on-artwork h-[100dvh] w-screen bg-[#07070B] flex flex-col items-center justify-center gap-3 text-white">
+        <div className="w-16 h-16 rounded-2xl bg-white/[0.06] border border-white/15 flex items-center justify-center animate-pulse shadow-2xl">
+          <AudioWaveform className="w-8 h-8 text-white" strokeWidth={2.1} />
+        </div>
+        <p className="text-xs font-medium tracking-wider uppercase text-white/55">
+          Memuat Nocty...
+        </p>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <WelcomeAuthGate />;
+  }
+
+  return (
+    <PerformanceProvider>
+      <NetworkModeProvider>
+        <PlayerProvider>
+          <TwinProvider>
+            <NoctyShell />
+          </TwinProvider>
+        </PlayerProvider>
+      </NetworkModeProvider>
+    </PerformanceProvider>
+  );
+};
+
 export default function App() {
   return (
     <ErrorBoundary>
       <SettingsProvider>
-        <PerformanceProvider>
-          <NetworkModeProvider>
-            <PlayerProvider>
-              <TwinProvider>
-                <NoctyShell />
-              </TwinProvider>
-            </PlayerProvider>
-          </NetworkModeProvider>
-        </PerformanceProvider>
+        <AuthProvider>
+          <AuthGatedRoot />
+        </AuthProvider>
       </SettingsProvider>
     </ErrorBoundary>
   );

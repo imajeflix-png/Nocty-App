@@ -49,6 +49,9 @@ export type NavView =
   | 'library'
   | 'local'
   | 'artist'
+  | 'profile'
+  | 'recap'
+  | 'twin'
   | 'settings'
   | 'performance';
 

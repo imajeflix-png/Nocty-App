@@ -58,8 +58,8 @@ export const TrackRow: React.FC<TrackRowProps> = ({
           handleRowPlay();
         }
       }}
-      className={`group flex items-center gap-3.5 px-2.5 sm:px-3 py-2.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
-        isActive ? 'bg-white/[0.08] rounded-xl' : 'hover:bg-white/[0.04] rounded-xl'
+      className={`group flex items-center gap-3.5 px-2.5 sm:px-3 py-2.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 rounded-xl ${
+        isActive ? 'nocty-tier2-glass' : 'hover:bg-white/[0.04]'
       }`}
     >
       {/* Index or Playing Indicator */}

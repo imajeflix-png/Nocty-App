@@ -1,5 +1,5 @@
 import React from 'react';
-import { AudioWaveform, Settings, WifiOff } from 'lucide-react';
+import { AudioWaveform, Search, Settings, WifiOff } from 'lucide-react';
 import { useNetworkMode } from '../context/NetworkModeContext';
 import { usePlayer } from '../context/PlayerContext';
 import { useSettings } from '../context/SettingsContext';
@@ -25,7 +25,7 @@ export const TopBar: React.FC = () => {
         </button>
       </div>
 
-      {/* Right: Optional Lite Mode status + Glass Settings Gear Icon */}
+      {/* Right: Optional Lite Mode status + Search (mobile quick jump) + Glass Settings Gear Icon */}
       <div className="flex items-center justify-end gap-2 shrink-0">
         {networkMode === 'lite' && (
           <button
@@ -38,6 +38,20 @@ export const TopBar: React.FC = () => {
             <span className="hidden sm:inline">Mode Ringan</span>
           </button>
         )}
+
+        <button
+          type="button"
+          onClick={() => setActiveView('explore')}
+          aria-label="Cari Lagu & Eksplorasi"
+          title="Cari Lagu"
+          className={`lg:hidden w-10 h-10 rounded-full flex items-center justify-center transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.96] shrink-0 ${
+            activeView === 'explore'
+              ? 'bg-white text-[#0B0B0D] border border-white/40 shadow-lg'
+              : 'ios-liquid-glass text-white/85 hover:text-white'
+          }`}
+        >
+          <Search className="w-[17px] h-[17px]" strokeWidth={1.95} />
+        </button>
 
         <button
           type="button"

@@ -16,6 +16,7 @@ import {
   reportApiTiming,
   resizeCoverUrlForMode,
 } from '../utils/networkTelemetry';
+import { safeArray } from '../utils/safeArray';
 
 const CACHE_TTL_24H_MS = 24 * 60 * 60 * 1000;
 const SEARCH_CACHE_KEY = 'nocty_search_cache_v3';
@@ -156,8 +157,13 @@ function readSearchCache(queryKey: string): Track[] | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Record<string, CachedSearchEntry>;
     const hit = parsed?.[queryKey];
-    if (hit && Array.isArray(hit.tracks) && hit.tracks.length > 0 && Date.now() - hit.cachedAt < CACHE_TTL_24H_MS) {
-      return hit.tracks;
+    const tracks = safeArray<Track>(hit?.tracks).map((t) => ({
+      ...t,
+      lyrics: safeArray(t?.lyrics),
+      fallbackAudioUrls: safeArray(t?.fallbackAudioUrls),
+    }));
+    if (hit && tracks.length > 0 && Date.now() - hit.cachedAt < CACHE_TTL_24H_MS) {
+      return tracks;
     }
   } catch {
     // Ignore storage read errors
@@ -196,14 +202,20 @@ function readCuratedCache(): CachedCuratedEntry | null {
     const raw = localStorage.getItem(CURATED_CACHE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as CachedCuratedEntry;
+    const indonesia = safeArray<Track>(parsed?.indonesia);
     if (
       parsed &&
       typeof parsed.cachedAt === 'number' &&
       Date.now() - parsed.cachedAt < CACHE_TTL_24H_MS &&
-      Array.isArray(parsed.indonesia) &&
-      parsed.indonesia.length > 0
+      indonesia.length > 0
     ) {
-      return parsed;
+      return {
+        ...parsed,
+        indonesia,
+        global: safeArray<Track>(parsed.global),
+        viral: safeArray<Track>(parsed.viral),
+        indieRnb: safeArray<Track>(parsed.indieRnb),
+      };
     }
   } catch {
     // Ignore read error
@@ -701,8 +713,8 @@ async function fetchItunesStoreClient(
     externalSignal
   )
     .then((d) =>
-      (d.results || [])
-        .filter((r) => Boolean(r.trackName && r.artistName))
+      safeArray<ItunesSearchResult>(d?.results)
+        .filter((r) => Boolean(r?.trackName && r?.artistName))
         .map(
           (r): Track => ({
             id: `itunes-${r.trackId ?? Math.random().toString(36).slice(2, 9)}`,
@@ -790,11 +802,11 @@ async function clientDirectParallelSearch(
               4500,
               externalSignal
             );
-            const rows = d?.data?.results || [];
+            const rows = safeArray<SaavnSongItem>(d?.data?.results);
             if (rows.length > 0) {
               return rows.map((s): Track => {
-                const imgs = s.image || [];
-                const dls = s.downloadUrl || [];
+                const imgs = safeArray(s.image);
+                const dls = safeArray(s.downloadUrl);
                 const dur =
                   typeof s.duration === 'number'
                     ? s.duration
@@ -803,7 +815,10 @@ async function clientDirectParallelSearch(
                   id: `saavn-${s.id || Math.random().toString(36).slice(2, 9)}`,
                   title: s.name || s.title || 'Lagu',
                   artist:
-                    s.artists?.primary?.map((a) => a.name).filter(Boolean).join(', ') ||
+                    safeArray<{ name?: string }>(s.artists?.primary)
+                      .map((a) => a?.name)
+                      .filter(Boolean)
+                      .join(', ') ||
                     s.primaryArtists ||
                     'Artis',
                   album: typeof s.album === 'string' ? s.album : s.album?.name || 'Single',
@@ -1500,10 +1515,10 @@ export async function fetchPrimaryCuratedFeeds(externalSignal?: AbortSignal): Pr
       MAX_API_TIMEOUT_MS,
       externalSignal
     );
-    indonesia = filterCleanOfficialTracks((data.indonesia || []).map(mapApiTrack));
-    global = filterCleanOfficialTracks((data.global || []).map(mapApiTrack));
-    viral = filterCleanOfficialTracks((data.viral || []).map(mapApiTrack));
-    indieRnb = filterCleanOfficialTracks((data.indieRnb || []).map(mapApiTrack));
+    indonesia = filterCleanOfficialTracks(safeArray<ApiTrackPayload>(data?.indonesia).map(mapApiTrack));
+    global = filterCleanOfficialTracks(safeArray<ApiTrackPayload>(data?.global).map(mapApiTrack));
+    viral = filterCleanOfficialTracks(safeArray<ApiTrackPayload>(data?.viral).map(mapApiTrack));
+    indieRnb = filterCleanOfficialTracks(safeArray<ApiTrackPayload>(data?.indieRnb).map(mapApiTrack));
   } catch (err) {
     if ((err as Error)?.name === 'AbortError' && externalSignal?.aborted) {
       throw err;

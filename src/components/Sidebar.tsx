@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { Compass, Disc3, Heart, Home, ListMusic, Plus, Sparkles, Upload } from 'lucide-react';
+import { BarChart3, Compass, Disc3, Headphones, Heart, Home, ListMusic, Plus, Sparkles, Upload, User } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
 import { AppleEmoji } from './AppleEmoji';
 import { CoverArt } from './CoverArt';
@@ -113,6 +113,45 @@ export const Sidebar: React.FC = () => {
             <span className="truncate">Lokal MP3</span>
           </span>
           <span className="font-mono-tabular text-xs text-white/45 shrink-0">{localTracks.length}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveView('twin')}
+          className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors whitespace-nowrap ${
+            activeView === 'twin'
+              ? 'bg-white/12 text-white'
+              : 'text-white/65 hover:text-white hover:bg-white/[0.06]'
+          }`}
+        >
+          <Headphones className="w-4 h-4 shrink-0" strokeWidth={activeView === 'twin' ? 2.1 : 1.75} />
+          <span>Nocty Twin</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveView('recap')}
+          className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors whitespace-nowrap ${
+            activeView === 'recap'
+              ? 'bg-white/12 text-white'
+              : 'text-white/65 hover:text-white hover:bg-white/[0.06]'
+          }`}
+        >
+          <BarChart3 className="w-4 h-4 shrink-0" strokeWidth={activeView === 'recap' ? 2.1 : 1.75} />
+          <span>Nocty Recap</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveView('profile')}
+          className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors whitespace-nowrap ${
+            activeView === 'profile'
+              ? 'bg-white/12 text-white'
+              : 'text-white/65 hover:text-white hover:bg-white/[0.06]'
+          }`}
+        >
+          <User className="w-4 h-4 shrink-0" strokeWidth={activeView === 'profile' ? 2.1 : 1.75} />
+          <span>Profil</span>
         </button>
       </nav>
 

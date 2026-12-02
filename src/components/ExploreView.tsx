@@ -184,7 +184,7 @@ export const ExploreView: React.FC = () => {
         </div>
 
         {/* Lightweight Search Pill (isolated localInput + Android IME safe flags) */}
-        <div className="flex items-center gap-3 rounded-full h-11 px-4 bg-white/[0.06] border border-white/[0.12] focus-within:border-white/30 transition-colors">
+        <div className="nocty-tier2-glass flex items-center gap-3 rounded-full h-11 px-4 focus-within:border-white/30 transition-colors">
           <Search className="w-4 h-4 text-zinc-400 shrink-0" strokeWidth={1.9} />
           <input
             type="search"
@@ -242,7 +242,7 @@ export const ExploreView: React.FC = () => {
                 className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors whitespace-nowrap ${
                   selected
                     ? 'bg-white text-[#0B0B0D]'
-                    : 'bg-white/[0.05] hover:bg-white/[0.09] text-zinc-300 hover:text-white border border-white/[0.10]'
+                    : 'nocty-tier2-glass text-zinc-300 hover:text-white'
                 }`}
               >
                 {channel.label}

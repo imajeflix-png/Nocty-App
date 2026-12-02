@@ -33,6 +33,7 @@ import {
 } from '../context/SettingsContext';
 import { useModalTransition } from '../hooks/useModalTransition';
 import { NativeDeviceBrandInfo, isNativeAndroidRuntime } from '../utils/noctyNativeBridge';
+import { ClearGlossyMediaCard } from './NoctyGlass';
 
 const DEFAULT_BRAND_INFO: NativeDeviceBrandInfo = {
   manufacturer: 'Android',
@@ -83,9 +84,16 @@ export const IslandAndLockSettingsSection: React.FC = () => {
   const {
     currentTrack,
     isPlaying,
+    currentTime,
+    duration,
+    isShuffled,
+    loopMode,
     togglePlayPause,
     playNext,
     playPrev,
+    toggleShuffle,
+    cycleLoopMode,
+    seekTo,
     ambientPalette,
     pushToast,
   } = usePlayer();
@@ -189,7 +197,11 @@ export const IslandAndLockSettingsSection: React.FC = () => {
   const handleOpenLockPreview = async () => {
     const res = await openLockScreenPreview();
     if (res === 'web-fallback') {
-      setIsWebLockPreviewOpen(true);
+      if (settings.lockMode === 'floating') {
+        window.dispatchEvent(new CustomEvent('nocty-open-lockscreen'));
+      } else {
+        setIsWebLockPreviewOpen(true);
+      }
     }
   };
 
@@ -859,48 +871,22 @@ export const IslandAndLockSettingsSection: React.FC = () => {
               <p className="text-xs text-white/80 mt-1">Sen, 1 Des</p>
             </div>
 
-            {/* Floating Glass Card Preview */}
-            <div className="relative z-10 rounded-[26px] backdrop-blur-2xl bg-white/14 border border-white/28 p-4 space-y-3.5 my-auto shadow-[0_18px_40px_rgba(0,0,0,0.45)]">
-              <div className="flex items-center gap-3">
-                {previewCover ? (
-                  <img
-                    src={previewCover}
-                    alt=""
-                    referrerPolicy="no-referrer"
-                    className="w-13 h-13 rounded-[14px] object-cover shrink-0"
-                  />
-                ) : (
-                  <div className="w-13 h-13 rounded-[14px] bg-gradient-to-br from-sky-400 to-indigo-500 flex items-center justify-center shrink-0">
-                    <Music className="w-6 h-6 text-white" />
-                  </div>
-                )}
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-bold text-white truncate">{previewTitle}</p>
-                  <p className="text-xs text-white/70 truncate">{previewArtist}</p>
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <div className="h-1 w-full rounded-full bg-white/25 overflow-hidden">
-                  <div className="h-full w-1/3 rounded-full bg-white" />
-                </div>
-                <div className="flex items-center justify-between font-mono-tabular text-[11px] text-white/70">
-                  <span>0:51</span>
-                  <span>-4:45</span>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-center gap-8 text-white">
-                <button type="button" onClick={playPrev} aria-label="Lagu sebelumnya" className="cursor-pointer">
-                  <SkipBack className="w-5 h-5" />
-                </button>
-                <button type="button" onClick={togglePlayPause} aria-label="Putar atau jeda" className="cursor-pointer">
-                  {isPlaying ? <Pause className="w-7 h-7" /> : <Play className="w-7 h-7" />}
-                </button>
-                <button type="button" onClick={playNext} aria-label="Lagu berikutnya" className="cursor-pointer">
-                  <SkipForward className="w-5 h-5" />
-                </button>
-              </div>
+            {/* Clear Glossy Liquid Glass Floating Card Preview */}
+            <div className="relative z-10 my-auto">
+              <ClearGlossyMediaCard
+                track={currentTrack}
+                isPlaying={isPlaying}
+                currentTime={currentTime}
+                duration={duration}
+                isShuffled={isShuffled}
+                loopMode={loopMode}
+                onTogglePlayPause={togglePlayPause}
+                onPrev={playPrev}
+                onNext={playNext}
+                onToggleShuffle={toggleShuffle}
+                onCycleLoop={cycleLoopMode}
+                onSeek={seekTo}
+              />
             </div>
 
             <div className="relative z-10 space-y-2.5">

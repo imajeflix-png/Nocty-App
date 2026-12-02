@@ -8,6 +8,8 @@ import React, {
 } from 'react';
 import { setHapticFeedbackEnabledState, triggerHaptic } from '../utils/haptics';
 import { setAdaptiveNetworkModeEnabledState } from '../utils/networkTelemetry';
+import { ProfileBgType } from '../lib/supabase';
+import { safeJsonParse, safeStringArray } from '../utils/safeArray';
 import {
   NoctyReleaseUpdate,
   UpdateCheckResult,
@@ -34,8 +36,16 @@ import {
   syncNativePermissions,
 } from '../utils/noctyNativeBridge';
 
+import {
+  HiFiAudioConfig,
+  StreamingQualityId,
+  getHiFiAudioConfig,
+  updateHiFiAudioConfig,
+} from '../services/audioEqualizerService';
+
 const SETTINGS_STORAGE_KEY = 'nocty_app_settings_v1';
 const NOTIF_VISUAL_MODE_STORAGE_KEY = 'nocty_notif_visual_mode';
+const USER_PROFILE_STORAGE_KEY = 'nocty_user_profile_v1';
 
 const TEMP_CACHE_KEYS = [
   'nocty_search_cache_v1',
@@ -46,6 +56,16 @@ const TEMP_CACHE_KEYS = [
 
 export type BrowserPermissionState = 'granted' | 'prompt' | 'denied' | 'unsupported';
 export type NotifVisualMode = 'cover' | 'mv';
+
+export interface UserProfileState {
+  displayName: string;
+  username: string;
+  bio: string;
+  avatarUrl: string;
+  personaTags: string[];
+  bgType: ProfileBgType;
+  bgMediaUrl: string;
+}
 export type IslandShape = NativeIslandShape;
 export type IslandStyle = NativeIslandStyle;
 export type LockScreenMode = NativeLockMode;
@@ -68,7 +88,13 @@ export interface AppSettingsState {
   // C. Sosial & Studio
   twinNotificationsEnabled: boolean;
   slipAutoVibeEnabled: boolean;
+  // D. Pemutaran & Audio Hi-Fi
+  streamingQuality: StreamingQualityId;
+  volumeNormalization: boolean;
+  skipSilence: boolean;
 }
+
+const initialHiFi: HiFiAudioConfig = getHiFiAudioConfig();
 
 const DEFAULT_SETTINGS: AppSettingsState = {
   mediaNotificationsEnabled: false,
@@ -85,7 +111,73 @@ const DEFAULT_SETTINGS: AppSettingsState = {
   lockMode: 'system',
   twinNotificationsEnabled: true,
   slipAutoVibeEnabled: true,
+  streamingQuality: initialHiFi.streamingQuality,
+  volumeNormalization: initialHiFi.volumeNormalization,
+  skipSilence: initialHiFi.skipSilence,
 };
+
+const DEFAULT_USER_PROFILE: UserProfileState = {
+  displayName: 'Pendengar Nocty',
+  username: 'pendengar_nocty',
+  bio: 'Menemukan ketenangan di setiap frekuensi malam, lirik sinkron, dan suara Hi-Fi.',
+  avatarUrl: '',
+  personaTags: ['@sang-burung-hantu', '@lofi', '@indie', '@jam-sunyi'],
+  bgType: 'gradient',
+  bgMediaUrl: '',
+};
+
+const VALID_BG_TYPES: ProfileBgType[] = ['cover', 'mv', 'photo', 'video', 'gradient'];
+
+function normalizeBgType(val: unknown): ProfileBgType {
+  return VALID_BG_TYPES.includes(val as ProfileBgType) ? (val as ProfileBgType) : 'gradient';
+}
+
+function loadSavedUserProfile(): UserProfileState {
+  try {
+    const raw = localStorage.getItem(USER_PROFILE_STORAGE_KEY);
+    if (!raw) {
+      const twinSavedName = localStorage.getItem('nocty_twin_username_v1')?.trim();
+      if (twinSavedName) {
+        return {
+          ...DEFAULT_USER_PROFILE,
+          displayName: twinSavedName,
+          username: twinSavedName.toLowerCase().replace(/[^a-z0-9_]/g, '_') || 'pendengar_nocty',
+        };
+      }
+      return DEFAULT_USER_PROFILE;
+    }
+    const parsed = safeJsonParse<Partial<UserProfileState>>(raw, {});
+    const safeTags = safeStringArray(parsed.personaTags).slice(0, 6);
+    return {
+      displayName:
+        typeof parsed.displayName === 'string' && parsed.displayName.trim()
+          ? parsed.displayName.trim().slice(0, 32)
+          : DEFAULT_USER_PROFILE.displayName,
+      username:
+        typeof parsed.username === 'string' && parsed.username.trim()
+          ? parsed.username.trim().replace(/^@+/, '').toLowerCase().slice(0, 28)
+          : DEFAULT_USER_PROFILE.username,
+      bio:
+        typeof parsed.bio === 'string'
+          ? parsed.bio.slice(0, 160)
+          : DEFAULT_USER_PROFILE.bio,
+      avatarUrl: typeof parsed.avatarUrl === 'string' ? parsed.avatarUrl : '',
+      personaTags: safeTags.length > 0 ? safeTags : DEFAULT_USER_PROFILE.personaTags,
+      bgType: normalizeBgType(parsed.bgType),
+      bgMediaUrl: typeof parsed.bgMediaUrl === 'string' ? parsed.bgMediaUrl : '',
+    };
+  } catch {
+    return DEFAULT_USER_PROFILE;
+  }
+}
+
+function saveUserProfile(profile: UserProfileState): void {
+  try {
+    localStorage.setItem(USER_PROFILE_STORAGE_KEY, JSON.stringify(profile));
+  } catch {
+    // Ignore storage error
+  }
+}
 
 function loadSavedNotifVisualMode(): NotifVisualMode {
   try {
@@ -199,6 +291,11 @@ interface SettingsContextValue {
   openLockScreenPreview: () => Promise<'opened' | 'web-fallback'>;
   toggleTwinNotifications: () => void;
   toggleSlipAutoVibe: () => void;
+  setStreamingQuality: (quality: StreamingQualityId) => void;
+  toggleVolumeNormalization: () => void;
+  toggleSkipSilence: () => void;
+  userProfile: UserProfileState;
+  updateUserProfile: (patch: Partial<UserProfileState>) => void;
   openSystemSettings: () => Promise<'opened' | 'web-fallback'>;
   openOverlayPermissionSettings: () => Promise<'opened' | 'web-fallback'>;
   openXiaomiBatterySettings: () => Promise<'opened' | 'web-fallback'>;
@@ -219,8 +316,14 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const initial = loadSavedSettings();
     setAdaptiveNetworkModeEnabledState(initial.adaptiveNetworkEnabled);
     setHapticFeedbackEnabledState(initial.hapticFeedbackEnabled);
+    updateHiFiAudioConfig({
+      streamingQuality: initial.streamingQuality,
+      volumeNormalization: initial.volumeNormalization,
+      skipSilence: initial.skipSilence,
+    });
     return initial;
   });
+  const [userProfile, setUserProfile] = useState<UserProfileState>(() => loadSavedUserProfile());
 
   const [permissions, setPermissions] = useState<BrowserPermissionsStatus>(() => {
     const nativeAndroid = isNativeAndroidRuntime();
@@ -854,6 +957,65 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
   }, [updateSettings]);
 
+  const setStreamingQuality = useCallback(
+    (quality: StreamingQualityId) => {
+      updateHiFiAudioConfig({ streamingQuality: quality });
+      updateSettings((prev) => ({
+        ...prev,
+        streamingQuality: quality,
+      }));
+    },
+    [updateSettings]
+  );
+
+  const toggleVolumeNormalization = useCallback(() => {
+    updateSettings((prev) => {
+      const nextVal = !prev.volumeNormalization;
+      updateHiFiAudioConfig({ volumeNormalization: nextVal });
+      return {
+        ...prev,
+        volumeNormalization: nextVal,
+      };
+    });
+  }, [updateSettings]);
+
+  const toggleSkipSilence = useCallback(() => {
+    updateSettings((prev) => {
+      const nextVal = !prev.skipSilence;
+      updateHiFiAudioConfig({ skipSilence: nextVal });
+      return {
+        ...prev,
+        skipSilence: nextVal,
+      };
+    });
+  }, [updateSettings]);
+
+  const updateUserProfile = useCallback((patch: Partial<UserProfileState>) => {
+    setUserProfile((prev) => {
+      const nextTags =
+        patch.personaTags !== undefined
+          ? safeStringArray(patch.personaTags).slice(0, 6)
+          : prev.personaTags;
+      const next: UserProfileState = {
+        displayName:
+          typeof patch.displayName === 'string'
+            ? patch.displayName.trim().slice(0, 32) || prev.displayName
+            : prev.displayName,
+        username:
+          typeof patch.username === 'string'
+            ? patch.username.trim().replace(/^@+/, '').toLowerCase().slice(0, 28) || prev.username
+            : prev.username,
+        bio: typeof patch.bio === 'string' ? patch.bio.slice(0, 160) : prev.bio,
+        avatarUrl: typeof patch.avatarUrl === 'string' ? patch.avatarUrl : prev.avatarUrl,
+        personaTags: nextTags,
+        bgType: patch.bgType !== undefined ? normalizeBgType(patch.bgType) : prev.bgType,
+        bgMediaUrl: typeof patch.bgMediaUrl === 'string' ? patch.bgMediaUrl : prev.bgMediaUrl,
+      };
+      saveUserProfile(next);
+      return next;
+    });
+  }, []);
+
   const openSystemSettings = useCallback(async (): Promise<'opened' | 'web-fallback'> => {
     return openNativeAppSettings();
   }, []);
@@ -998,6 +1160,11 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       openLockScreenPreview,
       toggleTwinNotifications,
       toggleSlipAutoVibe,
+      setStreamingQuality,
+      toggleVolumeNormalization,
+      toggleSkipSilence,
+      userProfile,
+      updateUserProfile,
       openSystemSettings,
       openOverlayPermissionSettings,
       openXiaomiBatterySettings,
@@ -1031,6 +1198,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       setIslandShapeAndStyle,
       setLockScreenMode,
       setNotifVisualMode,
+      setStreamingQuality,
       settings,
       syncBrowserPermissions,
       toggleAdaptiveNetwork,
@@ -1041,8 +1209,12 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       toggleHapticFeedback,
       toggleMediaNotifications,
       toggleNotifVisualMode,
+      toggleSkipSilence,
       toggleSlipAutoVibe,
       toggleTwinNotifications,
+      toggleVolumeNormalization,
+      updateUserProfile,
+      userProfile,
     ]
   );
 

@@ -1,6 +1,7 @@
 import { LyricLine } from '../types/music';
 import { cleanTrackMetaForLyrics, parseLrcLyrics } from '../utils/audioUtils';
 import { reportApiTiming } from '../utils/networkTelemetry';
+import { safeArray } from '../utils/safeArray';
 
 const LYRICS_CACHE_KEY = 'nocty_lyrics_cache_v1';
 const LYRICS_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -30,12 +31,16 @@ function readLocalCache(): Record<string, CachedLyricEntry> {
     const raw = localStorage.getItem(LYRICS_CACHE_KEY);
     if (!raw) return {};
     const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return {};
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
     const now = Date.now();
     const fresh: Record<string, CachedLyricEntry> = {};
     for (const [k, v] of Object.entries(parsed)) {
-      if (isFreshEntry(v as CachedLyricEntry, now)) {
-        fresh[k] = v as CachedLyricEntry;
+      if (v && typeof v === 'object' && isFreshEntry(v as CachedLyricEntry, now)) {
+        const entry = v as CachedLyricEntry;
+        fresh[k] = {
+          ...entry,
+          synced: safeArray<LyricLine>(entry.synced),
+        };
       }
     }
     return fresh;

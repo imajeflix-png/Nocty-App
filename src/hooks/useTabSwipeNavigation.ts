@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { NavView } from '../types/music';
 
-const SWIPE_TAB_ORDER: readonly NavView[] = ['home', 'explore', 'studio', 'library'];
+const SWIPE_TAB_ORDER: readonly NavView[] = ['home', 'explore'];
 
 interface TouchSession {
   startX: number;

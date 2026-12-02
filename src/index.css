@@ -217,6 +217,19 @@ html.light {
     box-shadow: 0 12px 28px -8px rgba(0, 0, 0, 0.34);
   }
 
+  /* Tier 2: Lightweight Frosted Glass for scrollable lists, chips, FLAC badges, and Twin chat bubbles */
+  .nocty-tier2-glass {
+    -webkit-backdrop-filter: blur(16px) saturate(140%);
+    backdrop-filter: blur(16px) saturate(140%);
+    background-color: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+  }
+
+  html.light .nocty-tier2-glass {
+    background-color: rgba(255, 255, 255, 0.72);
+    border: 1px solid rgba(15, 23, 42, 0.10);
+  }
+
   /* 60fps Mobile/WebView scroll container utility */
   .nocty-scroll-container {
     overscroll-behavior-y: contain;
@@ -1195,4 +1208,52 @@ html[data-app-background="true"] .animate-twin-heart-ring {
   animation-play-state: paused !important;
 }
 
+/* Stage 2.5: Welcome Orbital Ring & Animated Profile Gradient Mesh */
+@keyframes noctyOrbitSlow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
 
+@keyframes noctyOrbitReverse {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes noctyIridescentMesh {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  33% {
+    transform: translate3d(3%, -3%, 0) scale(1.06);
+  }
+  66% {
+    transform: translate3d(-3%, 2%, 0) scale(1.03);
+  }
+}
+
+.animate-orbit-slow {
+  animation: noctyOrbitSlow 28s linear infinite;
+}
+
+.animate-orbit-reverse {
+  animation: noctyOrbitReverse 36s linear infinite;
+}
+
+.animate-nocty-mesh {
+  animation: noctyIridescentMesh 16s ease-in-out infinite;
+}
+
+html[data-app-background="true"] .animate-orbit-slow,
+html[data-app-background="true"] .animate-orbit-reverse,
+html[data-app-background="true"] .animate-nocty-mesh {
+  animation-play-state: paused !important;
+}
