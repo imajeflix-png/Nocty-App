@@ -89,7 +89,7 @@ export const CollectionView: React.FC<CollectionViewProps> = ({ mode }) => {
 
           <div className="min-w-0">
             <p className="text-[11.5px] sm:text-xs font-medium text-white/55">{kicker}</p>
-            <h1 className="mt-0.5 sm:mt-1 font-display text-[20px] sm:text-3xl font-bold text-white truncate">
+            <h1 className="mt-0.5 sm:mt-1 font-display text-[22px] sm:text-[24px] font-bold tracking-tight text-white truncate">
               {title}
             </h1>
             {playlist?.description && (

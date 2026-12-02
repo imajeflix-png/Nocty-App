@@ -383,7 +383,7 @@ export const HomeView: React.FC = () => {
 
       {/* Baris 1: Sapaan Waktu Dinamis + Subjudul Ringkas */}
       <header className="relative z-10 space-y-1">
-        <h1 className="font-display text-[22px] sm:text-3xl font-bold tracking-tight text-white text-balance">
+        <h1 className="font-display text-[22px] sm:text-[24px] font-bold tracking-tight text-white text-balance">
           {greeting.title}
         </h1>
         <p className="text-[12.5px] sm:text-sm text-zinc-400 text-balance">{greeting.subtitle}</p>

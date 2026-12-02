@@ -80,8 +80,8 @@ import {
 import { generateSimulatedWeeklyHistory } from '../utils/weeklyAuraUtils';
 import {
   DynamicIslandCapacitorPlugin,
-  NativeQueueItem,
   dispatchNativePlaybackUpdate,
+  dispatchNativeProgressTick,
   ensureNoctyNativeBridgeRegistered,
   hideNativePlaybackOverlay,
   isNativeAndroidRuntime,
@@ -1652,38 +1652,42 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         showOverlay: settings.dynamicIslandEnabled,
       };
 
-      dispatchNativePlaybackUpdate({
-        title: track.title,
-        artist: track.artist || 'Nocty',
-        isPlaying: Boolean(playing),
-        activeLyric: lyric || '',
-        coverUrl: effectiveCoverUrl,
-        visualMode: effectiveVisualMode,
-        progressPct: effectiveProgressPct,
-        currentMs,
-        durationMs,
-      });
-
-      if (
-        isNativeAndroidRuntime() &&
-        (settings.dynamicIslandEnabled || settings.mediaNotificationsEnabled)
-      ) {
-        pushCapacitorIslandState({
+      if (corePlaybackChanged || force) {
+        dispatchNativePlaybackUpdate({
           title: track.title,
           artist: track.artist || 'Nocty',
-          artwork: effectiveCoverUrl,
-          duration: effectiveDuration,
-          position: effectivePosition,
           isPlaying: Boolean(playing),
           activeLyric: lyric || '',
-          showOverlay: settings.dynamicIslandEnabled,
+          coverUrl: effectiveCoverUrl,
           visualMode: effectiveVisualMode,
           progressPct: effectiveProgressPct,
           currentMs,
           durationMs,
-        }).catch((err) => {
-          console.warn('Native bridge skipped:', err);
         });
+
+        if (
+          isNativeAndroidRuntime() &&
+          (settings.dynamicIslandEnabled || settings.mediaNotificationsEnabled)
+        ) {
+          pushCapacitorIslandState({
+            title: track.title,
+            artist: track.artist || 'Nocty',
+            artwork: effectiveCoverUrl,
+            duration: effectiveDuration,
+            position: effectivePosition,
+            isPlaying: Boolean(playing),
+            activeLyric: lyric || '',
+            showOverlay: settings.dynamicIslandEnabled,
+            visualMode: effectiveVisualMode,
+            progressPct: effectiveProgressPct,
+            currentMs,
+            durationMs,
+          }).catch((err) => {
+            console.warn('Native bridge skipped:', err);
+          });
+        }
+      } else {
+        dispatchNativeProgressTick(effectiveProgressPct, currentMs, durationMs);
       }
     },
     [
@@ -1783,62 +1787,6 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       window.clearInterval(timerId);
     };
   }, [currentTrack?.id, dispatchRichNativeTick, getLivePlaybackTiming]);
-
-  const lastNativeQueueJsonRef = useRef<string>('');
-
-  // Sync ordered queue metadata to native Android bridge for 3D Cover Flow lock screen
-  useEffect(() => {
-    try {
-      const resolvedTracks: Track[] = queueIds
-        .map((id) => trackRegistry[id])
-        .filter((t): t is Track => Boolean(t));
-
-      if (resolvedTracks.length === 0 && currentTrack) {
-        resolvedTracks.push(currentTrack);
-      }
-
-      let orderedTracks = resolvedTracks;
-      if (resolvedTracks.length >= 2 && currentTrack) {
-        const curIdx = resolvedTracks.findIndex((t) => t.id === currentTrack.id);
-        if (curIdx !== -1) {
-          const len = resolvedTracks.length;
-          const prevIdx = (curIdx - 1 + len) % len;
-          const nextIdx = (curIdx + 1) % len;
-          if (len === 2) {
-            orderedTracks = [
-              resolvedTracks[prevIdx],
-              resolvedTracks[curIdx],
-              resolvedTracks[nextIdx],
-            ];
-          } else {
-            const middle = resolvedTracks.filter(
-              (_, idx) => idx !== prevIdx && idx !== curIdx && idx !== nextIdx
-            );
-            orderedTracks = [
-              resolvedTracks[prevIdx],
-              resolvedTracks[curIdx],
-              ...middle,
-              resolvedTracks[nextIdx],
-            ];
-          }
-        }
-      }
-
-      const queuePayload: NativeQueueItem[] = orderedTracks.map((track) => ({
-        title: track.title || '',
-        artist: track.artist || 'Nocty',
-        coverUrl: resolveTrackCoverUrl(track),
-      }));
-
-      const queueJson = JSON.stringify(queuePayload);
-      if (queueJson !== lastNativeQueueJsonRef.current) {
-        lastNativeQueueJsonRef.current = queueJson;
-        window.NoctyNative?.updatePlaybackQueue?.(queueJson);
-      }
-    } catch (err) {
-      console.warn('Native queue bridge skipped:', err);
-    }
-  }, [currentTrack, queueIds, resolveTrackCoverUrl, trackRegistry]);
 
   // Keep WebView HTML5 / YouTube audio & Equalizer AudioContext alive when minimizing to Home Screen
   // and handle native Android notification / Dynamic Island control events
@@ -1945,15 +1893,23 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           Number.isFinite(durationRef.current) && durationRef.current > 0
             ? durationRef.current
             : activeTrack.duration || 0;
-        syncPlaybackStateToNativeRef.current(
-          activeTrack,
-          isPlayingRef.current,
-          activeLyricLineRef.current,
-          {
-            durationSec: effDur,
-            positionSec: seekSec,
-          }
-        );
+        if (typeof window.NoctyNative?.updateProgressTick === 'function') {
+          dispatchNativeProgressTick(
+            computeProgressPct(seekSec, effDur),
+            Math.max(0, Math.round(seekSec * 1000)),
+            Math.max(0, Math.round(effDur * 1000))
+          );
+        } else {
+          syncPlaybackStateToNativeRef.current(
+            activeTrack,
+            isPlayingRef.current,
+            activeLyricLineRef.current,
+            {
+              durationSec: effDur,
+              positionSec: seekSec,
+            }
+          );
+        }
       }
     };
 

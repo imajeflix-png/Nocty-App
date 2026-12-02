@@ -67,7 +67,7 @@ const NoctyShell: React.FC = () => {
   }, [sleepTimerMode, setSleepTimerAutoSleepActive]);
 
   return (
-    <div className="relative z-10 h-[100dvh] w-screen overflow-hidden bg-transparent text-[#111318] dark:text-[#F5F5F7] flex flex-col">
+    <div className="relative z-10 h-[100dvh] w-screen overflow-hidden bg-transparent text-[#111318] dark:text-[#F5F5F7] flex flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
       {/* Global SVG Edge Refraction Filter for Apple iOS 26 Liquid Glass Focus Elements */}
       <svg className="hidden" aria-hidden="true">
         <defs>

@@ -128,7 +128,7 @@ export const FloatingPlayerDock: React.FC = () => {
       {/* Floating Element 3: Mobile Tahoe 26 & iOS 26 Liquid Glass Mini Player (< lg) */}
       <div
         aria-hidden={hideMobileMiniPlayer}
-        className={`lg:hidden fixed bottom-[82px] left-4 right-4 z-30 transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`lg:hidden fixed bottom-[calc(82px+env(safe-area-inset-bottom))] left-4 right-4 z-30 transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           hideMobileMiniPlayer
             ? 'opacity-0 translate-y-full pointer-events-none'
             : 'opacity-100 translate-y-0'
@@ -138,13 +138,13 @@ export const FloatingPlayerDock: React.FC = () => {
           {currentTrack && (
             <div
               aria-hidden="true"
-              className="ambient-aura-layer pointer-events-none absolute -inset-2 rounded-[32px] opacity-25 blur-2xl transition-opacity duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+              className="ambient-aura-layer pointer-events-none absolute -inset-2 rounded-full opacity-25 blur-2xl transition-opacity duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
               style={{
                 background: `linear-gradient(120deg, rgba(${primary.r}, ${primary.g}, ${primary.b}, 0.95), rgba(${secondary.r}, ${secondary.g}, ${secondary.b}, 0.85))`,
               }}
             />
           )}
-          <div className="ios-clear-glass relative overflow-hidden rounded-[26px] border border-white/80 dark:border-white/30">
+          <div className="relative overflow-hidden rounded-full backdrop-blur-xl bg-white/88 dark:bg-zinc-900/80 border border-white/80 dark:border-white/15 shadow-[0_10px_28px_rgba(15,23,42,0.12)] dark:shadow-[0_14px_34px_rgba(0,0,0,0.45)]">
             {currentTrack && (
               <div
                 aria-hidden="true"
@@ -156,7 +156,7 @@ export const FloatingPlayerDock: React.FC = () => {
               />
             )}
 
-            <div className="relative z-10 flex items-center justify-between gap-2 px-3 py-2">
+            <div className="relative z-10 flex items-center justify-between gap-2 pl-2.5 pr-2.5 py-2">
               <div className="flex items-center gap-2.5 min-w-0 flex-1">
                 <button
                   type="button"
@@ -169,7 +169,7 @@ export const FloatingPlayerDock: React.FC = () => {
                     alt={currentTrack?.title || 'Nocty'}
                     sizeHint="xs"
                     className="w-10 h-10"
-                    roundedClass="rounded-[13px]"
+                    roundedClass="rounded-full"
                   />
                 </button>
                 <div className="min-w-0 flex-1">
@@ -285,8 +285,8 @@ export const FloatingPlayerDock: React.FC = () => {
               </div>
             </div>
 
-            {/* Slim bottom edge progress line (GPU-composited scaleX) */}
-            <div className="relative z-10 px-3 pb-0.5">
+            {/* Slim bottom edge progress line (inset inside capsule curve, GPU-composited scaleX) */}
+            <div className="relative z-10 px-6 pb-1">
               <div className="h-[2.5px] w-full rounded-full bg-black/10 dark:bg-white/15 overflow-hidden">
                 <div
                   className="h-full w-full origin-left bg-[#111318] dark:bg-white rounded-full transition-transform duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)]"

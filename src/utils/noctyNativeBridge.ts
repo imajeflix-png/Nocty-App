@@ -11,20 +11,20 @@ export interface NativePermissionsSnapshot {
 
 export type NativeIslandShape = 'pill' | 'notch';
 export type NativeIslandStyle = 'oled' | 'glass';
-export type NativeLockTheme = 'ios' | 'coverflow';
+export type NativeLockMode = 'system' | 'floating';
 
 export interface NativeConfigSnapshot {
   islandShape: NativeIslandShape;
   islandStyle: NativeIslandStyle;
   islandOffsetX: number;
-  customLockEnabled: boolean;
-  lockTheme: NativeLockTheme;
+  lockMode: NativeLockMode;
 }
 
-export interface NativeQueueItem {
-  title: string;
-  artist: string;
-  coverUrl: string;
+export interface NativeDeviceBrandInfo {
+  manufacturer: string;
+  label: string;
+  guide: string;
+  batteryExempt: boolean;
 }
 
 export type NativeNotifVisualMode = 'cover' | 'mv';
@@ -78,12 +78,14 @@ export interface NoctyNativeInterface {
   openAppSettings?: () => Promise<void> | void;
   openOverlaySettings?: () => Promise<void> | void;
   openXiaomiOrAppBatterySettings?: () => Promise<void> | void;
+  openBrandBatteryProtection?: () => Promise<void> | void;
   openAccessibilitySettings?: () => Promise<void> | void;
   getAppVersion?: () => string;
+  getDeviceBrandInfoJson?: () => Promise<string> | string;
   getNativeConfigJson?: () => Promise<string> | string;
   setIslandConfig?: (shape: NativeIslandShape, style: NativeIslandStyle) => Promise<void> | void;
   nudgeIslandX?: (deltaPx: number) => Promise<void> | void;
-  setLockScreenConfig?: (enabled: boolean, theme: NativeLockTheme) => Promise<void> | void;
+  setLockScreenMode?: (mode: NativeLockMode) => Promise<void> | void;
   openLockScreenPreview?: () => Promise<void> | void;
   hasAccessibilityPermission?: () => Promise<boolean | string> | boolean | string;
   hasNotificationPermission?: () => Promise<boolean | string> | boolean | string;
@@ -99,7 +101,11 @@ export interface NoctyNativeInterface {
     | Promise<Partial<NativePermissionsSnapshot> | string>
     | Partial<NativePermissionsSnapshot>
     | string;
-  updatePlaybackQueue?: (queueJson: string) => Promise<void> | void;
+  updateProgressTick?: (
+    progressPct: number,
+    currentMs: number,
+    durationMs: number
+  ) => Promise<void> | void;
   updatePlaybackState?: {
     (
       title: string,
@@ -692,7 +698,19 @@ export async function openNativeOverlaySettings(): Promise<'opened' | 'web-fallb
 }
 
 export async function openNativeXiaomiOrAppBatterySettings(): Promise<'opened' | 'web-fallback'> {
+  return openNativeBrandBatteryProtection();
+}
+
+export async function openNativeBrandBatteryProtection(): Promise<'opened' | 'web-fallback'> {
   const externalNative = getExternalNativeBridge();
+  if (externalNative?.openBrandBatteryProtection) {
+    try {
+      await Promise.resolve(externalNative.openBrandBatteryProtection());
+      return 'opened';
+    } catch {
+      // Fall through
+    }
+  }
   if (externalNative?.openXiaomiOrAppBatterySettings) {
     try {
       await Promise.resolve(externalNative.openXiaomiOrAppBatterySettings());
@@ -703,6 +721,28 @@ export async function openNativeXiaomiOrAppBatterySettings(): Promise<'opened' |
   }
 
   return openNativeAppSettings();
+}
+
+export async function getNativeDeviceBrandInfo(): Promise<NativeDeviceBrandInfo | null> {
+  try {
+    const externalNative = getExternalNativeBridge();
+    if (!externalNative?.getDeviceBrandInfoJson) return null;
+    const raw = await Promise.resolve(externalNative.getDeviceBrandInfoJson());
+    if (!raw || typeof raw !== 'string') return null;
+    const parsed = JSON.parse(raw) as Partial<NativeDeviceBrandInfo>;
+    if (!parsed || typeof parsed !== 'object') return null;
+    return {
+      manufacturer: typeof parsed.manufacturer === 'string' ? parsed.manufacturer : 'Android',
+      label: typeof parsed.label === 'string' && parsed.label ? parsed.label : 'Perangkat Android',
+      guide:
+        typeof parsed.guide === 'string' && parsed.guide
+          ? parsed.guide
+          : "Aktifkan 'Izinkan aktivitas latar belakang' pada pengaturan baterai aplikasi.",
+      batteryExempt: Boolean(parsed.batteryExempt),
+    };
+  } catch {
+    return null;
+  }
 }
 
 export async function openNativeAccessibilitySettings(): Promise<'opened' | 'web-fallback'> {
@@ -758,13 +798,15 @@ export function nudgeNativeIslandX(deltaPx: number): void {
   }
 }
 
-export function setNativeLockScreenConfig(enabled: boolean, theme: NativeLockTheme): void {
+export function setNativeLockScreenMode(mode: NativeLockMode): void {
   try {
     const externalNative = getExternalNativeBridge();
-    if (typeof externalNative?.setLockScreenConfig === 'function') {
-      Promise.resolve(externalNative.setLockScreenConfig(Boolean(enabled), theme)).catch((err) => {
-        console.warn('Native bridge skipped:', err);
-      });
+    if (typeof externalNative?.setLockScreenMode === 'function') {
+      Promise.resolve(externalNative.setLockScreenMode(mode === 'floating' ? 'floating' : 'system')).catch(
+        (err) => {
+          console.warn('Native bridge skipped:', err);
+        }
+      );
     }
   } catch (err) {
     console.warn('Native bridge skipped:', err);
@@ -784,27 +826,6 @@ export async function openNativeLockScreenPreview(): Promise<'opened' | 'web-fal
   return 'web-fallback';
 }
 
-export function dispatchNativePlaybackQueue(items: NativeQueueItem[]): string {
-  try {
-    const sanitized = items.map((item) => ({
-      title: item.title || '',
-      artist: item.artist || 'Nocty',
-      coverUrl: item.coverUrl || '',
-    }));
-    const queueJson = JSON.stringify(sanitized);
-    const externalNative = getExternalNativeBridge();
-    if (typeof externalNative?.updatePlaybackQueue === 'function') {
-      Promise.resolve(externalNative.updatePlaybackQueue(queueJson)).catch((err) => {
-        console.warn('Native bridge skipped:', err);
-      });
-    }
-    return queueJson;
-  } catch (err) {
-    console.warn('Native bridge skipped:', err);
-    return '[]';
-  }
-}
-
 function clampProgressPct(value: unknown): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
   return Math.min(100, Math.max(0, Math.round(value)));
@@ -813,6 +834,30 @@ function clampProgressPct(value: unknown): number {
 function normalizePlaybackMs(value: unknown): number {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return -1;
   return Math.round(value);
+}
+
+export function dispatchNativeProgressTick(
+  progressPct: number,
+  currentMs: number,
+  durationMs: number
+): void {
+  try {
+    const externalNative = getExternalNativeBridge();
+    if (!externalNative) return;
+    if (typeof externalNative.updateProgressTick === 'function') {
+      Promise.resolve(
+        externalNative.updateProgressTick(
+          clampProgressPct(progressPct),
+          normalizePlaybackMs(currentMs),
+          normalizePlaybackMs(durationMs)
+        )
+      ).catch((err) => {
+        console.warn('Native bridge skipped:', err);
+      });
+    }
+  } catch (err) {
+    console.warn('Native bridge skipped:', err);
+  }
 }
 
 export function dispatchNativePlaybackUpdate(params: {
@@ -1120,17 +1165,21 @@ export function ensureNoctyNativeBridgeRegistered(): void {
       await openNativeOverlaySettings();
     },
     openXiaomiOrAppBatterySettings: async () => {
-      await openNativeXiaomiOrAppBatterySettings();
+      await openNativeBrandBatteryProtection();
+    },
+    openBrandBatteryProtection: async () => {
+      await openNativeBrandBatteryProtection();
     },
     openAccessibilitySettings: async () => {
       await openNativeAccessibilitySettings();
     },
+    getDeviceBrandInfoJson: () => '{}',
     hasAccessibilityPermission: async () => false,
     setIslandConfig: () => {},
     nudgeIslandX: () => {},
-    setLockScreenConfig: () => {},
+    setLockScreenMode: () => {},
     openLockScreenPreview: () => {},
-    updatePlaybackQueue: () => {},
+    updateProgressTick: () => {},
     checkAllPermissions: syncNativePermissions,
     updatePlaybackState: async (
       titleOrPayload: string | NativePlaybackPayload,

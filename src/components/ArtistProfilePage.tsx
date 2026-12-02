@@ -496,7 +496,7 @@ export const ArtistProfilePage: React.FC = () => {
                 <BadgeCheck className="w-4 h-4 text-sky-400 shrink-0" strokeWidth={2.2} />
                 <span>Artis Terverifikasi</span>
               </div>
-              <h1 className="font-display text-2xl sm:text-4xl font-extrabold text-white tracking-tight truncate">
+              <h1 className="font-display text-[22px] sm:text-[24px] font-bold text-white tracking-tight truncate">
                 {artistDisplayName}
               </h1>
               <p className="text-xs sm:text-sm text-white/70 font-mono-tabular flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -603,7 +603,7 @@ export const ArtistProfilePage: React.FC = () => {
             Belum ada lagu ditemukan untuk {artistDisplayName}.
           </div>
         ) : (
-          <div className="rounded-[22px] bg-white/[0.03] border border-white/[0.08] divide-y divide-white/[0.06] overflow-hidden">
+          <div className="divide-y divide-white/[0.06]">
             {visibleTopTracks.map((track, idx) => {
               const active = currentTrack?.id === track.id;
               const liked = isLiked(track.id);
@@ -622,8 +622,8 @@ export const ArtistProfilePage: React.FC = () => {
                       playTrack(track, topTracks, { preserveOrder: true });
                     }
                   }}
-                  className={`group flex items-center gap-3 px-3.5 sm:px-4 py-2.5 cursor-pointer transition-colors ${
-                    active ? 'bg-white/10' : 'hover:bg-white/[0.05]'
+                  className={`group flex items-center gap-3 px-2.5 sm:px-3 py-2.5 rounded-xl cursor-pointer transition-colors ${
+                    active ? 'bg-white/[0.08]' : 'hover:bg-white/[0.04]'
                   }`}
                 >
                   {/* Rank 1..10 */}
@@ -645,19 +645,19 @@ export const ArtistProfilePage: React.FC = () => {
                     alt={track.title}
                     sizeHint="xs"
                     className="w-11 h-11 shrink-0 shadow-md"
-                    roundedClass="rounded-lg"
+                    roundedClass="rounded-xl"
                   />
 
                   {/* Title + Plays */}
                   <div className="flex-1 min-w-0">
                     <p
-                      className={`text-sm font-medium truncate ${
+                      className={`text-[14px] font-medium truncate ${
                         active ? 'text-white font-semibold' : 'text-white/95'
                       }`}
                     >
                       {track.title}
                     </p>
-                    <p className="text-[11.5px] text-white/55 truncate mt-0.5 flex items-center gap-1.5">
+                    <p className="text-[12px] text-white/55 truncate mt-0.5 flex items-center gap-1.5">
                       <span className="font-mono-tabular">{formatEstimatedPlays(track, idx)} diputar</span>
                       {track.album && (
                         <>

@@ -173,7 +173,7 @@ export const MobileNavBar: React.FC = () => {
 
           <section
             aria-label="Pencarian Terpadu Nocty"
-            className="on-artwork ios-liquid-glass-crystal ios-drawer-enter fixed inset-x-4 bottom-[82px] top-[76px] z-[48] lg:hidden rounded-[28px] p-4 flex flex-col overflow-hidden"
+            className="on-artwork ios-liquid-glass-crystal ios-drawer-enter fixed inset-x-4 bottom-[calc(82px+env(safe-area-inset-bottom))] top-[calc(4.75rem+env(safe-area-inset-top))] z-[48] lg:hidden rounded-[28px] p-4 flex flex-col overflow-hidden"
           >
             <div className="relative z-10 flex items-center justify-between gap-2 pb-3 border-b border-white/[0.12] shrink-0">
               <div className="min-w-0">
@@ -269,7 +269,7 @@ export const MobileNavBar: React.FC = () => {
       {/* GlassEffectContainer: Apple iOS 26 Liquid Glass Bottom Dock + Search Orb */}
       <div
         aria-hidden={hideDockOnSettingsOrModal}
-        className={`fixed bottom-4 left-4 right-4 z-50 lg:hidden h-14 pointer-events-none transition-[transform,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] left-4 right-4 z-50 lg:hidden h-14 pointer-events-none transition-[transform,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           hideDockOnSettingsOrModal
             ? 'opacity-0 translate-y-12'
             : 'opacity-100 translate-y-0'

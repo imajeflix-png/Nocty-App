@@ -76,7 +76,7 @@ export const LibraryView: React.FC = () => {
     <div className="space-y-5 sm:space-y-8 pb-44 sm:pb-48 lg:pb-12">
       <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
         <div>
-          <h1 className="font-display text-[22px] sm:text-3xl font-bold text-white tracking-tight">
+          <h1 className="font-display text-[22px] sm:text-[24px] font-bold text-white tracking-tight">
             Library Anda
           </h1>
           <p className="mt-1 text-[12.5px] sm:text-sm text-white/55">

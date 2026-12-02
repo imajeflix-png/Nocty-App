@@ -104,7 +104,7 @@ export const SettingsView: React.FC = () => {
     setNotifVisualMode,
     openSystemSettings,
     openOverlayPermissionSettings,
-    openXiaomiBatterySettings,
+    openBrandBatteryProtection,
     clearAppCache,
     availableUpdate,
     isCheckingUpdate,
@@ -188,23 +188,11 @@ export const SettingsView: React.FC = () => {
   };
 
   const handleOpenXiaomiBatterySettings = async () => {
-    if (
-      typeof window !== 'undefined' &&
-      typeof window.NoctyNative?.openXiaomiOrAppBatterySettings === 'function'
-    ) {
-      try {
-        await Promise.resolve(window.NoctyNative.openXiaomiOrAppBatterySettings());
-        pushToast('Membuka pengaturan baterai Xiaomi/MIUI...', 'info');
-        return;
-      } catch {
-        // Fall through to helper
-      }
-    }
-    const res = await openXiaomiBatterySettings();
+    const res = await openBrandBatteryProtection();
     if (res === 'opened') {
-      pushToast('Membuka pengaturan baterai Xiaomi/MIUI...', 'info');
+      pushToast('Membuka pengaturan baterai latar belakang...', 'info');
     } else {
-      pushToast('Gunakan APK Android Nocty untuk mengatur baterai Xiaomi/MIUI', 'info');
+      pushToast('Gunakan APK Android Nocty untuk mengatur baterai perangkat', 'info');
     }
   };
 
@@ -325,7 +313,7 @@ export const SettingsView: React.FC = () => {
         >
           <ChevronLeft className="w-5 h-5" strokeWidth={2} />
         </button>
-        <h1 className="font-display text-[20px] sm:text-2xl font-bold tracking-tight text-white">
+        <h1 className="font-display text-[22px] sm:text-[24px] font-bold tracking-tight text-white">
           Pengaturan
         </h1>
       </div>

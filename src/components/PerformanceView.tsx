@@ -175,7 +175,7 @@ export const PerformanceView: React.FC = () => {
           <ChevronLeft className="w-5 h-5" strokeWidth={2} />
         </button>
         <div className="min-w-0">
-          <h1 className="font-display text-[20px] sm:text-2xl font-bold tracking-tight text-white truncate">
+          <h1 className="font-display text-[22px] sm:text-[24px] font-bold tracking-tight text-white truncate">
             Performa &amp; Grafis
           </h1>
         </div>

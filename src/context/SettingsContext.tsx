@@ -17,14 +17,14 @@ import {
 import {
   NativeIslandShape,
   NativeIslandStyle,
-  NativeLockTheme,
+  NativeLockMode,
   ensureNoctyNativeBridgeRegistered,
   getNativeIslandAndLockConfig,
   isNativeAndroidRuntime,
   openNativeAccessibilitySettings,
   openNativeAppSettings,
+  openNativeBrandBatteryProtection,
   openNativeOverlaySettings,
-  openNativeXiaomiOrAppBatterySettings,
   requestAllNativePermissions,
   requestNativeBackgroundAudioPermission,
   requestNativeCameraPermission,
@@ -48,7 +48,7 @@ export type BrowserPermissionState = 'granted' | 'prompt' | 'denied' | 'unsuppor
 export type NotifVisualMode = 'cover' | 'mv';
 export type IslandShape = NativeIslandShape;
 export type IslandStyle = NativeIslandStyle;
-export type LockScreenTheme = NativeLockTheme;
+export type LockScreenMode = NativeLockMode;
 
 export interface AppSettingsState {
   // A. Izin Sistem & Aksesibilitas
@@ -64,8 +64,7 @@ export interface AppSettingsState {
   islandShape: IslandShape;
   islandStyle: IslandStyle;
   islandOffsetX: number;
-  customLockEnabled: boolean;
-  lockTheme: LockScreenTheme;
+  lockMode: LockScreenMode;
   // C. Sosial & Studio
   twinNotificationsEnabled: boolean;
   slipAutoVibeEnabled: boolean;
@@ -83,8 +82,7 @@ const DEFAULT_SETTINGS: AppSettingsState = {
   islandShape: 'pill',
   islandStyle: 'oled',
   islandOffsetX: 0,
-  customLockEnabled: true,
-  lockTheme: 'ios',
+  lockMode: 'system',
   twinNotificationsEnabled: true,
   slipAutoVibeEnabled: true,
 };
@@ -197,13 +195,14 @@ interface SettingsContextValue {
   toggleNotifVisualMode: () => NotifVisualMode;
   setIslandShapeAndStyle: (shape: IslandShape, style: IslandStyle) => void;
   nudgeIslandHorizontal: (deltaPx: number) => void;
-  setLockScreenSettings: (enabled: boolean, theme: LockScreenTheme) => void;
+  setLockScreenMode: (mode: LockScreenMode) => void;
   openLockScreenPreview: () => Promise<'opened' | 'web-fallback'>;
   toggleTwinNotifications: () => void;
   toggleSlipAutoVibe: () => void;
   openSystemSettings: () => Promise<'opened' | 'web-fallback'>;
   openOverlayPermissionSettings: () => Promise<'opened' | 'web-fallback'>;
   openXiaomiBatterySettings: () => Promise<'opened' | 'web-fallback'>;
+  openBrandBatteryProtection: () => Promise<'opened' | 'web-fallback'>;
   openAccessibilityPermissionSettings: () => Promise<'opened' | 'web-fallback'>;
   clearAppCache: () => Promise<number>;
   availableUpdate: NoctyReleaseUpdate | null;
@@ -467,16 +466,12 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               typeof nativeCfg.islandOffsetX === 'number' && Number.isFinite(nativeCfg.islandOffsetX)
                 ? nativeCfg.islandOffsetX
                 : prev.islandOffsetX,
-            customLockEnabled:
-              typeof nativeCfg.customLockEnabled === 'boolean'
-                ? nativeCfg.customLockEnabled
-                : prev.customLockEnabled,
-            lockTheme:
-              nativeCfg.lockTheme === 'coverflow'
-                ? 'coverflow'
-                : nativeCfg.lockTheme === 'ios'
-                  ? 'ios'
-                  : prev.lockTheme,
+            lockMode:
+              nativeCfg.lockMode === 'floating'
+                ? 'floating'
+                : nativeCfg.lockMode === 'system'
+                  ? 'system'
+                  : prev.lockMode,
           }));
         })
         .catch(() => {});
@@ -813,17 +808,15 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [updateSettings]
   );
 
-  const setLockScreenSettings = useCallback(
-    (enabled: boolean, theme: LockScreenTheme) => {
-      const normalizedTheme: LockScreenTheme = theme === 'coverflow' ? 'coverflow' : 'ios';
-      const normalizedEnabled = Boolean(enabled);
+  const setLockScreenMode = useCallback(
+    (mode: LockScreenMode) => {
+      const normalizedMode: LockScreenMode = mode === 'floating' ? 'floating' : 'system';
       updateSettings((prev) => ({
         ...prev,
-        customLockEnabled: normalizedEnabled,
-        lockTheme: normalizedTheme,
+        lockMode: normalizedMode,
       }));
       try {
-        window.NoctyNative?.setLockScreenConfig?.(normalizedEnabled, normalizedTheme);
+        window.NoctyNative?.setLockScreenMode?.(normalizedMode);
       } catch {
         // Ignore bridge error
       }
@@ -872,11 +865,30 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     []
   );
 
-  const openXiaomiBatterySettings = useCallback(
+  const openBrandBatteryProtection = useCallback(
     async (): Promise<'opened' | 'web-fallback'> => {
-      return openNativeXiaomiOrAppBatterySettings();
+      if (
+        typeof window !== 'undefined' &&
+        isNativeAndroidRuntime() &&
+        typeof window.NoctyNative?.openBrandBatteryProtection === 'function'
+      ) {
+        try {
+          await Promise.resolve(window.NoctyNative.openBrandBatteryProtection());
+          return 'opened';
+        } catch {
+          // Fall through
+        }
+      }
+      return openNativeBrandBatteryProtection();
     },
     []
+  );
+
+  const openXiaomiBatterySettings = useCallback(
+    async (): Promise<'opened' | 'web-fallback'> => {
+      return openBrandBatteryProtection();
+    },
+    [openBrandBatteryProtection]
   );
 
   const openAccessibilityPermissionSettings = useCallback(
@@ -982,13 +994,14 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       toggleNotifVisualMode,
       setIslandShapeAndStyle,
       nudgeIslandHorizontal,
-      setLockScreenSettings,
+      setLockScreenMode,
       openLockScreenPreview,
       toggleTwinNotifications,
       toggleSlipAutoVibe,
       openSystemSettings,
       openOverlayPermissionSettings,
       openXiaomiBatterySettings,
+      openBrandBatteryProtection,
       openAccessibilityPermissionSettings,
       clearAppCache,
       availableUpdate,
@@ -1004,6 +1017,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       isClearingCache,
       nudgeIslandHorizontal,
       openAccessibilityPermissionSettings,
+      openBrandBatteryProtection,
       openLockScreenPreview,
       openOverlayPermissionSettings,
       openSystemSettings,
@@ -1015,7 +1029,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       requestNotificationAccess,
       requestStorageAccess,
       setIslandShapeAndStyle,
-      setLockScreenSettings,
+      setLockScreenMode,
       setNotifVisualMode,
       settings,
       syncBrowserPermissions,

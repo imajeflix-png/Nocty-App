@@ -58,8 +58,8 @@ export const TrackRow: React.FC<TrackRowProps> = ({
           handleRowPlay();
         }
       }}
-      className={`group flex items-center gap-3.5 px-3 py-2.5 rounded-xl transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
-        isActive ? 'bg-white/10' : 'hover:bg-white/[0.05]'
+      className={`group flex items-center gap-3.5 px-2.5 sm:px-3 py-2.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
+        isActive ? 'bg-white/[0.08] rounded-xl' : 'hover:bg-white/[0.04] rounded-xl'
       }`}
     >
       {/* Index or Playing Indicator */}
@@ -88,10 +88,10 @@ export const TrackRow: React.FC<TrackRowProps> = ({
           alt={track.title}
           sizeHint="xs"
           className="w-11 h-11 shadow-md shadow-black/40"
-          roundedClass="rounded-lg"
+          roundedClass="rounded-xl"
         />
         <div
-          className={`on-artwork absolute inset-0 rounded-lg bg-black/55 flex items-center justify-center transition-opacity duration-150 ${
+          className={`on-artwork absolute inset-0 rounded-xl bg-black/55 flex items-center justify-center transition-opacity duration-150 ${
             isActive ? 'opacity-100 sm:opacity-0 sm:group-hover:opacity-100' : 'opacity-0 group-hover:opacity-100'
           }`}
         >
@@ -108,7 +108,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({
       {/* Title, Artist & Optional Lyric Snippet */}
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 min-w-0">
-          <p className={`text-sm font-medium truncate ${isActive ? 'text-white font-semibold' : 'text-white/90'}`}>
+          <p className={`text-[14px] font-medium truncate ${isActive ? 'text-white font-semibold' : 'text-white/90'}`}>
             {track.title}
           </p>
           {isActive && (
@@ -117,7 +117,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({
             </span>
           )}
         </div>
-        <div className="flex items-center gap-1.5 text-xs text-white/50 truncate">
+        <div className="flex items-center gap-1.5 text-[12px] text-white/50 truncate">
           <button
             type="button"
             onClick={(e) => {

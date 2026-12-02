@@ -59,7 +59,7 @@ export const StudioView: React.FC = () => {
     <div className="relative max-w-3xl mx-auto pt-3 sm:pt-4 lg:pt-0 pb-44 sm:pb-48 lg:pb-12 space-y-5 sm:space-y-8">
       {/* 1. Editorial Header */}
       <header className="space-y-1 sm:space-y-1.5">
-        <h1 className="font-display text-[24px] sm:text-4xl font-bold tracking-tight text-white">
+        <h1 className="font-display text-[22px] sm:text-[24px] font-bold tracking-tight text-white">
           Nocty Studio
         </h1>
         <p className="text-[12.5px] sm:text-sm text-zinc-400">
